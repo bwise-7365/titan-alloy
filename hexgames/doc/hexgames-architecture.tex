@@ -1,0 +1,1237 @@
+% Copyright Ben Paul Wise. All Rights Reserved.
+\documentclass[11pt]{article}
+
+% ---------------------------------------------------------------
+%  hexgames: the logical architecture, for senior developers.
+%  Written from the code on titan-alloy branch 10-map-generator at caef39d (2026-10-31).
+%  Build: pdflatex hexgames-architecture.tex (twice, for the contents and references).
+% ---------------------------------------------------------------
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{geometry}
+\geometry{verbose,lmargin=2.2cm,rmargin=2.2cm,tmargin=2.4cm,bmargin=2.4cm}
+
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc}
+
+\setlength{\parindent}{0em}
+\setlength{\parskip}{0.6em}
+\setlength{\emergencystretch}{2em}
+\setlist[itemize]{leftmargin=1.5em, itemsep=2pt, topsep=3pt}
+\setlist[enumerate]{leftmargin=1.8em, itemsep=2pt, topsep=3pt}
+
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\setlength{\headheight}{14pt}
+\usepackage{color}
+\definecolor{myTeal}{RGB}{0, 128, 128}
+\definecolor{myDarkBlue}{RGB}{0, 0, 192}
+\definecolor{boxDoc}{RGB}{232, 240, 250}
+\definecolor{boxCore}{RGB}{236, 246, 236}
+\definecolor{boxGame}{RGB}{252, 242, 228}
+\definecolor{boxView}{RGB}{244, 236, 248}
+\definecolor{boxPlan}{RGB}{245, 245, 245}
+
+\usepackage[hidelinks]{hyperref}
+\hypersetup{colorlinks=true, linkcolor=myDarkBlue, urlcolor=cyan, citecolor=myTeal}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+
+\lhead{hexgames}
+\rhead{Logical Architecture}
+\lfoot{Copyright Ben Paul Wise. All Rights Reserved.}
+\rfoot{\thepage}
+\cfoot{}
+
+\tikzset{
+  mod/.style={draw, rounded corners=2pt, minimum width=2.5cm, minimum height=0.8cm,
+              align=center, font=\small\ttfamily},
+  dep/.style={-{Stealth[length=2.2mm]}, thin},
+  flow/.style={-{Stealth[length=2.4mm]}, semithick},
+  note/.style={font=\footnotesize, align=left},
+}
+
+\title{hexgames\\[4pt]
+\large The Logical Architecture of a Data-Driven Hex Wargame Engine}
+\author{Ben Paul Wise}
+\date{31 October 2026\\[2pt]
+\small Describes titan-alloy \texttt{hexgames}, branch \texttt{10-map-generator}, commit \texttt{caef39d}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+hexgames is a C++20 library for hex-and-counter wargames. It is designed so that a new game
+is mostly data and partly code. A game is described by XML documents: rules, a map sheet,
+counters, scenarios, and a package manifest that binds them. The engine turns those documents
+into an immutable game definition. A game in progress is a \emph{Session}. It holds a private,
+mutable \emph{Position} and adjudicates each player command with pure functions. Every random
+draw passes through a named stream and is recorded as an event, so a recorded game replays
+exactly. Two games, The Russian Campaign and Panzergruppe Guderian, are implemented, and each is
+checked by recorded games that must replay exactly.
+
+This document describes the logical design for a senior developer who is new to the code:
+\begin{itemize}
+  \item the responsibilities of the subsystems;
+  \item the invariants that hold the design together;
+  \item the paths taken by data and control;
+  \item where the system as built departs from its September 2026 forward design.
+\end{itemize}
+It is not a class reference.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Purpose and scope}
+% =====================================================================
+
+hexgames has three aims:
+\begin{itemize}
+  \item to play several published hex wargames from documents rather than from per-game programs;
+  \item to run headless and deterministically, so that many games can run in parallel for training
+    and evaluating automated players;
+  \item to give people a graphical interface over the same engine.
+\end{itemize}
+The engine never depends on the interface.
+
+This document describes what is built. Each built module has its own section:
+\begin{itemize}
+  \item the document models and coordinates, shared with HexKrieg through the sibling repository
+    HexRules;
+  \item the domain model;
+  \item rules loading;
+  \item search;
+  \item the engine;
+  \item records;
+  \item two game modules;
+  \item the Qt-free presentation model;
+  \item the map editor HexMapEd.
+\end{itemize}
+
+Two more kinds of work appear only where they shape the design:
+\begin{itemize}
+  \item \textbf{Planned and not built:} the Qt game shell \code{hexqt}, the game interfaces, the
+    interaction machine, the benchmark, and the Dai Senso and D-Day at Tarawa modules.
+  \item \textbf{Built but outside the engine:} the Python map-reading tools that convert scans of
+    printed maps into sheets.
+\end{itemize}
+
+\subsection*{Vocabulary}
+The terms below have one meaning each throughout:
+\begin{itemize}
+  \item A \emph{hex} is a cell of the map, and a \emph{hexside} is the edge between two adjacent hexes.
+  \item A \emph{side} is a player's faction.
+  \item A \emph{counter} is a printed piece, and a \emph{unit} is a counter in play.
+  \item The \emph{position} is every mutable fact of a game in progress.
+  \item A \emph{policy} is one game's implementation of one rules interface (zone of control, movement,
+    combat, and so on).
+  \item An \emph{adjudicator} is the pure function that turns a position and a command into the next
+    position.
+  \item A \emph{golden} is a recorded game whose replay must produce a stored file byte for byte.
+\end{itemize}
+
+% =====================================================================
+\section{Design principles}
+% =====================================================================
+
+The design follows from six commitments. The rest of the document traces each one through the code.
+
+\paragraph{Data first, code second.}
+A game's rules document holds two kinds of rule:
+\begin{itemize}
+  \item \textbf{Typed rules:} what the rules language can express, e.g.\ terrain costs, stacking
+    limits, combat tables, the phase tree and the zone of control.
+  \item \textbf{Prose rules:} each remaining rule is a named \code{<rule id="...">} element, and the
+    game module implements it in C++.
+\end{itemize}
+A per-game \emph{ledger} accounts for every prose rule, and a test fails when one is unaccounted for
+(Section~\ref{sec:ledger}). The XML is therefore the list of obligations, and the ledger is the list
+of answers.
+
+\paragraph{Rules are interfaces with defaults, not one parameterised rule.}
+The design note \code{common-abstractions.md}, in \code{game_rules}, compares three games chosen to differ widely: Tarawa,
+The Russian Campaign and Dai Senso. It finds three classes of mechanism:
+\begin{itemize}
+  \item \textbf{Same shape in every game}, e.g.\ hexside addressing, bounded search, link networks,
+    stacking checks and the phase scheduler. These belong in the core.
+  \item \textbf{In every game but in incompatible shapes}, e.g.\ combat, zone of control, movement,
+    supply, randomness and retreat. Each becomes an interface. The library supplies a default body
+    and a game replaces it.
+  \item \textbf{In one game only.} These belong in that game's module.
+\end{itemize}
+A single parameterised rule would have to encode every game's special case as a flag; interfaces
+keep each game's exceptions in that game's code.
+
+\paragraph{Immutable definition, private position.}
+Four kinds of object are immutable and shared as \code{const}: \code{Board}, \code{Roster},
+\code{RuleSet} and the policies. Each \code{Session} owns the mutable parts of a game:
+\begin{itemize}
+  \item the \code{Position};
+  \item the random streams;
+  \item search scratch memory;
+  \item the event log.
+\end{itemize}
+The house rules forbid globals, mutable \code{static} state and \code{thread_local}. Two sessions
+therefore share nothing that either can change, and any number may run on separate threads without
+locks.
+
+\paragraph{Determinism by construction.}
+\begin{itemize}
+  \item Each purpose of randomness has its own \code{std::mt19937_64} stream, seeded from the game
+    seed and a tag.
+  \item Every die roll is reported as an event.
+  \item Every choice a rule requires becomes a command in the log, never a call made from inside an
+    adjudicator.
+  \item No container whose iteration order reaches a random stream may be unordered.
+\end{itemize}
+A recorded game is therefore also a script, and a script is a test.
+
+\paragraph{Validate once, at the boundary.}
+Inputs are checked in two places, XML loading and command submission. A check that fails throws
+\code{std::invalid_argument}, naming the offending identifier and, where known, the file and line.
+Inside the engine, invariants are carried by types. These are the main ones:
+\begin{itemize}
+  \item \code{HexCentre} and \code{HexVertex} are distinct types.
+  \item \code{Steps} cannot be zero.
+  \item Movement points are counted in halves.
+  \item Identifiers are tagged, so a unit id cannot be passed where a hex id is wanted.
+\end{itemize}
+The code therefore has few defensive checks. Section~\ref{sec:departures} lists the places where
+this is not yet fully true.
+
+\paragraph{The engine does not know a user interface exists.}
+The engine uses three things for presentation:
+\begin{itemize}
+  \item a scene of primitives in map coordinates, built without Qt;
+  \item the command grammar, in text;
+  \item the event stream.
+\end{itemize}
+A Qt shell or a browser client would use the same three. Only \code{hexqt} and the per-game interface
+programs may link Qt; at present the only Qt program is the map editor.
+
+% =====================================================================
+\section{System overview}
+% =====================================================================
+
+\subsection{Modules and their dependencies}
+
+Figure~\ref{fig:modules} shows the static libraries as the CMake files link them. Two modules,
+\code{hexcoord} and \code{hexxml}, are the C++ binding of the sibling repository HexRules. That
+repository also holds the XML schemas, the Python validator and the reference SVG renderers, and
+HexKrieg shares all of them. hexgames finds HexRules through the cache variable \code{HEXRULES_DIR}
+(default \code{../../HexRules}) and builds both modules with \code{add_subdirectory}.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=0.55cm and 0.45cm]
+  % HexRules binding
+  \node[mod, fill=boxDoc] (coord) {hexcoord};
+  \node[mod, fill=boxDoc, right=1.4cm of coord] (xml) {hexxml};
+  % domain
+  \node[mod, fill=boxCore, above=0.9cm of $(coord)!0.5!(xml)$] (model) {hexmodel};
+  \node[mod, fill=boxCore, above left=0.8cm and 0.1cm of model] (rules) {hexrules\\[-2pt]\scriptsize(+ builders)};
+  \node[mod, fill=boxCore, above right=0.8cm and 0.1cm of model] (search) {hexsearch};
+  \node[mod, fill=boxCore, above=2.4cm of model] (engine) {hexengine};
+  \node[mod, fill=boxCore, above=0.7cm of engine] (record) {hexrecord};
+  \node[mod, fill=boxGame, above left=0.7cm and -0.3cm of record] (trc) {trc\_game};
+  \node[mod, fill=boxGame, above right=0.7cm and -0.3cm of record] (pgg) {pgg\_game};
+  \node[mod, fill=boxGame, above=2.0cm of record] (cli) {hexgames\_cli};
+  % presentation
+  \node[mod, fill=boxView, right=3.2cm of search] (view) {hexview};
+  \node[mod, fill=boxView, right=3.0cm of xml] (maped) {hexmaped};
+  \node[mod, fill=boxView, above=1.4cm of view] (app) {HexMapEd\\[-2pt]\scriptsize(Qt)};
+  \node[mod, fill=boxView, right=1.0cm of maped] (gen) {hexgen\\[-2pt]\scriptsize(+ hexgen\_cli)};
+  % planned
+  \node[mod, fill=boxPlan, dashed, right=1.0cm of pgg] (qt) {hexqt\\[-2pt]\scriptsize(planned)};
+  \node[mod, fill=boxPlan, dashed, above=0.5cm of qt] (gui) {*\_gui\\[-2pt]\scriptsize(planned)};
+
+  \draw[dep] (model) -- (coord);
+  \draw[dep] (model) -- (xml);
+  \draw[dep] (rules) -- (model);
+  \draw[dep] (search) -- (model);
+  \draw[dep] (engine) -- (rules);
+  \draw[dep] (engine) -- (search);
+  \draw[dep] (record) -- (engine);
+  \draw[dep] (record.east) to[out=-20,in=60] (xml.north east);
+  \draw[dep] (trc) -- (record);
+  \draw[dep] (pgg) -- (record);
+  \draw[dep] (trc.south) to[out=-110,in=170] (engine.west);
+  \draw[dep] (pgg.south) to[out=-70,in=10] (engine.east);
+  \draw[dep] (cli) -- (trc);
+  \draw[dep] (cli) -- (pgg);
+  \draw[dep] (view) -- (model);
+  \draw[dep] (view.south) to[out=-100,in=30] (xml.north east);
+  \draw[dep] (view.south west) to[out=-120,in=20] (coord.north east);
+  \draw[dep] (maped) -- (xml);
+  \draw[dep] (app) -- (view);
+  \draw[dep] (app.east) to[out=-40,in=40] (maped.east);
+  \draw[dep] (gen) -- (maped);
+  \draw[dep] (gen.north) to[out=110,in=-10] (search.east);
+  \draw[dep] (app.east) to[out=-20,in=90] (gen.north east);
+  \draw[dep, dashed] (qt) -- (view);
+  \draw[dep, dashed] (gui) -- (qt);
+
+  \begin{scope}[on background layer]
+    \node[draw=myDarkBlue, dotted, rounded corners, fit=(coord)(xml), inner sep=6pt,
+          label={[font=\scriptsize, text=myDarkBlue]below:HexRules repository, \texttt{cpp/}}] {};
+  \end{scope}
+\end{tikzpicture}
+\caption{Static libraries and executables, with an arrow from each target to the targets it links.
+Blue: HexRules' C++ binding. Green: engine core. Orange: games and the command-line tool. Violet:
+presentation and the editor. Dashed: planned. Each game module's arrow to \texttt{hexengine} is
+drawn because it also links it directly.}
+\label{fig:modules}
+\end{figure}
+
+The links in Figure~\ref{fig:modules} depart from the forward design in two ways:
+\begin{itemize}
+  \item The forward design describes one chain: \code{hexcoord}, \code{hexxml}, \code{hexmodel},
+    \code{hexrules}, \code{hexsearch}, \code{hexengine}, \code{hexrecord}, the games,
+    \code{hexview}, \code{hexqt}. The build is a graph instead. \code{hexsearch} needs only the Board,
+    so it depends on \code{hexmodel} and not on \code{hexrules}. \code{hexview} depends on
+    \code{hexmodel}, \code{hexxml} and \code{hexcoord}, not on the engine. That lets the editor
+    draw a sheet with no rules loaded.
+  \item The three builders, \code{BoardBuilder}, \code{RosterBuilder} and \code{PositionBuilder}, are
+    declared in namespace \code{HexModel} but compiled into the \code{hexrules} library. They need
+    the \code{RuleSet}, and placing them in \code{hexmodel} would create a cycle.
+\end{itemize}
+
+Table~\ref{tab:modules} gives each module's responsibility and its size, in lines of headers and
+sources excluding tests.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabularx}{\textwidth}{>{\ttfamily}l X r}
+\toprule
+\normalfont Module & Responsibility & Lines \\
+\midrule
+hexcoord   & ABC coordinate algebra; hex centres, vertices, hexsides; grids and printed ids (HexRules) & 2\,400 \\
+hexxml     & TinyXML2 façade; value models of the document languages (HexRules) & 4\,400 \\
+hexmodel   & Strong ids and quantities; immutable \code{Board}, \code{Roster}; mutable \code{Position}; resolution stack & 2\,900 \\
+hexrules   & \code{RuleSet}; \code{PackageLoader} binding the documents into a \code{GameDefinition}; \code{Ledger}; the three builders & 1\,500 \\
+hexsearch  & Bounded multi-source Dijkstra, floods and walks over adaptors of the Board & 700 \\
+hexengine  & \code{Session}, commands and grammar, players, phase cursor, rules steps, policy interfaces and defaults, adjudicators, events, random streams & 4\,900 \\
+hexrecord  & hexsave documents: read, canonical write, replay, golden comparison & 2\,300 \\
+games/trc, games/pgg & The Russian Campaign and Panzergruppe Guderian: bindings, policies, steps, verbs, state, ledger & 12\,400 \\
+hexview    & Qt-free presentation model: \code{Scene} of primitives, map layers, SVG and JSON writers & 4\,600 \\
+hexmaped   & Map editor: Qt-free document model with undo, sheet writer; the HexMapEd Qt application & 3\,400 \\
+hexgen     & Map generator: settings in, sheet out (HexKrieg's generator in C++); \code{hexgen_cli} & 1\,700 \\
+\bottomrule
+\end{tabularx}
+\caption{Modules, responsibilities and approximate size (non-test C++).}
+\label{tab:modules}
+\end{table}
+
+\subsection{The life of a game}
+
+Figure~\ref{fig:dataflow} traces the data from documents to records.
+\begin{enumerate}
+  \item The package loader reads the manifest and the three documents it names: rules, sheet and
+    counters. It builds the immutable \code{GameDefinition}.
+  \item A scenario, save or script document is read into an initial \code{Position}. A script
+    document also yields a list of commands.
+  \item A \code{Session} pairs the definition with that position, the game's policy set and a seed.
+  \item Players submit commands. The session adjudicates each one, replaces its position and
+    appends events.
+  \item The canonical writer turns a session back into a hexsave document. For a golden, that
+    document is compared byte for byte with the stored file.
+\end{enumerate}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[every node/.style={font=\small}]
+  \node[mod, fill=boxDoc, minimum width=2.8cm, font=\small] (docs) at (-1.0, 2.0) {manifest, rules,\\[-2pt]sheet, counters};
+  \node[mod, fill=boxDoc, minimum width=2.8cm, font=\small] (save) at (-1.0, -0.4) {scenario, save\\[-2pt]or script};
+  \node[mod, fill=boxCore, minimum width=3.4cm, font=\small] (def) at (4.4, 2.0) {GameDefinition\\[-2pt]\scriptsize RuleSet, Board, Roster};
+  \node[mod, fill=boxCore, minimum width=3.4cm, font=\small] (pos) at (4.4, -0.4) {initial Position\\[-2pt]\scriptsize and commands};
+  \node[mod, fill=boxCore, minimum width=2.8cm, minimum height=1.5cm, font=\small] (sess) at (8.6, 0.8) {Session\\[-2pt]\scriptsize policies, streams,\\[-2pt]\scriptsize scratch, log};
+  \node[mod, fill=boxGame, minimum width=2.4cm, font=\small] (player) at (8.6, 3.3) {Player};
+  \node[mod, fill=boxView, minimum width=2.6cm, font=\small] (view) at (13.2, 2.0) {views\\[-2pt]\scriptsize (event sinks)};
+  \node[mod, fill=boxDoc, minimum width=2.6cm, font=\small] (out) at (13.2, -0.4) {canonical\\[-2pt]hexsave};
+  \node[mod, fill=boxPlan, minimum width=2.6cm, font=\small] (gold) at (13.2, -2.0) {golden:\\[-2pt]byte compare};
+
+  \draw[flow] (docs) -- node[above, font=\scriptsize]{PackageLoader} (def);
+  \draw[flow] (save) -- node[above, font=\scriptsize]{readRecord} (pos);
+  \draw[flow] (def) -- node[right, font=\scriptsize]{builders} (pos);
+  \draw[flow] (def.east) -- (sess.north west);
+  \draw[flow] (pos.east) -- (sess.south west);
+  \draw[flow] ([xshift=-0.4cm]player.south) -- node[left, font=\scriptsize]{Command} ([xshift=-0.4cm]sess.north);
+  \draw[flow, dashed] ([xshift=0.4cm]sess.north) -- node[right, font=\scriptsize]{prompt} ([xshift=0.4cm]player.south);
+  \draw[flow] (sess.east) -- node[pos=0.55, above left, font=\scriptsize]{events} (view.west);
+  \draw[flow] (sess.east) -- node[pos=0.55, below left, font=\scriptsize]{writeRecord} (out.west);
+  \draw[flow] (out) -- (gold);
+\end{tikzpicture}
+\caption{Data flow from documents to a session and back to records. Blue: documents; green:
+engine objects.}
+\label{fig:dataflow}
+\end{figure}
+
+% =====================================================================
+\section{Documents, coordinates and binding}
+\label{sec:documents}
+% =====================================================================
+
+\subsection{The document languages}
+
+HexRules defines seven XML languages. None uses a namespace, and the validator chooses a schema by the
+document's root element. Table~\ref{tab:languages} lists them.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabularx}{\textwidth}{>{\ttfamily}l >{\ttfamily}l X}
+\toprule
+\normalfont Schema & \normalfont Root & Content \\
+\midrule
+hexrules.xsd    & game     & Sides and hostility, terrain and costs, the phase tree and its steps, zone of control, stacking, supply traces, combat resolvers and tables, retreat, victory; prose \code{<rule>} elements for the rest \\
+hexsheet.xsd    & sheet    & Map sheets: grid geometry and id format, terrain fills, hexside lines, link networks (road, rail, river), regions, panels \\
+hexcounters.xsd & counters & Counter styles, two faces, value lines, counter sheets \\
+hexsave.xsd     & save     & Scenarios, saves, scripts and goldens (one schema, distinguished by \code{@kind}) \\
+hexpackage.xsd  & package  & A game package: paths to the documents and the bindings between their vocabularies \\
+hexcase.xsd     & case     & A rule conformance case: a position, one query, the expected answer \\
+hexgen.xsd      & generator & Map generator settings: grid, height method, terrain by role and percentage, roads and cities on each edge, altitude \\
+\bottomrule
+\end{tabularx}
+\caption{The document languages, defined in HexRules \texttt{xsd/}.}
+\label{tab:languages}
+\end{table}
+
+Each game's documents are in the hexgames repository, under these directories:
+
+\begin{tabular}{ll}
+  rules & \code{game_rules/xml} \\
+  sheets & \code{map_graphics/xml} \\
+  counters & \code{unit_graphics/xml} \\
+  test positions & \code{game_records/xml} \\
+  manifests & \code{packages/xml} \\
+\end{tabular}
+
+The schemas and the corpus are in HexRules. A change to a schema waits for the author's review, and
+is proposed in HexRules \code{PLAN.md}.
+
+Two Python renderers in HexRules, \code{hexsheet2svg.py} and \code{counters2svg.py}, are the
+reference for what a sheet and a counter look like. The C++ \code{hexview} and the Java
+\code{SheetSvg} in HexRules both follow their conventions, and tests compare their geometry against
+the reference output.
+
+\subsection{Coordinates}
+
+Hexes are addressed in the author's ABC system, not in cube, axial or offset coordinates. Three unit
+vectors $A$, $B$, $C$ lie along the three hex edges that leave a vertex. They are 120 degrees apart,
+so $A + B + C = 0$, and the triples $(a,b,c)$ and $(a+d,b+d,c+d)$ name the same point.
+\begin{itemize}
+  \item Every integer combination $aA+bB+cC$ is either a hex centre or a vertex where three hexes
+    meet. Which one it is follows from $(2a-b-c) \bmod 6$.
+  \item The six corners of a centre $h$ are $h\pm A$, $h\pm B$, $h\pm C$.
+  \item A hexside is a pair of adjacent vertices.
+\end{itemize}
+A river along a hexside or a symbol on one side of a hex is thus a first-class object, not a pair of
+hexes.
+
+\code{hexcoord} gives centres, vertices and hexsides distinct types, so that adding a centre step to
+a centre cannot produce a vertex. The centre-to-centre steps are named \code{Qrs}. Printed ids such
+as \code{KK19} are the identity of a hex in every document. A sheet's \code{Grid} generates them
+from grid indices and maps each id to its ABC address. Offset (row, column) coordinates exist only
+inside \code{Grid}.
+
+\subsection{Package binding}
+\label{sec:binding}
+
+The rules, sheet and counters each have their own identifier vocabulary. The manifest maps one to
+another with this rule: \emph{identity by default, exceptions listed}. A sheet terrain whose id
+equals a rules terrain id needs no entry, and an exception is written as a binding. The manifest
+binds these things:
+\begin{itemize}
+  \item sheet terrain fills and symbols to rules terrain;
+  \item sheet lines to hexside terrain;
+  \item sheet networks to rules networks;
+  \item rules spaces to sheet panels or to off-sheet;
+  \item counter styles to sides;
+  \item counter ids to unit types, by regular expression or by explicit list. Markers are exempt.
+\end{itemize}
+
+\code{PackageLoader::load} performs the binding and throws on the first failure.
+\code{PackageLoader::check} collects every failure instead, for \code{hexgames_cli --validate}. It
+also checks two things \code{load} does not: that every rules space is bound to a sheet panel, and
+that every hex id in a scenario exists on the sheet.
+
+The loader builds the definition in a fixed order:
+\begin{enumerate}
+  \item \code{RuleSetBuilder} mints dense ids section by section, in document order, and resolves
+    every IDREF. An unknown id throws, naming its kind.
+  \item \code{BoardBuilder} interns the sheet's grids and hexes, computes neighbours, and lays edges,
+    features, networks, junctions, regions and spaces. It mints network, layer and space ids in the
+    rules document's declaration order, so that the board's ids and the rules' ids coincide.
+  \item \code{RosterBuilder} creates the units. A unit's side comes from its counter's front style,
+    and each style must map to exactly one side. A counter printed $k$ times becomes units
+    \code{id#1} to \code{id#k}.
+\end{enumerate}
+The result, \code{GameDefinition}, consists of three \code{shared_ptr<const>} members (rules, board
+and roster) and the package path.
+
+The game module supplies one thing during loading: a \emph{value-line reader}, which parses the
+strength line printed on a counter. TRC's reader wraps the engine default and throws where the
+default would read nothing. PGG reads its own notation (\code{9-7}, \code{2-4-6}, \code{U-6} and
+leader lines).
+
+\subsection{The ledger}
+\label{sec:ledger}
+
+Each game module has a \code{Ledger}: one entry for each prose \code{<rule>} of its rules document,
+each with one of four kinds of coverage:
+\begin{itemize}
+  \item \code{Implemented}, naming the C++ symbol;
+  \item \code{Common}, naming the engine feature that covers it;
+  \item \code{OutOfScope}, with a reason;
+  \item \code{OptionalNotImplemented}.
+\end{itemize}
+Each policy and each registered rules step declares, in \code{claims()}, the rule ids it implements.
+
+\code{checkLedger} compares the rules document, the ledger and the claims, and reports four kinds of
+error:
+\begin{itemize}
+  \item a rule with no entry;
+  \item an entry that names no rule;
+  \item a duplicate entry;
+  \item an \code{Implemented} entry that no policy claims.
+\end{itemize}
+Each game's ledger test also checks that every claim names a real rule. Adding a prose rule to the
+XML therefore breaks the build until someone decides what it means in code. One check is missing:
+nothing verifies that a claimed rule's entry is \code{Implemented}, so a policy may claim a rule
+that the ledger marks \code{Common}.
+
+The rules documents have 54 prose rules for TRC and 47 for PGG.
+
+% =====================================================================
+\section{The domain model}
+% =====================================================================
+
+\code{hexmodel} defines what the engine reasons about. The rules are not part of it.
+
+\paragraph{Identifiers and quantities.}
+Identifiers come in two forms:
+\begin{itemize}
+  \item \code{Id<Tag>}, a dense index into a table. There are seventeen tags, and an id of one tag
+    cannot be used where another is expected.
+  \item \code{Name<Tag>}, a string exactly as the XML writes it.
+\end{itemize}
+
+Quantities are types:
+\begin{itemize}
+  \item \code{Strength}, \code{MovementPoints} (in halves), \code{HexCount} and \code{Actions}.
+    \code{Budget} is a variant over the last three, because games budget movement differently.
+  \item \code{Steps} throws unless $1 \le \text{current} \le \text{max}$. Its \code{reduced()}
+    returns an empty optional when the unit is eliminated.
+  \item \code{makeOdds} reports a ratio below the table's minimum or above its maximum as a distinct
+    result, without clamping, because rules attach effects to those cases.
+\end{itemize}
+
+\paragraph{Board and Roster.}
+\code{Board} is the immutable map. It holds:
+\begin{itemize}
+  \item hex tables, precomputed neighbours, and the terrain of each hex's six sides;
+  \item link networks: chains of road, rail or river, with junctions that control switching between
+    chains;
+  \item region layers, spaces and grids.
+\end{itemize}
+
+\code{Roster} is the immutable list of units, each with typed strengths.
+
+Both classes have only \code{const} accessors, and their builders, declared \code{friend}, are their
+only writers. A lookup by name that fails throws, naming the id.
+
+\paragraph{Position.}
+\code{Position} is the only mutable game state, and it is a value: copying it forks a game. It
+holds:
+\begin{itemize}
+  \item each unit's location (a hex or a space) and remaining steps;
+  \item control of hexes and links;
+  \item tracks;
+  \item the clock (turn and phase);
+  \item the game's typed state;
+  \item the \emph{resolution stack}.
+\end{itemize}
+Units on a hex keep their insertion order, because random draws are made in that order.
+
+The position changes only through a small set of named mutators, which keep the stacks and the unit
+table consistent. \code{digest()} gives a summary that the determinism tests compare.
+
+\paragraph{The resolution stack.}
+Combat and similar procedures leave obligations, e.g.\ a step loss still owed or a retreat still to
+be made. \code{Resolution} keeps them on a stack:
+\begin{itemize}
+  \item Each entry may carry a \code{PendingDecision}, a choice that a named side must make before
+    play continues.
+  \item The engine defines three obligations: \code{OwedLoss}, \code{OwedRetreat} and
+    \code{UnitRetreat}.
+  \item A game adds its own through \code{GameObligation}.
+\end{itemize}
+
+\paragraph{Game state without strings.}
+Each game keeps its own state between commands, e.g.\ weather, rail cuts or untried units, as C++
+types. \code{GameStateCodec} is the only place where that state becomes the string flags of a
+hexsave document. \code{Polymorphic<Base>} lets a \code{Position} hold game-defined types and still
+copy as a value: it copies by cloning, and it has one checked downcast.
+
+% =====================================================================
+\section{The engine}
+% =====================================================================
+
+\subsection{Session and the command loop}
+
+A \code{Session} is one game in progress and the unit of parallelism.
+\begin{itemize}
+  \item \textbf{Shared:} the definition, through \code{shared_ptr<const GameDefinition>}.
+  \item \textbf{Owned:} copies of everything else. These are the policy table (a struct of
+    \code{const} pointers), the \code{Position}, the random streams, the search scratch, the event
+    log, and the list of event sinks.
+\end{itemize}
+\code{fork()} copies all of the owned state except the sinks, so a look-ahead search can play a fork
+without notifying any view.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=0.35cm, every node/.style={font=\small}]
+  \node[mod, fill=boxGame, minimum width=2.2cm] (pl) {Player};
+  \node[mod, fill=boxCore, right=1.6cm of pl, minimum width=3.2cm] (prompt) {prompt()\\[-2pt]\scriptsize turn, phase, side, decision};
+  \node[mod, fill=boxCore, below=0.5cm of prompt, minimum width=3.2cm] (legal) {legalCommands()\\[-2pt]\scriptsize reachable(), attackTargets()};
+  \node[mod, fill=boxCore, below=0.9cm of pl, minimum width=2.2cm] (apply) {apply(cmd)};
+  \node[draw, rounded corners=2pt, fill=boxCore, below=1.3cm of apply, xshift=2.6cm, align=left,
+        font=\footnotesize, text width=7.6cm] (adj) {%
+    \textbf{adjudicate} (pure; writes into a fresh Position, events buffered)\\[1pt]
+    1.~if a decision is pending, accept only its answer\\
+    2.~grammar names the verb\\
+    3.~\texttt{Sequence::check}: the rules' before-command checks\\
+    4.~phase capabilities and acting side; the adjudicator for the verb\\
+    \phantom{4.~}(game verbs: the command registered in \texttt{StepRegistry})\\
+    5.~\texttt{Sequence::afterCommand}: after-command effects};
+  \node[mod, fill=boxCore, right=1.0cm of adj, minimum width=2.4cm] (commit) {commit\\[-2pt]\scriptsize swap Position,\\[-2pt]\scriptsize append log,\\[-2pt]\scriptsize notify sinks};
+  \node[mod, fill=boxPlan, below=0.6cm of adj, minimum width=4.0cm] (throw) {throw \texttt{invalid\_argument}\\[-2pt]\scriptsize session unchanged};
+
+  \draw[flow] (pl) -- (prompt);
+  \draw[flow] (prompt) -- (legal);
+  \draw[flow, dashed] (legal.west) -- ++(-0.7,0) |- (pl.east);
+  \draw[flow] (pl) -- (apply);
+  \draw[flow] (apply.south) -- (apply.south |- adj.north);
+  \draw[flow] (adj) -- node[above, font=\scriptsize]{ok} (commit);
+  \draw[flow] (adj) -- node[right, font=\scriptsize]{illegal} (throw);
+\end{tikzpicture}
+\caption{One command through a session. The adjudication is complete before any state changes, so
+an illegal command leaves the session as it was.}
+\label{fig:loop}
+\end{figure}
+
+Figure~\ref{fig:loop} shows how a command is applied.
+\begin{itemize}
+  \item \code{prompt()} reports the turn, the phase, the side to act, and whether a decision is
+    pending. While a decision is pending, the side to answer is the side that the decision names,
+    which may differ from the phase's acting side.
+  \item \code{apply} adjudicates into a fresh \code{Position} while a recording sink buffers the
+    events. Only if adjudication succeeds does the session commit: it replaces its position, appends
+    the events to its log and passes them to its sinks.
+\end{itemize}
+
+There are three ways to find the legal commands:
+\begin{itemize}
+  \item \code{legalCommands()} lists only the finite choices: the answers to a pending decision, or
+    else ending the phase.
+  \item \code{reachable()}, a bounded Dijkstra search, gives the legal moves.
+  \item \code{attackTargets()}, a scan of adjacent hexes, gives the legal attacks.
+\end{itemize}
+A move or an attack is validated by computing the same set again. A human, a script and an automated
+player therefore see the same legal choices. \code{reachable()} uses its own local scratch, so that
+it can be \code{const} and called from several threads.
+
+Players implement one interface: given the prompt, choose a command. \code{ScriptedPlayer} and
+\code{RandomPlayer} exist. A player never blocks the engine.
+
+\subsection{Phases and rules steps}
+
+A turn is a walk over the phase tree in the rules document.
+\begin{itemize}
+  \item \textbf{\code{PhaseCursor}} visits leaf phases in document order. Each visit acts for one
+    side, and a node that names several sides repeats its whole subtree once per side. The cursor
+    skips two kinds of node: a node outside the turn's \code{TurnSelector}, and a node that the
+    game's \code{PhaseGate} calls inactive.
+  \item \textbf{A phase's capabilities} are a bit set over ten values (\code{Move}, \code{RailMove},
+    \code{SeaMove}, \code{Combat}, \code{Reinforce}, \code{Replace}, \code{Supply}, \code{Weather},
+    \code{Admin}, \code{Decision}). They decide which verbs the phase accepts. The default gate
+    infers them from the phase's name, e.g.\ a phase named ``Movement'' allows moves, and it always
+    allows decisions.
+\end{itemize}
+
+The rules document also declares the sequence of play within phases, as steps:
+\code{<step does="..." at="..." commands="..." rules="...">}. A game module supplies the behaviour
+behind each \code{does} name by registering it in a \code{StepRegistry}, as one of three kinds:
+
+\begin{tabular}{@{}ll@{}}
+  \emph{check} & may only throw, rejecting a command \\
+  \emph{effect} & a pure function from Position to Position \\
+  \emph{command} & handles a verb \\
+\end{tabular}
+
+\code{Sequence} uses the registry at three points:
+\begin{itemize}
+  \item \textbf{Before a command:} it runs the checks that apply to the command's verb and turn,
+    outermost phase first.
+  \item \textbf{After a command:} it runs the after-command effects.
+  \item \textbf{At a phase boundary:} it finds the common ancestor of the old and new phases. It runs
+    the end steps of the phases being left, innermost first, then advances, then runs the enter
+    steps of the phases being entered, outermost first.
+\end{itemize}
+
+When the session is constructed, \code{StepRegistry::verify} rejects two kinds of error: a step whose
+behaviour is not registered, and a verb that the grammar does not know. The registry can also
+\emph{withhold} a step: register it as a no-op with a stated reason. The command-line tool uses this
+to run a package with the engine defaults alone.
+
+The engine registers three steps of its own: \code{stacking-repair}, \code{supply-check}, and the
+check \code{refuse}. TRC registers 66 steps and PGG 32. The steps are written in the rules document
+and implemented by the game, so the sequence of play can be read from the XML.
+
+\subsection{Policies}
+
+The policy table, \code{Policies}, is a struct of \code{const} pointers, one per rules interface.
+Each policy is stateless, so the policy objects can be shared between sessions.
+Table~\ref{tab:policies} lists the interfaces with the engine's defaults.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabularx}{\textwidth}{>{\ttfamily}l X >{\ttfamily}l}
+\toprule
+\normalfont Interface & Question it answers & \normalfont Default \\
+\midrule
+ZocPolicy        & Does a unit project zone of control into a hex; is a hex blocked for a purpose (move, supply, retreat, rail)? & SixHexZoc \\
+MovementPolicy   & Entry cost or prohibition; a unit's allowance; hexes where it must stop & TerrainMovement \\
+SupplyTrace      & Which units are in supply & BoundedTrace \\
+CombatResolver   & Odds, result code, dice and effects of one combat & OddsTableResolver \\
+RetreatPolicy    & Candidate hexes and the unit's fate (walk, stay, surrender) & AdjacentRetreat \\
+StackingPolicy   & The excess units on a hex, in removal order & CountStacking \\
+VictoryCheck     & Is the game over, with what outcome & DefaultVictory \\
+PhaseGate        & Is a phase active; what it permits & DefaultPhaseGate \\
+ObligationPolicy & Settle or answer a game's own obligations on the resolution stack & (none) \\
+CommandGrammar   & Verbs; text to command and back & DefaultCommandGrammar \\
+StepRegistry     & Behaviour of each rules step & (engine steps) \\
+GameStateCodec, ObligationCodec & Game state and obligations to and from hexsave text & No\ldots Codec \\
+\bottomrule
+\end{tabularx}
+\caption{The policy interfaces and the engine's defaults (\texttt{hexengine/Policies.h},
+\texttt{Defaults.h}).}
+\label{tab:policies}
+\end{table}
+
+A game supplies a \emph{policy set}: an object that owns one instance of each part it needs and fills
+the table with pointers to them. \code{DefaultPolicySet} bundles the defaults. A game's set replaces
+the parts its rules change, and registers the engine steps and then its own. Its \code{claims()} is
+the union of the claims of its parts and of its registered steps, and the ledger test checks that
+union.
+
+\subsection{Adjudication and the resolution stack}
+
+Every adjudicator is a free function. It takes the context, the policies, the command, the streams
+and an event sink, and returns a new \code{Position}. No adjudicator knows the session, holds state,
+or waits for input. When a rule needs a choice during resolution, the adjudicator does not ask for
+it. It leaves a pending decision on the resolution stack and returns. The next command must answer
+it.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=0.3cm, every node/.style={font=\small}]
+  \node[mod, fill=boxCore, minimum width=3.0cm] (decl) {attack command};
+  \node[mod, fill=boxCore, right=1.5cm of decl, minimum width=3.6cm] (rep) {CombatResolver::report\\[-2pt]\scriptsize odds, die, result code};
+  \node[mod, fill=boxCore, right=1.5cm of rep, minimum width=3.4cm] (imm) {apply at once\\[-2pt]\scriptsize eliminate, surrender};
+  \node[mod, fill=boxCore, below=1.0cm of imm, minimum width=3.4cm] (push) {push obligations\\[-2pt]\scriptsize loss, retreat, game};
+  \node[mod, fill=boxCore, below=1.0cm of rep, minimum width=3.6cm] (settle) {settleStack\\[-2pt]\scriptsize forced entries settle};
+  \node[mod, fill=boxGame, below=1.0cm of decl, minimum width=3.0cm] (ask) {PendingDecision\\[-2pt]\scriptsize ChooseLoss / Retreat};
+  \node[mod, fill=boxGame, below=1.0cm of ask, minimum width=3.0cm] (ans) {answer command};
+  \node[mod, fill=boxCore, right=0.8cm of ans, minimum width=3.6cm] (dec) {applyDecision};
+
+  \draw[flow] (decl) -- node[above, font=\scriptsize]{event} (rep);
+  \draw[flow] (rep) -- node[above, font=\scriptsize]{DieRolled} (imm);
+  \draw[flow] (imm) -- (push);
+  \draw[flow] (push) -- (settle);
+  \draw[flow] (settle) -- node[above, font=\scriptsize]{a choice} (ask);
+  \draw[flow] (ask) -- node[left, font=\scriptsize]{next prompt} (ans);
+  \draw[flow] (ans) -- (dec);
+  \draw[flow] (dec) -- node[right, font=\scriptsize]{work the stack down} (settle);
+\end{tikzpicture}
+\caption{Combat that needs a player's choice. Each box in the top row and the right column runs
+within one \texttt{apply}; the answer is a later command.}
+\label{fig:combat}
+\end{figure}
+
+Figure~\ref{fig:combat} follows an attack through the default path.
+\begin{enumerate}
+  \item The adjudicator emits \code{CombatDeclared}. It asks the \code{CombatResolver} for a report:
+    odds, dice and effects. It emits one \code{DieRolled} event per die and a
+    \code{CombatResolved} event.
+  \item Elimination and surrender take effect at once.
+  \item Step losses, retreats and game effects are pushed onto the resolution stack in reverse
+    order, so that the first effect of the result is on top.
+  \item \code{settleStack} settles forced entries itself. At the first real choice it leaves a
+    \code{ChooseLoss} or \code{ChooseRetreat} decision for the side that must choose. When a game
+    obligation is on top, the stack passes it to the game's \code{ObligationPolicy}.
+  \item The answering command goes to \code{applyDecision}, which applies the answer and continues
+    down the stack.
+\end{enumerate}
+
+\code{OddsTableResolver} is the default combat resolver. It works as follows:
+\begin{enumerate}
+  \item It sums the printed attack and defence strengths.
+  \item It applies the declared shift and multiplier modifiers, within their caps. The terrain
+    multiplier of the defender's hex saturates rather than accumulates.
+  \item It computes the odds column and rolls one die on the \code{Combat} stream to choose the
+    row.
+  \item It maps the cell's result code to effects. A code the engine does not know becomes a game
+    effect for the game to resolve.
+\end{enumerate}
+Below the table's minimum odds the attacker surrenders; above the maximum the defender is
+eliminated. Neither case rolls a die.
+
+\subsection{Determinism}
+
+There are nine named random streams: \code{Setup}, \code{Combat}, \code{Weather}, \code{Deck},
+\code{SeaMove} and \code{Player0}--\code{Player3}. Each is an \code{std::mt19937_64} seeded by
+\code{mixSeed(seed, tag)}, a SplitMix64 finaliser in \code{hexmodel/Seed.h}, which
+\code{hexgen} also uses. A new draw added to one purpose (e.g.\ weather)
+therefore never changes the draws of another (e.g.\ combat).
+
+Each stream counts its draws. A save records the counts, and \code{restore} reseeds the stream and
+discards that many draws, so play resumes exactly where it stopped.
+
+A die roll consumes exactly one output and reduces it modulo the number of faces. The resulting bias
+is documented and accepted.
+
+Determinism also depends on the order in which units and hexes are visited when draws are made. Three
+rules fix that order:
+\begin{itemize}
+  \item Registries are \code{std::map}, ordered by key.
+  \item The Dijkstra queue breaks ties by node number.
+  \item Defender losses are taken in a stated order: weakest first, then by counter id.
+\end{itemize}
+Neither \code{hexengine} nor \code{hexsearch} uses an unordered container. The parallel rollout test
+checks that each fork, played on its own thread, ends with the same digest as its twin played
+serially.
+
+% =====================================================================
+\section{Search}
+% =====================================================================
+
+\code{hexsearch} provides graph algorithms as templates over a \code{SearchGraph} concept, with two
+adaptors of the Board: hex adjacency (\code{HexAdjacencyGraph}) and link networks
+(\code{NetworkGraph}). Costs are in half points, matching the movement quantities. The algorithms
+are:
+\begin{itemize}
+  \item a bounded multi-source Dijkstra, with a cost ceiling and a predicate for hexes that may be
+    entered but not left;
+  \item A$^*$, breadth-first flood, connected components and reach counting;
+  \item two walks on the lattice: a monotone walk and a region flood.
+\end{itemize}
+
+All searches write into a caller's \code{SearchScratch}: parallel arrays of distance, origin,
+predecessor and a settled flag, each slot carrying a generation stamp. Starting a search increments
+the generation, so clearing costs nothing. A \code{Field} view remembers the generation it was made
+in, and throws if it is read after a later search has reused the scratch. This catches the stale-read
+error that a reused scratch otherwise invites.
+
+The engine uses the algorithms in four places:
+\begin{itemize}
+  \item legal moves: the bounded Dijkstra;
+  \item supply: floods over networks (both the default \code{BoundedTrace} and the game traces);
+  \item zone of control: region floods;
+  \item retreat: no search; the default policy looks at adjacent hexes.
+\end{itemize}
+A$^*$, components, reach counting and the monotone walk have no callers outside their tests. They
+were written for planning and for automated players, which are not built.
+
+% =====================================================================
+\section{Records and goldens}
+% =====================================================================
+
+\code{hexrecord} works at two levels.
+
+\paragraph{Document level.}
+\code{SaveModel} is a plain-value mirror of \code{hexsave.xsd}. It records:
+\begin{itemize}
+  \item the cursor, sides, units and control;
+  \item regions and the resolution stack;
+  \item card piles and stream counts;
+  \item the move log and notes.
+\end{itemize}
+\code{SaveModel::read} checks what the schema cannot express. Each unit has exactly one of a hex or
+a space, move numbers are contiguous, and copy suffixes (\code{#k}) are valid.
+
+\code{writeCanonical} writes a fixed form:
+\begin{itemize}
+  \item attributes in the order the schema declares;
+  \item units, controlled hexes and moves sorted;
+  \item two-space indentation and LF line ends.
+\end{itemize}
+Equal models therefore give identical bytes.
+
+\paragraph{Engine level.}
+\code{readRecord} turns a document into a \code{Record}: a \code{Position} and a list of commands.
+\begin{itemize}
+  \item A script holds no units. Its position comes from the scenario named by \code{@scenario}
+    through the package manifest.
+  \item The position is built by \code{PositionBuilder}, with the game's codecs.
+  \item Each \code{<move>} is parsed by the game's grammar. Any recorded outcome, draws and events
+    are kept beside it.
+\end{itemize}
+\code{playRecord} replays the commands through a session. \code{writeRecord} writes a session back
+through the canonical form; the game's codecs write the side flags and the resolution stack.
+
+\paragraph{Goldens.}
+\code{compareWithGolden} replays a script and writes the result beside the golden as
+\code{<slug>.actual.xml} (ignored by git). It reads both files back and compares their canonical
+texts byte for byte. On a mismatch, the report names the first move at which the two logs diverge,
+in outcome, then draws, then events, and adds a bounded line diff. A golden is never edited by hand.
+It is recorded again with \code{hexgames_cli --record}, reviewed with \code{git diff}, and committed
+with a message citing \code{refactor}, \code{bugfix} or \code{rules <id>}.
+
+Each game has six goldens:
+
+\begin{tabular}{@{}ll@{}}
+  TRC & combat with the CRT, a full turn, rail movement, retreat, supply, weather \\
+  PGG & split combat, a full turn, interdiction, overrun, supply, the reveal of untried units \\
+\end{tabular}
+
+% =====================================================================
+\section{Game modules}
+% =====================================================================
+
+\subsection{Anatomy}
+
+A game is a static library, \code{<g>_game}, linked against \code{hexengine} and \code{hexrecord}.
+Nothing registers at run time. The root \code{CMakeLists.txt} adds \code{games/<g>/engine} if that
+directory exists, and the command-line tool selects a policy set from the rules' game id. A module
+consists of these parts:
+\begin{itemize}
+  \item \textbf{Binding:} \code{loadPackage(manifest)}, calling \code{PackageLoader::load} with the
+    game's value-line reader.
+  \item \textbf{Facts:} derived, immutable lookups over the \code{GameDefinition}, which the other
+    parts read.
+  \item \textbf{Policy set:} the game's parts, wired into the \code{Policies} table.
+  \item \textbf{Steps:} the behaviours behind the rules' \code{<step does>} names, grouped as checks,
+    phase effects and verbs.
+  \item \textbf{Grammar:} the game's verbs, added to the engine's \code{place}, \code{move} and
+    \code{attack}:
+
+    \begin{tabular}{@{}ll@{}}
+      TRC & \code{rail-move}, \code{sea-move}, \code{paradrop}, \code{av-attack} \\
+      PGG & \code{rail-move}, \code{overrun}, \code{interdict}, \code{cut-rail}, \code{lift-cut},
+        \code{reinforce} \\
+    \end{tabular}
+  \item \textbf{Typed state and its codec.}
+  \item \textbf{Ledger.}
+  \item \textbf{Scenario, goldens and tests:} eight gtest suites per game (package, ledger, rules,
+    combat, sequence, state, golden, long golden), all on the real package.
+\end{itemize}
+
+\subsection{Two games compared}
+
+The two modules show the range of what a game replaces.
+\begin{itemize}
+  \item \textbf{The Russian Campaign} adds weather, air, rail movement, control, politics,
+    mandatory attacks and special movement. Its combat uses the engine's default path, with no
+    obligations of its own.
+  \item \textbf{Panzergruppe Guderian} replaces the resolution of combat itself. Its combat results
+    are split, the defender's half first, and the opponent chooses routes of retreat. Untried units
+    are revealed only in combat. All three need several decisions by different players within one
+    battle. \code{PggObligations} settles a \code{PggBattle} obligation one stage at a time
+    (Reveal, Defender, Attacker, Advance, Done), and \code{PggBattleCodec} writes it to a save. PGG
+    also adds interdiction, overrun and its first-turn armies.
+\end{itemize}
+
+The comparison shows the reason for the resolution stack and \code{ObligationPolicy}. A game whose
+combat needs no choices uses the default path unchanged. A game with a multi-stage procedure writes
+that procedure as a game obligation, and the engine's stack interleaves it with player decisions.
+
+PGG keeps its markers in game state rather than as counters. The engine treats every enemy counter
+on a hex as a combat unit, and milestone M6h is to remove that restriction.
+
+\subsection{Games not yet built}
+
+\code{games/ds} and \code{games/ddat} are empty directories, although the rules documents for Dai
+Senso and D-Day at Tarawa exist. Dai Senso has three mutually hostile factions and two map sheets;
+Tarawa is solitaire, with cards and hidden units. These are the two games on which the design's
+generality has not yet been tested in code. Two features in particular await them: the \code{Deck}
+interface, which is a stub, and hostility among more than two sides.
+
+% =====================================================================
+\section{Presentation and the map editor}
+% =====================================================================
+
+\subsection{The presentation model}
+
+\code{hexview} turns a sheet into a \code{Scene}, a list of drawing primitives in map coordinates,
+without Qt. The pipeline has three stages:
+\begin{enumerate}
+  \item \code{MapFrame::of(sheet)} computes pixel geometry from the sheet's grid, numbering hexes as
+    \code{BoardBuilder} does.
+  \item \code{MapSceneBuilder} fills the scene in sixteen layers. The map layers are background,
+    terrain, regions, grid, edges, links, rings, hex glyphs, side glyphs, labels and panels. The
+    play layers are control, units, markers, highlights and overlay. Each primitive (a path, text,
+    a symbol use or an image) carries a hit tag naming the hex, hexside, unit, space or panel it
+    draws. \code{Scene::hitAt} searches from the top layer down.
+  \item \code{writeSvg} and \code{writeJson} write the scene. The SVG writer follows the layout of
+    the Python reference renderer, so the two can be compared. The JSON is intended for a browser
+    client that does not yet exist.
+\end{enumerate}
+The map is drawn without a \code{Board} and so without rules. This lets the editor draw a sheet that
+belongs to no game.
+
+The SVG check renders seven game sheets with both the C++ writer and the Python reference. It
+normalises the two outputs (flattened groups, canonical path syntax, numbers equal within 0.011) and
+compares them layer by layer.
+
+Several \code{hexview} headers are contracts only. They compile, but nothing implements them:
+\begin{itemize}
+  \item counter faces: \code{FaceModel.h};
+  \item view state: \code{ViewState.h};
+  \item the scene of play state: \code{StateSceneBuilder.h};
+  \item the interaction machine: \code{Interaction.h};
+  \item animated replay: \code{Replay.h}.
+\end{itemize}
+A target excluded from the default build compiles them so that they stay consistent with the built
+code.
+
+The interaction machine is the planned link between the engine and the interface. It turns user
+intents (click a hex, drag a unit) into commands, and offers only commands the engine reports legal.
+
+\subsection{HexMapEd}
+
+The editor has two parts:
+\begin{itemize}
+  \item \textbf{\code{hexmaped}}, a Qt-free library over \code{hexxml} and \code{hexcoord}. Its
+    \code{Document} holds a \code{SheetDoc} and offers typed edits, e.g.\ set terrain, toggle a
+    hexside, add a link step, toggle a junction, set a glyph or clip a hex.
+    \begin{itemize}
+      \item Each edit checks its arguments against the sheet's declarations and the schema's
+        vocabularies, and throws on an invalid one. The document therefore never holds what the
+        schema would reject.
+      \item Undo and redo keep whole snapshots of the \code{SheetDoc}.
+      \item \code{writeSheet} writes in the schema's element order, with fixed attribute order and
+        schema defaults omitted, so a load, a write and a load give back the same document.
+    \end{itemize}
+  \item \textbf{HexMapEd}, the Qt application, which is the only Qt program in the repository.
+    \begin{itemize}
+      \item It draws through \code{hexview}: \code{ScenePainter} converts the \code{Scene} into a
+        \code{QGraphicsScene} and makes no drawing decisions of its own.
+      \item Each editing mode maps to one \code{Document} edit.
+      \item After saving, it runs the HexRules validator on the file.
+      \item File > New from generator shows the Generate dock of \code{hexgen}. A generated sheet
+        replaces the current document, after asking if that has unsaved changes, and is saved
+        like any other.
+    \end{itemize}
+\end{itemize}
+
+The editor's \code{SheetFrame} computes its own geometry and hit-testing, separately from
+\code{hexview}'s \code{MapFrame}. This is a duplication that a later change could remove.
+
+\subsection{The map generator}
+
+\code{hexgen} makes a map sheet from a settings document in the HexRules language
+\code{hexgen.xsd} (plan \code{doc/2026-10-31-map-generator-plan.md}). It is HexKrieg's generator in
+C++, with the same algorithms and defaults, but not the same maps for a seed.
+\begin{itemize}
+  \item \code{generate} is a pure function from settings to a \code{SheetDoc}. The command
+    \code{hexgen_cli} and HexMapEd's Generate dock both call it; the dock runs it on a worker
+    thread and opens the result as a new, unsaved sheet.
+  \item The steps work on one model, \code{GenMap}:
+    \begin{itemize}
+      \item a height field and a cover field (fractal midpoint displacement or six octaves of Perlin
+        noise, read at each hex centre's true position);
+      \item terrain by role and quota (the lowest hexes are water, the highest mountain, and so on);
+      \item optional altitudes;
+      \item roads between the cities, by a minimum spanning tree and a furthest-insertion tour;
+      \item roads and cities on each map edge.
+    \end{itemize}
+  \item Each step draws from its own random stream, seeded by \code{mixSeed} (shared with the
+    engine through \code{hexmodel/Seed.h}), so a change to one step leaves the others' draws alone.
+  \item Roads are laid by \code{hexsearch}'s Dijkstra over an adaptor of the grid, with integer costs,
+    so that equal paths tie exactly.
+\end{itemize}
+A second iteration, not built, would add the detail of Dai Senso and Circling Dragons: more terrain
+types, rivers, places by class, several networks, countries and labels.
+
+% =====================================================================
+\section{Build, tests and tooling}
+% =====================================================================
+
+The build uses CMake presets:
+\begin{itemize}
+  \item \code{win-msvc-debug} and \code{win-msvc-release};
+  \item \code{headless}, which has no Qt and must build everything except the Qt targets;
+  \item \code{linux-debug} and \code{linux-release}, for Debian.
+\end{itemize}
+Google Test is fetched at configure time. Each suite is one executable, and each test is
+registered with ctest under one or more labels, listed in Table~\ref{tab:labels}. On 31 October
+2026 the \code{win-msvc-debug} preset ran 363 tests, all passing. A suite marked GUI runs on Qt's offscreen platform, whose
+plugin the build copies beside the test executable.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabularx}{\textwidth}{>{\ttfamily}l X}
+\toprule
+\normalfont Label & Coverage \\
+\midrule
+core        & Unit suites of the libraries, \code{hexview} and \code{hexmaped}; the smoke test that compiles every contract header \\
+records     & Save reading and writing, canonical order, diff, golden report, round trip, replay, pending decisions in saves \\
+package     & Loading each game package and checking its bindings \\
+golden      & Replays of the game goldens; the SVG comparison against the reference renderer \\
+trc, pgg    & Each game's suites \\
+long        & Slow tests; \code{ctest -LE long} is the fast set \\
+conformance & HexRules' rule conformance cases, answered by the default policies (shared with HexKrieg) \\
+hexgen      & The map generator's suites, its Generate dock offscreen, and its sheets validating \\
+xsd         & Every XML document validated by HexRules \code{validate.py} \\
+hygiene     & Copyright banners; continuity of rivers, roads and rails on the sheets \\
+\bottomrule
+\end{tabularx}
+\caption{ctest labels.}
+\label{tab:labels}
+\end{table}
+
+\paragraph{Conformance with HexKrieg.}
+HexRules holds eighteen rule conformance cases in five families: zone of control, stacking excess,
+retreat candidates, the CRT, and reach. Each case is a sheet, rules and a save, one query and the
+expected answer. The answers are computed from the reference geometry, not from either engine.
+hexgames answers all eighteen with its default policies. HexKrieg answers fifteen and skips the
+three reach cases, whose rules use a movement option it does not implement.
+
+The cases avoid two places where the engines differ, because the rules language does not yet state
+which behaviour is the default:
+\begin{itemize}
+  \item hexgames' \code{AdjacentRetreat} permits retreat into a full hex or into water, and HexKrieg's
+    retreat refuses both;
+  \item at zero attack strength, hexgames' \code{makeOdds} throws, and HexKrieg's CRT gives no
+    effect.
+\end{itemize}
+
+\paragraph{Tools.}
+\begin{itemize}
+  \item \code{hexgames_cli} validates a package (\code{--validate}), replays a script with or without
+    a golden (\code{--replay}), and records a golden (\code{--record}).
+  \item \code{tools/build-dev.cmd} sets up the MSVC environment and configures, builds and tests one
+    preset.
+  \item The Python tools under \code{map_graphics/xml/tools} build the sheets. One group calibrates
+    a scan's grid, samples terrain and traces edges and links. Another, \code{image2sheet}, is a
+    repeatable process whose output is verified against the image. \code{network_check.py} checks
+    the continuity of the networks.
+\end{itemize}
+
+% =====================================================================
+\section{Where the code departs from the forward design}
+\label{sec:departures}
+% =====================================================================
+
+The design notes of 12 September 2026 (\code{doc/2026-09-12-design/}) and the PlantUML diagrams in
+\code{uml/} describe the system as planned. The code has since moved on. The table below lists the
+differences that matter to a reader using those notes. The first group consists of extensions the
+notes predate. The second consists of places where the code does not yet meet its own rules.
+
+{\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{4.2cm} >{\raggedright\arraybackslash}p{11.6cm}}
+\toprule
+Topic & As built \\
+\midrule
+\endhead
+\multicolumn{2}{l}{\emph{Extensions not in the forward design}} \\[2pt]
+Rules steps & \code{Sequence} and \code{StepRegistry} (milestone M6b) carry the sequence of play from the rules document. The notes describe \code{apply} as capability mask, legal set and adjudicator only. \\
+Resolution stack & Obligations, pending decisions on the stack, \code{ObligationPolicy} and the obligation codec (M7b) are absent from the notes and diagrams. \\
+Policy table & Also carries the grammar, the step registry, the obligation policy and two codecs. \\
+Module graph & A graph, not a chain (Figure~\ref{fig:modules}); builders compiled into \code{hexrules}. \\[4pt]
+\multicolumn{2}{l}{\emph{Places where the code does not yet meet its rules}} \\[2pt]
+Legal set & \code{legalCommands} lists decisions and ending the phase only; moves and attacks are validated by recomputing \code{reachable} and \code{attackTargets}. The effect is the same, but the notes' wording is wrong. \\
+Unset policies & \code{Policies.h} says an unset member uses the engine default. A missing step registry, grammar, phase gate or movement policy throws instead, and a missing zone of control or victory check is skipped. \\
+Container order & The notes say insertion-ordered. The code uses key-ordered \code{std::map} plus explicit tie-breaks, which serves the same purpose. \\
+One Dijkstra for all & Supply uses floods, retreat uses no search, and no planner exists. \\
+Error locations & \code{PackageProblem.line} is always 0; roster and position errors name the id but not the file and line. \\
+Silent tolerance & A hexside token naming an unknown hex is skipped, although \code{BoardBuilder.h} promises a throw. \\
+One sheet, one counter set & The loader reads only the first sheet and the first counters document of a package. \\
+One unit per counter & A save that places several units of one counter loads as one unit, because units are found by \code{unit/@counter}; HexKrieg's saves and the conformance cases need the other reading. \\
+\code{resolve} verb & Parsed by the grammar but always refused, because attacks resolve as declared. \\
+Random streams & TRC's and PGG's arrival dice draw from \code{Setup} for want of their own stream (\code{TODO(decide)}). \\
+Bless script & \code{tools/bless-goldens.ps1}, named in \code{CLAUDE.md} and in the golden report, does not exist; \code{hexgames_cli --record} does the work. \\
+Diagrams & Every diagram in \code{uml/} is marked as a proposal, and several are out of date: e.g.\ \code{BoardBuilder}'s signature, the session's \code{verify}, the editor's package and validator. Every \code{hexview} header says ``proposed contract'', including the built ones. \\
+\bottomrule
+\end{longtable}
+}
+
+The open design decisions are marked \code{TODO(decide)} in the code:
+\begin{itemize}
+  \item \textbf{hexmodel:} a rational movement type if a game needs thirds of a point; binding legend
+    marks as well as symbols.
+  \item \textbf{TRC:} the movement chart and weather tables are provisional, and membership of the
+    German cities is undecided.
+  \item \textbf{TRC and PGG:} the stream for arrival dice.
+  \item \textbf{PLAN.md:} where the builders should finally go.
+\end{itemize}
+
+% =====================================================================
+\section{Status and planned work}
+% =====================================================================
+
+Table~\ref{tab:milestones} gives the state of the milestones in \code{PLAN.md} as the code and task
+files show it. Several milestones are complete in the code and their task files, but are not yet
+ticked in the plan.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.6cm} X}
+\toprule
+State & Milestones \\
+\midrule
+Done & M0--M1 contracts; M2 coordinates; M3 loaders; M4 search and engine; M5 records; M6 TRC; M7a; M10a the map half of \code{hexview}; M10b HexMapEd drawing through the scene \\
+Done, awaiting review & \code{hexgen} iteration 1, HexKrieg's generator (branch \code{10-map-generator}) \\
+Done in code, awaiting review & M6b engine API (rules steps); M7b PGG engine; M6c map networks; M6d (task files at ``review'') \\
+Not started & M6e--M6j; M8 Dai Senso; M9 D-Day at Tarawa; the rest of M10 (faces, interaction machine, replay); M11 \code{hexqt}; M12 game interfaces; M13 benchmark and Debian build; M14 further games; M15 card AI \\
+\bottomrule
+\end{tabularx}
+\caption{Milestones, 31 October 2026.}
+\label{tab:milestones}
+\end{table}
+
+The HexRules work of October 2026 moved the schemas, the validator, the renderers and the
+\code{hexcoord} and \code{hexxml} modules into a repository shared with HexKrieg. It is on branch
+\code{9-hexrules} and not yet merged; the map generator is on \code{10-map-generator}, which
+starts from it.
+
+The next design questions concern the defaults that both engines must share:
+\begin{itemize}
+  \item retreat into a full hex or into water;
+  \item combat at zero strength;
+  \item how supply sources are named;
+  \item whether a save may place several units of one counter.
+\end{itemize}
+Each is a change to a schema or to a default policy, and is listed for review in HexRules
+\code{PLAN.md} and \code{BUGS.txt}.
+
+\subsection*{Sources}
+This description was written from these sources:
+\begin{itemize}
+  \item the hexgames source at the commit on the title page;
+  \item \code{CLAUDE.md}, \code{PLAN.md} and \code{BUGS.txt};
+  \item the design notes in \code{doc/2026-09-12-design/};
+  \item \code{game_rules/common-abstractions.md};
+  \item the HexRules repository (\code{xsd/}, \code{corpus/cases/}, \code{PLAN.md}).
+\end{itemize}
+Line counts exclude tests and were measured on the same commit.
+
+\end{document}
+% Copyright Ben Paul Wise. All Rights Reserved.
