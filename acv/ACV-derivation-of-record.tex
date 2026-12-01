@@ -9,9 +9,8 @@
 % follow that PDF; the page format comes from the shared prolog.
 
 \input{../../CPVI/shared-tex/prolog-article.tex}
+\input{../../CPVI/shared-tex/theorems-article.tex}
 
-\usepackage{amsthm}
-\usepackage{booktabs}
 \usepackage{array}
 \usepackage{longtable}
 
@@ -21,17 +20,6 @@
 \lfoot{\color{myDarkRed}\bf{DRAFT \myversion}}
 \cfoot{{\thepage} of {\pageref*{LastPage}}} % asterix suppressed hyperlink
 \rfoot{\copyright \  Ben P. Wise}
-
-% Propositions, corollaries, definitions and remarks share one counter,
-% numbered within the section; the two assumptions are numbered on their own.
-\theoremstyle{plain}
-\newtheorem{proposition}{Proposition}[section]
-\newtheorem{corollary}[proposition]{Corollary}
-\theoremstyle{definition}
-\newtheorem{definition}[proposition]{Definition}
-\newtheorem{assumption}{Assumption}
-\theoremstyle{remark}
-\newtheorem{remark}[proposition]{Remark}
 
 % Plain ruled box for the statements the document singles out.
 \newtcolorbox{recordbox}{enhanced, breakable, sharp corners,
