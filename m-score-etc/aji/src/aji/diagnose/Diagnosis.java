@@ -89,7 +89,7 @@ public record Diagnosis(ModuleScore module, List<Part> folders, List<Link> links
      * A folder or a single file of a module.
      *
      * @param name   its path below the module's directory; a folder's name ends with a slash
-     * @param files  the files in it
+     * @param files  the files in it, by their paths below the module's directory
      * @param uses   the dependencies of its files on the rest of the module
      * @param usedBy the dependencies of the rest of the module on its files
      * @param pieces the sizes, largest first, of the pieces of the rest of the module when it

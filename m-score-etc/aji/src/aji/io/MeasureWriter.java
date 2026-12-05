@@ -27,9 +27,16 @@ public final class MeasureWriter {
      *
      * @param grouping  how files were grouped for direction and fit
      * @param tests     null when the project declares no tests
+     * @param findings  the sections on the findings and the origin of the text, which stand
+     *                  before the combined list of moves; null when the text was not read
      */
     public record Measures(Reach reach, Direction direction, Fit fit, TestReach tests,
-                           Grouping grouping, Trials trials) {
+                           Grouping grouping, Trials trials, String findings) {
+
+        public Measures(Reach reach, Direction direction, Fit fit, TestReach tests,
+                        Grouping grouping, Trials trials) {
+            this(reach, direction, fit, tests, grouping, trials, null);
+        }
     }
 
     public static String text(Measures ms, int top) {
@@ -38,6 +45,9 @@ public final class MeasureWriter {
         direction(b, ms.direction(), ms.grouping());
         fit(b, ms.fit(), ms.grouping());
         tests(b, ms.tests());
+        if (ms.findings() != null) {
+            b.append(ms.findings());
+        }
         trials(b, ms.trials(), top);
         return b.toString();
     }
@@ -246,14 +256,21 @@ public final class MeasureWriter {
     static void trials(StringBuilder b, Trials t, int top) {
         b.append("MOVES THAT HELP MORE THAN ONE MEASURE (every cut and move suggested above,"
                 + " tried alone)\n");
-        b.append("  + improves the measure, - worsens it, . leaves it. NCCD improves downward;"
+        b.append(t.columns() > Trials.COLUMNS.size()
+                ? "  + improves the measure, - worsens it, . leaves it. NCCD, findings, erosion and"
+                + " duplication\n  improve downward; the rest upward.\n"
+                : "  + improves the measure, - worsens it, . leaves it. NCCD improves downward;"
                 + " the rest upward.\n");
         b.append("  Before: ").append(grades(t.base())).append('\n');
         if (t.trials().isEmpty()) {
             b.append("  No move to try.\n");
         } else {
-            b.append(String.format(Locale.ROOT, "  %-7s %-5s %-9s %-2s %-6s %-5s  %-16s %s%n",
-                    "M-score", "NCCD", "direction", "Q", "hidden", "tests", "asked by", "move"));
+            StringBuilder head = new StringBuilder("  ");
+            for (int c = 0; c < t.columns(); c++) {
+                head.append(String.format(Locale.ROOT, "%-" + width(c) + "s ",
+                        Trials.ALL_COLUMNS.get(c)));
+            }
+            b.append(head).append(String.format(Locale.ROOT, " %-16s %s%n", "asked by", "move"));
             int shown = 0;
             for (Trials.Trial x : t.trials()) {
                 if (shown++ == Math.max(top, 20)) {
@@ -262,7 +279,7 @@ public final class MeasureWriter {
                     break;
                 }
                 StringBuilder signs = new StringBuilder();
-                for (int c = 0; c < Trials.COLUMNS.size(); c++) {
+                for (int c = 0; c < t.columns(); c++) {
                     int s = Trials.sign(t.base(), x.after(), c);
                     String mark = s > 0 ? "+" : s < 0 ? "-" : ".";
                     signs.append(String.format(Locale.ROOT, "%-" + width(c) + "s ", mark));
@@ -275,7 +292,8 @@ public final class MeasureWriter {
                     b.append("  [adds a layering violation]");
                 }
                 b.append('\n');
-                b.append("          ").append(changes(t.base(), x.after())).append('\n');
+                b.append("          ").append(changes(t.base(), x.after(), t.columns()))
+                        .append('\n');
             }
         }
         if (!t.advice().isEmpty()) {
@@ -295,21 +313,32 @@ public final class MeasureWriter {
             case 2 -> 9;
             case 3 -> 2;
             case 4 -> 6;
-            default -> 5;
+            case 5 -> 5;
+            case 6 -> 8;
+            case 7 -> 7;
+            default -> 11;
         };
     }
 
     /** The grades in one line. */
     static String grades(Trials.Grades g) {
-        return String.format(Locale.ROOT, "M-score %.3f %%, NCCD %.3f, direction %s, Q %.3f,"
+        String six = String.format(Locale.ROOT, "M-score %.3f %%, NCCD %.3f, direction %s, Q %.3f,"
                         + " hidden %s, tests %s", 100 * g.mScore(), g.nccd(), pct(g.direction()),
                 g.q(), pct(g.hidden()), pct(g.tests()));
+        if (Double.isNaN(g.findings()) && Double.isNaN(g.erosion())
+                && Double.isNaN(g.duplication())) {
+            return six;
+        }
+        return six + String.format(Locale.ROOT, ",%n          findings %s per 1000 lines, erosion"
+                        + " %s, duplication %s", Double.isNaN(g.findings()) ? "n/a"
+                        : String.format(Locale.ROOT, "%.3f", g.findings()), pct(g.erosion()),
+                pct(g.duplication()));
     }
 
     /** The grades that changed, each with its change. */
-    static String changes(Trials.Grades before, Trials.Grades after) {
+    static String changes(Trials.Grades before, Trials.Grades after, int columns) {
         StringBuilder b = new StringBuilder();
-        for (int c = 0; c < Trials.COLUMNS.size(); c++) {
+        for (int c = 0; c < columns; c++) {
             if (Trials.sign(before, after, c) == 0) {
                 continue;
             }
@@ -317,8 +346,8 @@ public final class MeasureWriter {
             if (b.length() > 0) {
                 b.append(", ");
             }
-            b.append(Trials.COLUMNS.get(c)).append(' ');
-            if (c == 1 || c == 3) {
+            b.append(Trials.ALL_COLUMNS.get(c)).append(' ');
+            if (c == 1 || c == 3 || c == 6) {
                 b.append(String.format(Locale.ROOT, "%+.3f", d));
             } else {
                 b.append(String.format(Locale.ROOT, "%+.3f points", 100 * d));
@@ -353,7 +382,8 @@ public final class MeasureWriter {
         return b.toString();
     }
 
-    private static void row(StringBuilder b, String name, double v, String detail) {
+    /** One row of measures.csv: the name, the value (empty when there is none), the detail. */
+    static void row(StringBuilder b, String name, double v, String detail) {
         b.append(name).append(',').append(Double.isNaN(v) ? "" : String.format(Locale.ROOT, "%.9f", v))
                 .append(',').append(csv(detail)).append('\n');
     }
@@ -361,7 +391,9 @@ public final class MeasureWriter {
     /** Every move tried, in rank order, with the grades after it. */
     public static String movesCsv(Trials t) {
         StringBuilder b = new StringBuilder("rank,kind,file,target,asked_by,improved,worsened,"
-                + "adds_violation,mscore,nccd,direction,q,hidden,tests\n");
+                + "adds_violation,mscore,nccd,direction,q,hidden,tests"
+                + (t.columns() > Trials.COLUMNS.size() ? ",findings,erosion,duplication" : "")
+                + "\n");
         int rank = 0;
         for (Trials.Trial x : t.trials()) {
             b.append(++rank).append(',').append(x.move().kind()).append(',')
@@ -369,7 +401,7 @@ public final class MeasureWriter {
                     .append(',').append(csv(String.join(" ", x.askedBy()))).append(',')
                     .append(x.improved()).append(',').append(x.worsened()).append(',')
                     .append(x.addsViolation());
-            for (int c = 0; c < Trials.COLUMNS.size(); c++) {
+            for (int c = 0; c < t.columns(); c++) {
                 double v = Trials.value(x.after(), c);
                 b.append(',').append(Double.isNaN(v) ? "" : String.format(Locale.ROOT, "%.9f", v));
             }

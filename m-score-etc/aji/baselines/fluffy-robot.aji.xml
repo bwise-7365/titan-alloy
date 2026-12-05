@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- fluffy-robot: a body of Ben Wise's own Java, read for its style and not scored for its
+     layers. Ben named it as his own work on 4 December 2026.
+
+     The profile beside this file, fluffy-robot.profile.csv, holds the counts of every style
+     feature of the code as it stood before 1 July 2026, the date before which no AI tool
+     was used on it. Most of its lines were changed again after that date, so the profile is
+     taken from the files of the last commit before the date and not from the lines that git
+     dates before it. To write it again, run aji on this file with the options findings
+     report and profile 2026-07-01 (README Section 13), and copy the profile.csv that it
+     writes to this folder under the name fluffy-robot.profile.csv. -->
+<aji-project name="fluffy-robot" root="../../../../fluffy-robot" language="java">
+  <provenance adopted="2026-07-01"/>
+</aji-project>

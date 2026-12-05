@@ -19,10 +19,12 @@ import java.util.List;
  *                     the patterns are matched before the exclusions, so a test may lie in an
  *                     excluded folder
  * @param layers       declared layers; empty means the layers are derived from the dependencies
+ * @param settings     what the project file says for the findings and the share of AI-written
+ *                     code; it takes no part in the dependency model
  */
 public record ProjectSpec(String name, Path root, Language language, List<String> sourceDirs,
                           List<String> includeDirs, List<Glob> excludes, boolean defaultExcludes,
-                          List<Glob> tests, List<LayerRule> layers) {
+                          List<Glob> tests, List<LayerRule> layers, Settings settings) {
 
     /** Build output, version control and IDE folders. */
     public static final List<String> DEFAULT_EXCLUDES = List.of(
@@ -36,6 +38,14 @@ public record ProjectSpec(String name, Path root, Language language, List<String
         excludes = List.copyOf(excludes);
         tests = List.copyOf(tests);
         layers = List.copyOf(layers);
+        settings = settings == null ? Settings.NONE : settings;
+    }
+
+    public ProjectSpec(String name, Path root, Language language, List<String> sourceDirs,
+                       List<String> includeDirs, List<Glob> excludes, boolean defaultExcludes,
+                       List<Glob> tests, List<LayerRule> layers) {
+        this(name, root, language, sourceDirs, includeDirs, excludes, defaultExcludes, tests,
+                layers, Settings.NONE);
     }
 
     public ProjectSpec(String name, Path root, Language language, List<String> sourceDirs,

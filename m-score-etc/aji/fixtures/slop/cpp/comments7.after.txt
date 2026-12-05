@@ -1,0 +1,15 @@
+#include <vector>
+
+// Compute the total of the values
+int total(const std::vector<int>& values) {
+    int sum = 0;
+    for (int x : values) {
+        sum += x;
+    }
+    std::cout << sum << std::endl;
+    return sum;
+}
+
+int main() {
+    return total({});
+}

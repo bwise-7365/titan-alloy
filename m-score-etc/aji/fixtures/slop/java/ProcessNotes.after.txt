@@ -1,0 +1,26 @@
+package demo.slop;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * A ledger of amounts.
+ *
+ * <p>It was previously a map from name to amount.
+ */
+class ProcessNotes {
+
+    private final List<Integer> amounts = new ArrayList<>();
+
+    int total() {
+        int sum = 0;
+        for (int a : amounts) {
+            sum += a; // the cast went away after the review comments
+        }
+        return sum;
+    }
+
+    void add(int amount) {
+        amounts.add(amount);
+    }
+}

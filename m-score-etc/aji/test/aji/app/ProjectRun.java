@@ -92,6 +92,9 @@ record ProjectRun(String report, String csv, SystemModel model, Result result, R
         run.checkExplanation(c);
         run.checkMeasures(c);
         System.out.println();
+        System.out.println("Checks on the text that hold for every project");
+        TextChecks.run(file, run, c);
+        System.out.println();
         System.out.println("Rules of the project's architecture");
         architecture.accept(run, c);
         System.exit(c.finish());

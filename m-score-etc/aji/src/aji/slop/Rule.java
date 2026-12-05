@@ -1,0 +1,174 @@
+package aji.slop;
+
+import aji.model.SystemModel;
+import aji.shape.Corpus;
+import aji.shape.Function;
+import aji.shape.Provenance;
+import aji.shape.SourceFile;
+import aji.spec.Settings;
+import aji.style.Feature;
+import aji.style.Tally;
+
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * One detection with its fix. A rule reads one file at a time, or the whole project, and
+ * reports each finding with the change it suggests.
+ */
+public interface Rule {
+
+    Info info();
+
+    /** Reports the findings in one file. Called for every file the findings read. */
+    default void find(Context context, SourceFile file, Sink sink) {
+    }
+
+    /** Reports the findings that need more than one file. Called once. */
+    default void findAcross(Context context, Sink sink) {
+    }
+
+    enum Family { COMMENTS, FAILURES, REDUNDANCY, STRUCTURE, UNFINISHED, TESTS, HOUSEKEEPING,
+        STYLE }
+
+    /** How much a finding of a rule weighs in the finding density (the tiers follow aislop). */
+    enum Tier {
+        STRICT(1.0), STANDARD(1.0), MAINTAINABILITY(0.75), STYLE(0.5), ADVISORY(0.25);
+
+        private final double weight;
+
+        Tier(double weight) {
+            this.weight = weight;
+        }
+
+        public double weight() {
+            return weight;
+        }
+    }
+
+    /**
+     * When a rule describes the project's own style and is switched off for it. With recorded
+     * provenance, the rate of the rule in the lines a person wrote before the adoption date is
+     * compared with {@code ratePer1000}; without it, the share of files with a finding is
+     * compared with {@code fileShare}.
+     */
+    record House(double ratePer1000, double fileShare) {
+    }
+
+    /**
+     * @param number      the number of the rule in PLAN-slop.md, 0 for a rule outside the plan
+     * @param id          the identifier used in reports, project files and suppressions
+     * @param cap         the most that the rule adds to the weighted findings of a project of
+     *                    ten files; a larger project scales it
+     * @param onByDefault whether the rule runs unless a project file switches it off
+     * @param house       when the rule gives way to the project's style, or null
+     * @param title       what the rule finds, in a few words
+     */
+    record Info(int number, String id, Family family, Tier tier, double cap, boolean onByDefault,
+                boolean java, boolean cpp, House house, String title) {
+    }
+
+    /**
+     * What a rule reads.
+     *
+     * @param provenance who wrote each line, where that is recorded
+     * @param baseline   the style of the author's own code, summed over the baseline profiles,
+     *                   or null when the project names none
+     */
+    record Context(SystemModel model, Corpus corpus, Settings settings, Provenance provenance,
+                   Tally baseline) {
+
+        public Context(SystemModel model, Corpus corpus, Settings settings,
+                       Provenance provenance) {
+            this(model, corpus, settings, provenance, null);
+        }
+    }
+
+    /** At least this share of the baseline must show a habit for a rule of style to run. */
+    double HABIT = 0.5;
+
+    /**
+     * Whether a rule of style applies: the baseline shows the habit in at least half of at
+     * least 30 cases, or the rule's line in the project file says {@code always="true"}.
+     */
+    static boolean habit(Context context, String id, Feature feature) {
+        if (flag(context, id, "always")) {
+            return true;
+        }
+        Tally b = context.baseline();
+        return b != null && b.base(feature) >= 30 && b.hits(feature) / b.base(feature) >= HABIT;
+    }
+
+    /**
+     * A threshold of a rule: the attribute {@code name} of the rule's line in the project
+     * file when it holds a number, and {@code fallback} otherwise.
+     */
+    static double option(Context context, String id, String name, double fallback) {
+        Settings.RuleSetting set = context.settings().rule(id);
+        String value = set == null ? null : set.options().get(name);
+        if (value == null) {
+            return fallback;
+        }
+        try {
+            return Double.parseDouble(value.trim());
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
+    }
+
+    /** Whether the rule's line in the project file sets the attribute {@code name} to true. */
+    static boolean flag(Context context, String id, String name) {
+        Settings.RuleSetting set = context.settings().rule(id);
+        return set != null && "true".equalsIgnoreCase(set.options().get(name));
+    }
+
+    /**
+     * Whether a file may come to depend on another: no upward dependency and no cycle.
+     *
+     * @param uses for each file, the files it depends on
+     */
+    static boolean may(String from, String to, Map<String, Integer> layerOf,
+                       Map<String, Set<String>> uses) {
+        int a = layerOf.getOrDefault(from, 0);
+        int b = layerOf.getOrDefault(to, 0);
+        if (a != 0 && b != 0 && a != b) {
+            return a > b;
+        }
+        Deque<String> open = new ArrayDeque<>(List.of(to));     // does "to" reach "from"?
+        Set<String> seen = new HashSet<>(open);
+        while (!open.isEmpty()) {
+            for (String next : uses.getOrDefault(open.pop(), Set.of())) {
+                if (next.equals(from)) {
+                    return false;
+                }
+                if (seen.add(next)) {
+                    open.push(next);
+                }
+            }
+        }
+        return true;
+    }
+
+    /** The name of the function whose lines hold a line, or "" when none does. */
+    static String functionAt(SourceFile file, int line) {
+        for (Function f : file.shape().functions()) {
+            if (f.fromLine() <= line && line <= f.toLine()) {
+                return f.name();
+            }
+        }
+        return "";
+    }
+
+    /** Where a rule reports. */
+    interface Sink {
+
+        void report(Finding finding, Fix fix);
+
+        /** Marks lines as lying inside a duplicate, for the duplication grade. */
+        void duplicate(String file, int fromLine, int toLine);
+    }
+}

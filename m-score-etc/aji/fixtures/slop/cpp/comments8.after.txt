@@ -1,0 +1,21 @@
+// Copyright (c) 2026 Example.
+// ----------------------------------------------
+#include <vector>
+
+// Totals
+
+int size(const std::vector<int>& values) {
+    // Count them
+    return static_cast<int>(values.size());
+}
+
+/**
+ * \brief The total of the values, in cents.
+ */
+int total(const std::vector<int>& values) {
+    int sum = 0;  // TODO: use std::accumulate
+    for (int v : values) {
+        sum += v;
+    }
+    return sum;
+}

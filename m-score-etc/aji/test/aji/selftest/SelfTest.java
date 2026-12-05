@@ -115,6 +115,8 @@ public final class SelfTest {
         grouping();
         trials();
 
+        SlopSelfTest.run(fixtures, CHECKS);
+
         System.exit(CHECKS.finish());
     }
 

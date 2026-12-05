@@ -7,7 +7,7 @@ import java.util.Comparator;
 /**
  * One module's terms in the M-score sum.
  *
- * @param module       the module
+ * @param module       the module, with its layer and its files
  * @param totalFiles   N, the number of files in the system
  * @param lowerDeps    the cross-layer numerator (pairs or files, as the parameters say)
  * @param lowerFiles   the number of files in the lower layers that count

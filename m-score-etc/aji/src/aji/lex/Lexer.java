@@ -6,7 +6,8 @@ import java.util.Set;
 
 /**
  * A small lexer for Java and C++ source, enough to find identifiers, dotted names and
- * {@code #include} lines while ignoring comments and literals.
+ * {@code #include} lines while ignoring comments and literals, and, on request, to keep the
+ * comments with their positions.
  *
  * <p>It does not check that the source is well formed. Unterminated comments and literals end
  * at the end of the text (or, for ordinary literals, at the end of the line), so a damaged file
@@ -20,18 +21,32 @@ public final class Lexer {
 
     private final String s;
     private final Dialect dialect;
+    private final boolean keepComments;
     private final List<Token> out = new ArrayList<>();
     private int i;
     private int line = 1;
     private boolean atLineStart = true;
 
-    private Lexer(String text, Dialect dialect) {
+    private Lexer(String text, Dialect dialect, boolean keepComments) {
         this.s = text;
         this.dialect = dialect;
+        this.keepComments = keepComments;
     }
 
+    /** The tokens of the text without its comments. */
     public static List<Token> tokens(String text, Dialect dialect) {
-        Lexer lx = new Lexer(text, dialect);
+        Lexer lx = new Lexer(text, dialect, false);
+        lx.run();
+        return lx.out;
+    }
+
+    /**
+     * The tokens of the text with every comment as a {@code COMMENT} token. Without the
+     * comments the list equals that of {@link #tokens}. The tokens are in the order of the
+     * text, except that a comment inside a preprocessor line follows that line's token.
+     */
+    public static List<Token> all(String text, Dialect dialect) {
+        Lexer lx = new Lexer(text, dialect, true);
         lx.run();
         return lx.out;
     }
@@ -46,9 +61,9 @@ public final class Lexer {
             } else if (Character.isWhitespace(c)) {
                 i++;
             } else if (c == '/' && peek(1) == '/') {
-                skipLineComment();
+                skipLineComment(out);
             } else if (c == '/' && peek(1) == '*') {
-                skipBlockComment();
+                skipBlockComment(out);
             } else if (c == '#' && atLineStart && dialect == Dialect.CPP) {
                 directive();
             } else {
@@ -77,13 +92,27 @@ public final class Lexer {
         return j < s.length() ? s.charAt(j) : '\0';
     }
 
-    private void skipLineComment() {
+    private void add(Token.Kind kind, String text, int startLine, int start) {
+        out.add(new Token(kind, text, startLine, line, start, i));
+    }
+
+    /** Skips a line comment; when comments are kept, adds its token to the given list. */
+    private void skipLineComment(List<Token> comments) {
+        int start = i;
         while (i < s.length() && s.charAt(i) != '\n') {
             i++;
         }
+        if (keepComments) {
+            int end = i > start && s.charAt(i - 1) == '\r' ? i - 1 : i;
+            comments.add(new Token(Token.Kind.COMMENT, s.substring(start, end), line, line,
+                    start, end));
+        }
     }
 
-    private void skipBlockComment() {
+    /** Skips a block comment; when comments are kept, adds its token to the given list. */
+    private void skipBlockComment(List<Token> comments) {
+        int start = i;
+        int startLine = line;
         i += 2;
         while (i < s.length() && !(s.charAt(i) == '*' && peek(1) == '/')) {
             if (s.charAt(i) == '\n') {
@@ -92,6 +121,10 @@ public final class Lexer {
             i++;
         }
         i = Math.min(s.length(), i + 2);
+        if (keepComments) {
+            comments.add(new Token(Token.Kind.COMMENT, s.substring(start, i), startLine, line,
+                    start, i));
+        }
     }
 
     /** A preprocessor line; backslash-newline continues it. */
@@ -99,6 +132,7 @@ public final class Lexer {
         int start = i;
         int startLine = line;
         StringBuilder b = new StringBuilder();
+        List<Token> comments = new ArrayList<>();
         while (i < s.length()) {
             char c = s.charAt(i);
             if (c == '\\' && (peek(1) == '\n' || (peek(1) == '\r' && peek(2) == '\n'))) {
@@ -110,12 +144,12 @@ public final class Lexer {
                 break;
             }
             if (c == '/' && peek(1) == '*') {
-                skipBlockComment();
+                skipBlockComment(comments);
                 b.append(' ');
                 continue;
             }
             if (c == '/' && peek(1) == '/') {
-                skipLineComment();
+                skipLineComment(comments);
                 break;
             }
             b.append(c);
@@ -124,10 +158,12 @@ public final class Lexer {
         if (i == start) {
             i++;
         }
-        out.add(new Token(Token.Kind.DIRECTIVE, b.toString().trim(), startLine));
+        add(Token.Kind.DIRECTIVE, b.toString().trim(), startLine, start);
+        out.addAll(comments);
     }
 
     private void textBlock() {
+        int start = i;
         int startLine = line;
         i += 3;
         while (i < s.length()) {
@@ -145,7 +181,8 @@ public final class Lexer {
             }
             i++;
         }
-        out.add(new Token(Token.Kind.STRING, "\"\"\"", startLine));
+        i = Math.min(i, s.length());
+        add(Token.Kind.STRING, "\"\"\"", startLine, start);
     }
 
     private void quoted(char q) {
@@ -165,11 +202,12 @@ public final class Lexer {
                 break;
             }
         }
-        out.add(new Token(Token.Kind.STRING, s.substring(start, Math.min(i, s.length())), line));
+        i = Math.min(i, s.length());
+        add(Token.Kind.STRING, s.substring(start, i), line, start);
     }
 
-    /** C++ raw string R"delim( ... )delim"; the prefix has already been read. */
-    private void rawString() {
+    /** C++ raw string R"delim( ... )delim"; the prefix, which starts at {@code start}, has been read. */
+    private void rawString(int start) {
         int startLine = line;
         int open = s.indexOf('(', i);
         if (open < 0) {
@@ -186,7 +224,7 @@ public final class Lexer {
             }
         }
         i = stop;
-        out.add(new Token(Token.Kind.STRING, "R\"\"", startLine));
+        add(Token.Kind.STRING, "R\"\"", startLine, start);
     }
 
     private void number() {
@@ -203,7 +241,7 @@ public final class Lexer {
                 break;
             }
         }
-        out.add(new Token(Token.Kind.NUMBER, s.substring(start, i), line));
+        add(Token.Kind.NUMBER, s.substring(start, i), line, start);
     }
 
     private void identifier() {
@@ -215,20 +253,21 @@ public final class Lexer {
         String id = s.substring(start, i);
         if (dialect == Dialect.CPP && i < s.length() && s.charAt(i) == '"'
                 && RAW_STRING_PREFIXES.contains(id)) {
-            rawString();
+            rawString(start);
             return;
         }
-        out.add(new Token(Token.Kind.IDENT, id, line));
+        add(Token.Kind.IDENT, id, line, start);
     }
 
     private void punct() {
+        int start = i;
         char c = s.charAt(i);
         if (c == ':' && peek(1) == ':') {
-            out.add(new Token(Token.Kind.PUNCT, "::", line));
             i += 2;
+            add(Token.Kind.PUNCT, "::", line, start);
             return;
         }
-        out.add(new Token(Token.Kind.PUNCT, String.valueOf(c), line));
         i++;
+        add(Token.Kind.PUNCT, String.valueOf(c), line, start);
     }
 }

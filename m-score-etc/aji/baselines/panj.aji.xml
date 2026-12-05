@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- panj: a body of Ben Wise's own C++, read for its style and not scored for its layers.
+     Ben named it as his own work on 4 December 2026.
+
+     The profile beside this file, panj.profile.csv, holds the counts of every style feature
+     of the code as it stood before 1 July 2026, the date before which no AI tool was used
+     on it. To write it again, run aji on this file with the options findings report and
+     profile 2026-07-01 (README Section 13), and copy the profile.csv that it writes to this
+     folder under the name panj.profile.csv.
+
+     Left out: a parser that a generator wrote, and two headers by Richard Lesh. -->
+<aji-project name="panj" root="../../../../panj" language="cpp">
+  <provenance adopted="2026-07-01"/>
+  <generated glob="pvg/grammar/**"/>
+  <vendored glob="tempest/libsrc/debug.h"/>
+  <vendored glob="tempest/libsrc/unittest.h"/>
+</aji-project>

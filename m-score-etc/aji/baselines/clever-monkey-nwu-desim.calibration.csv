@@ -1,0 +1,8 @@
+rule,in_ai_lines,in_person_lines,in_other_lines,per_1000_ai_lines,per_1000_person_lines,weight
+(non-blank lines),2512,8265,4422,,,
+process-comment,9,1,1,3.582803,0.120992,3.000000
+restating-comment,0,2,0,0.000000,0.241984,0.000000
+narration-comment,0,1,0,0.000000,0.120992,0.000000
+section-decoration,0,0,0,0.000000,0.000000,0.000000
+doc-restates-name,1,15,0,0.398089,1.814882,-1.425961
+placeholder-remark,1,16,0,0.398089,1.935874,-1.488822

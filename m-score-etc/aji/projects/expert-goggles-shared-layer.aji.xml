@@ -6,6 +6,20 @@
      library or of an application are one layer here; expert-goggles.aji.xml divides
      them. -->
 <aji-project name="expert-goggles-shared-layer" root="../../../../expert-goggles" language="cpp">
+  <!-- No AI tool was used on the Java and C++ in ghub-per before 1 July 2026 (Ben,
+       4 December 2026). aji reads the date when the provenance is asked for. -->
+  <provenance adopted="2026-07-01"/>
+  <!-- The style of this project is compared with Ben's own older C++ (README Section 13). -->
+  <baseline file="../baselines/pershing.profile.csv"/>
+  <baseline file="../baselines/panj.profile.csv"/>
+  <!-- The other side of the estimate: lines that git records as AI-written, taken from
+       another project, so that the trial of the estimate on this one is a fair one. -->
+  <ai-profile file="../baselines/panj.ai.profile.csv"/>
+  <!-- Titled rules of dashes are Ben's own way of dividing a file: his older C++ in pershing
+       has them 19.7 times in 1000 lines, and panj 9.0 (measured 4 December 2026). This
+       repository has no code from before the adoption date for aji to learn that from, so
+       the rule is switched off here. -->
+  <rule id="section-decoration" enabled="false"/>
   <exclude glob="**/tests/**"/>
   <tests glob="**/tests/**"/>
   <layer number="1" name="foundation">

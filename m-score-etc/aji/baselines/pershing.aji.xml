@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- pershing: a body of Ben Wise's own C++, some of it twenty years old, read for its style
+     and not scored for its layers. Ben named it as his own work on 4 December 2026.
+
+     The profile beside this file, pershing.profile.csv, holds the counts of every style
+     feature of the code as it stood before 1 July 2026, the date before which no AI tool
+     was used on it. To write it again, run aji on this file with the options findings
+     report and profile 2026-07-01 (README Section 13), and copy the profile.csv that it
+     writes to this folder under the name pershing.profile.csv.
+
+     Left out as the work of others: the xtoys programs of Michael Creutz, and TinyXML. -->
+<aji-project name="pershing" root="../../../../pershing" language="cpp">
+  <provenance adopted="2026-07-01"/>
+  <vendored glob="sandpile/xtoys/**"/>
+  <vendored glob="sandpile/xtoysdevelop/**"/>
+  <vendored glob="tinyxml/lib-src/**"/>
+</aji-project>

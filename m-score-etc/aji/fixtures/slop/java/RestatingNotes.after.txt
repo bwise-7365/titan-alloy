@@ -1,0 +1,27 @@
+package demo.slop;
+
+import java.util.ArrayList;
+import java.util.List;
+
+class RestatingNotes {
+
+    // Create the list of names
+    private final List<String> names = new ArrayList<>();
+
+    int count(List<String> items) {
+        int counter = 0;
+        for (String item : items) {
+            if (item.isEmpty()) {
+                continue;
+            }
+            counter++;
+        }
+
+        return counter;
+    }
+
+    void fill() {
+        names.add("none");
+        names.sort(null);
+    }
+}

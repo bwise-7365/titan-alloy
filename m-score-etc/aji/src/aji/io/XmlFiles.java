@@ -7,6 +7,7 @@ import aji.spec.Glob;
 import aji.spec.Language;
 import aji.spec.LayerRule;
 import aji.spec.ProjectSpec;
+import aji.spec.Settings;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -117,7 +118,82 @@ public final class XmlFiles {
         }
         boolean defaults = !"false".equalsIgnoreCase(root.getAttribute("default-excludes").trim());
         return new ProjectSpec(name, projectRoot, language, sources, includes, excludes, defaults,
-                tests, layers);
+                tests, layers, settings(root, p));
+    }
+
+    /** The lines of a project file that serve the findings and the share of AI-written code. */
+    private static Settings settings(Element root, Path p) throws IOException {
+        List<Glob> generated = new ArrayList<>();
+        for (Element e : children(root, "generated")) {
+            generated.add(Glob.of(required(e, "glob", p)));
+        }
+        List<Glob> vendored = new ArrayList<>();
+        for (Element e : children(root, "vendored")) {
+            vendored.add(Glob.of(required(e, "glob", p)));
+        }
+        List<Glob> entries = new ArrayList<>();
+        for (Element e : children(root, "entry")) {
+            entries.add(Glob.of(required(e, "glob", p)));
+        }
+        String adopted = "";
+        List<String> ai = new ArrayList<>();
+        for (Element e : children(root, "provenance")) {
+            if (!e.getAttribute("adopted").isBlank()) {
+                adopted = e.getAttribute("adopted").trim();
+                try {
+                    java.time.LocalDate.parse(adopted);
+                } catch (java.time.format.DateTimeParseException ex) {
+                    throw new IOException(p + ": adopted=\"" + adopted
+                            + "\" is not a date of the form 2026-08-01", ex);
+                }
+            }
+            if (!e.getAttribute("ai").isBlank()) {
+                String pattern = e.getAttribute("ai").trim();
+                try {
+                    java.util.regex.Pattern.compile(pattern);
+                } catch (java.util.regex.PatternSyntaxException ex) {
+                    throw new IOException(p + ": ai=\"" + pattern + "\" is not a regular expression", ex);
+                }
+                ai.add(pattern);
+            }
+        }
+        List<Settings.RuleSetting> rules = new ArrayList<>();
+        for (Element e : children(root, "rule")) {
+            String id = required(e, "id", p);
+            Boolean enabled = null;
+            Map<String, String> options = new java.util.LinkedHashMap<>();
+            org.w3c.dom.NamedNodeMap attributes = e.getAttributes();
+            for (int k = 0; k < attributes.getLength(); k++) {
+                String key = attributes.item(k).getNodeName();
+                String value = attributes.item(k).getNodeValue().trim();
+                if (key.equals("enabled")) {
+                    if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) {
+                        throw new IOException(p + ": <rule id=\"" + id
+                                + "\"> has enabled=\"" + value + "\"; use true or false");
+                    }
+                    enabled = value.equalsIgnoreCase("true");
+                } else if (!key.equals("id")) {
+                    options.put(key, value);
+                }
+            }
+            rules.add(new Settings.RuleSetting(id, enabled, options));
+        }
+        List<String> baselines = new ArrayList<>();
+        for (Element e : children(root, "baseline")) {
+            Path file = Path.of(required(e, "file", p));
+            Path folder = p.toAbsolutePath().getParent();
+            baselines.add((file.isAbsolute() || folder == null ? file : folder.resolve(file))
+                    .normalize().toString());
+        }
+        List<String> aiProfiles = new ArrayList<>();
+        for (Element e : children(root, "ai-profile")) {
+            Path file = Path.of(required(e, "file", p));
+            Path folder = p.toAbsolutePath().getParent();
+            aiProfiles.add((file.isAbsolute() || folder == null ? file : folder.resolve(file))
+                    .normalize().toString());
+        }
+        return new Settings(generated, vendored, entries, adopted, ai, rules, baselines,
+                aiProfiles);
     }
 
     /** Writes a model in the {@code <system>} format, sorted so that runs can be compared. */

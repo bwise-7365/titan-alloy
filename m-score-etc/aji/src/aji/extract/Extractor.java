@@ -4,13 +4,17 @@ import aji.deps.CppDeps;
 import aji.deps.Found;
 import aji.deps.JavaDeps;
 import aji.deps.SourceUnit;
+import aji.lex.Lexer;
 import aji.model.Dep;
 import aji.model.FileNode;
 import aji.model.SystemModel;
+import aji.shape.Corpus;
+import aji.shape.SourceFile;
 import aji.spec.Glob;
 import aji.spec.Language;
 import aji.spec.LayerRule;
 import aji.spec.ProjectSpec;
+import aji.spec.Settings;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -47,9 +51,31 @@ public final class Extractor {
      * @param layering    "declared", or "none" when the files have no layers yet
      * @param unlayered   files dropped because no declared layer matched them
      * @param notes       remarks from dependency extraction
+     * @param sources     the text of every file of the model, for the findings
+     * @param testSources the text of every test file
      */
     public record Extraction(SystemModel model, String layering, List<String> unlayered,
-                             List<String> notes) {
+                             List<String> notes, List<SourceUnit> sources,
+                             List<SourceUnit> testSources) {
+    }
+
+    /**
+     * The text of the project as the findings read it. Building it lexes every file again and
+     * finds its units, so it is asked for only when the findings are wanted.
+     */
+    public static Corpus corpus(ProjectSpec spec, Extraction x) {
+        Lexer.Dialect dialect = spec.language().dialect();
+        Settings set = spec.settings();
+        List<SourceFile> files = new ArrayList<>();
+        for (SourceUnit u : x.sources()) {
+            files.add(SourceFile.of(u.path(), u.text(), dialect, false, set.isGenerated(u.path()),
+                    set.isVendored(u.path()), set.isEntry(u.path())));
+        }
+        for (SourceUnit u : x.testSources()) {
+            files.add(SourceFile.of(u.path(), u.text(), dialect, true, set.isGenerated(u.path()),
+                    set.isVendored(u.path()), set.isEntry(u.path())));
+        }
+        return new Corpus(dialect, files);
     }
 
     /**
@@ -92,10 +118,12 @@ public final class Extractor {
         SystemModel model = new SystemModel(spec.name(), nodes, found.deps(),
                 useDeclared ? layerNames(spec) : Map.of());
         List<String> notes = new ArrayList<>(found.notes());
+        List<SourceUnit> testUnits = new ArrayList<>();
         if (spec.declaresTests()) {
-            model = withTests(spec, model, units, notes);
+            model = withTests(spec, model, units, notes, testUnits);
         }
-        return new Extraction(model, useDeclared ? "declared" : "none", unlayered, notes);
+        return new Extraction(model, useDeclared ? "declared" : "none", unlayered, notes, units,
+                testUnits);
     }
 
     /**
@@ -105,8 +133,8 @@ public final class Extractor {
      * the tests, so that a test file never changes them.
      */
     private static SystemModel withTests(ProjectSpec spec, SystemModel model,
-                                         List<SourceUnit> production, List<String> notes)
-            throws IOException {
+                                         List<SourceUnit> production, List<String> notes,
+                                         List<SourceUnit> testUnits) throws IOException {
         List<String> testPaths = listTests(spec);
         if (testPaths.isEmpty()) {
             notes.add("no file matches the <tests> patterns");
@@ -115,8 +143,9 @@ public final class Extractor {
         Set<String> tests = new LinkedHashSet<>(testPaths);
         List<SourceUnit> all = new ArrayList<>(production);
         for (String p : testPaths) {
-            all.add(new SourceUnit(p, read(spec.root().resolve(p))));
+            testUnits.add(new SourceUnit(p, read(spec.root().resolve(p))));
         }
+        all.addAll(testUnits);
         Found found = spec.language() == Language.JAVA
                 ? JavaDeps.find(all)
                 : CppDeps.find(all, spec.includeDirs());

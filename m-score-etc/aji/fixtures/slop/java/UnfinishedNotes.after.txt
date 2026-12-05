@@ -1,0 +1,35 @@
+package fixtures.slop;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Fixture for rules 21, 22 and 24: functions that were not written, a method and imports
+ * that nothing names, and output to the console. {@link Map} is named here alone.
+ */
+class UnfinishedNotes {
+
+    private final List<String> names = new ArrayList<>();
+
+    void clear() {
+    }
+
+    private int used(int a) {
+        return a * 2;
+    }
+
+    int twice(int a) {
+        clear();
+        return used(a);
+    }
+
+    void tell(int a) {
+        names.add("a");
+        System.err.println("told " + String.valueOf(a));
+    }
+
+    void printAll() {
+        System.out.println(names);
+    }
+}

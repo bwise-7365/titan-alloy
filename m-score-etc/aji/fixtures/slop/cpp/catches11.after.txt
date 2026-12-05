@@ -1,0 +1,17 @@
+#include <stdexcept>
+
+int parse(const char* text, Item* p) {
+    try {
+        work(text);
+    }
+    catch (...) {
+    }
+    work(text);
+    delete p;
+    try {
+        return count(text);
+    }
+    catch (const std::invalid_argument& e) {
+        return -1;
+    }
+}

@@ -17,6 +17,7 @@ import aji.model.SystemModel;
 import aji.moves.Trials;
 import aji.score.MScore;
 import aji.score.Result;
+import aji.slop.Slop;
 import aji.spec.Language;
 import aji.spec.ProjectSpec;
 
@@ -25,8 +26,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * aji: an approximate M-score evaluator for Java and C++ code.
@@ -34,6 +37,8 @@ import java.util.Map;
  * <pre>
  * aji INPUT.xml [--cross PAIRS|FILES] [--lower ALL|ADJACENT] [--upward EXCLUDE|FAIL]
  *               [--layers declared|derived] [--out DIR] [--top K] [--explain K] [--quiet]
+ *               [--findings off|report|fixes] [--rule ID[,ID]] [--provenance none|git|FILE]
+ *               [--adopted DATE]
  * </pre>
  *
  * INPUT is a project file ({@code <aji-project>}) or a dependency model ({@code <system>}).
@@ -61,6 +66,31 @@ public final class Main {
               --group folder|component|top|layer  how files are grouped for the direction
                                    and partition-fit measures (default: folder for Java,
                                    component for C++)
+              --findings off|report|fixes  read the text of the project as well: report
+                                   what the rules find, three grades of the text and
+                                   the fixes; fixes also writes a patch file for each
+                                   rule and a brief (default off; needs a project file)
+              --rule ID[,ID]       run these rules alone
+              --provenance none|git|FILE  who wrote each line, for the share of AI-written
+                                   code: from the git history, or from a table that an
+                                   earlier run wrote as provenance.csv (default none)
+              --adopted DATE       the date (e.g. 2026-08-01) before which every line
+                                   counts as written by a person; overrides the
+                                   <provenance adopted="..."/> line of the project file
+              --calibration FILE   weigh the rules as the calibration.csv of another run
+                                   states, in place of what this project's own lines
+                                   show; needs --provenance
+              --profile DATE|now   with --findings: also write profile.csv, the style of the
+                                   project's files as they stood in git before DATE, or
+                                   as they stand now, for use as a baseline
+              --baseline FILE[,FILE]  with --findings: compare the style of the project
+                                   with these profiles; overrides the <baseline file="..."/>
+                                   lines of the project file
+              --ai-profile FILE[,FILE]  with --findings: profiles of lines recorded as
+                                   AI-written (the profile-ai.csv of other runs). With
+                                   a baseline they let each function be judged by how it
+                                   is written; overrides <ai-profile file="..."/>
+              --threshold X        the evidence at which a function is judged (default 4)
               --quiet              do not print the report on the console
             """;
 
@@ -70,9 +100,29 @@ public final class Main {
     private Main() {
     }
 
+    /**
+     * @param findings   "off", "report" or "fixes"
+     * @param rules      the rules to run alone, or null for all that are on
+     * @param provenance "none", "git", or the path of a provenance table
+     * @param adopted    the adoption date given on the command line, or ""
+     * @param profile    "now", or the date before which the style profile is taken, or null
+     *                   when no profile is asked for
+     * @param baselines  the profiles to compare with, or null to use the project file's
+     * @param calibration the calibration table of another run to take the weights from, or
+     *                   null to measure them on this project
+     * @param aiProfiles the profiles of AI-written lines, or null to use the project file's
+     * @param threshold  the evidence at which a function is judged, or NaN for the default
+     */
     record Options(Path input, Params params, boolean derive, Path out, int top, int explain,
-                   boolean quiet, boolean measures, Grouping grouping) {
+                   boolean quiet, boolean measures, Grouping grouping, String findings,
+                   Set<String> rules, String provenance, String adopted, String profile,
+                   List<String> baselines, String calibration, List<String> aiProfiles,
+                   double threshold) {
     }
+
+    private static final String NOT_AVAILABLE = "FINDINGS: not available. The input is a"
+            + " dependency model, which holds no source text;\n"
+            + "  run aji on the project file to read the text.\n\n";
 
     public static void main(String[] args) {
         int status;
@@ -103,6 +153,15 @@ public final class Main {
         boolean quiet = false;
         boolean measures = true;
         Grouping grouping = null;   // chosen by language unless --group says
+        String findings = "off";
+        Set<String> rules = null;
+        String provenance = "none";
+        String adopted = "";
+        String profile = null;
+        List<String> baselines = null;
+        String calibration = null;
+        List<String> aiProfiles = null;
+        double threshold = Double.NaN;
         for (int k = 0; k < args.length; k++) {
             String a = args[k];
             switch (a) {
@@ -127,6 +186,68 @@ public final class Main {
                     measures = v.equals("all");
                 }
                 case "--group" -> grouping = Grouping.parse(value(args, ++k, a));
+                case "--findings" -> {
+                    findings = value(args, ++k, a);
+                    if (!List.of("off", "report", "fixes").contains(findings)) {
+                        throw new IllegalArgumentException("--findings takes off, report or fixes");
+                    }
+                }
+                case "--rule" -> {
+                    rules = new LinkedHashSet<>();
+                    for (String id : value(args, ++k, a).split(",")) {
+                        if (!id.isBlank()) {
+                            rules.add(id.trim());
+                        }
+                    }
+                }
+                case "--provenance" -> provenance = value(args, ++k, a);
+                case "--adopted" -> {
+                    adopted = value(args, ++k, a);
+                    try {
+                        java.time.LocalDate.parse(adopted);
+                    } catch (java.time.format.DateTimeParseException ex) {
+                        throw new IllegalArgumentException(
+                                "--adopted takes a date of the form 2026-08-01");
+                    }
+                }
+                case "--profile" -> {
+                    profile = value(args, ++k, a);
+                    if (!profile.equals("now")) {
+                        try {
+                            java.time.LocalDate.parse(profile);
+                        } catch (java.time.format.DateTimeParseException ex) {
+                            throw new IllegalArgumentException(
+                                    "--profile takes now or a date of the form 2026-07-01");
+                        }
+                    }
+                }
+                case "--calibration" -> calibration = value(args, ++k, a);
+                case "--ai-profile" -> {
+                    aiProfiles = new java.util.ArrayList<>();
+                    for (String file : value(args, ++k, a).split(",")) {
+                        if (!file.isBlank()) {
+                            aiProfiles.add(file.trim());
+                        }
+                    }
+                }
+                case "--threshold" -> {
+                    try {
+                        threshold = Double.parseDouble(value(args, ++k, a));
+                    } catch (NumberFormatException ex) {
+                        throw new IllegalArgumentException("--threshold takes a number");
+                    }
+                    if (!(threshold > 0)) {
+                        throw new IllegalArgumentException("--threshold takes a number above 0");
+                    }
+                }
+                case "--baseline" -> {
+                    baselines = new java.util.ArrayList<>();
+                    for (String file : value(args, ++k, a).split(",")) {
+                        if (!file.isBlank()) {
+                            baselines.add(file.trim());
+                        }
+                    }
+                }
                 case "--quiet" -> quiet = true;
                 case "-h", "--help" -> throw new IllegalArgumentException("help requested");
                 default -> {
@@ -140,7 +261,22 @@ public final class Main {
         if (input == null) {
             throw new IllegalArgumentException("no input file given");
         }
-        return new Options(input, p, derive, out, top, explain, quiet, measures, grouping);
+        if (!findings.equals("off") && !measures) {
+            throw new IllegalArgumentException("--findings needs --measures all");
+        }
+        if (findings.equals("off") && (rules != null || !provenance.equals("none")
+                || !adopted.isEmpty() || profile != null || baselines != null
+                || calibration != null || aiProfiles != null || !Double.isNaN(threshold))) {
+            throw new IllegalArgumentException("--rule, --provenance, --adopted, --profile,"
+                    + " --baseline, --calibration, --ai-profile and --threshold need --findings"
+                    + " report or --findings fixes");
+        }
+        if (calibration != null && provenance.equals("none")) {
+            throw new IllegalArgumentException("--calibration needs --provenance");
+        }
+        return new Options(input, p, derive, out, top, explain, quiet, measures, grouping,
+                findings, rules, provenance, adopted, profile, baselines, calibration,
+                aiProfiles, threshold);
     }
 
     private static int whole(String[] args, int k, String option) {
@@ -166,9 +302,11 @@ public final class Main {
         List<String> dropped = List.of();
         List<String> notes = List.of();
         boolean declaredProject = false;
+        ProjectSpec spec = null;
+        Extractor.Extraction x = null;
         if (kind.equals("aji-project")) {
-            ProjectSpec spec = XmlFiles.readProject(o.input());
-            Extractor.Extraction x = Extractor.run(spec, o.derive());
+            spec = XmlFiles.readProject(o.input());
+            x = Extractor.run(spec, o.derive());
             model = x.model();
             language = spec.language() == Language.JAVA
                     ? "Java (type references and imports)" : "C++ (#include lines)";
@@ -208,10 +346,20 @@ public final class Main {
         }
 
         MeasureWriter.Measures measures = null;
+        TextRun text = null;
         if (o.measures()) {
             boolean cpp = language != null ? language.startsWith("C++") : TestReach.looksLikeCpp(model);
             Grouping grouping = o.grouping() != null ? o.grouping() : Grouping.defaultFor(cpp);
-            measures = measures(model, o.params(), grouping, cpp);
+            if (o.findings().equals("off")) {
+                measures = measures(model, o.params(), grouping, cpp);
+            } else if (spec == null) {
+                measures = measures(model, o.params(), grouping, cpp, List.of(), null,
+                        NOT_AVAILABLE);
+            } else {
+                text = TextRun.of(o, spec, x, model, main);
+                measures = measures(model, o.params(), grouping, cpp, text.moves(), text.totals(),
+                        text.sections());
+            }
         }
         String report = ReportWriter.text(new ReportWriter.Input(main, variants,
                 o.input().toString(), language, layering, dropped, notes, derived, o.top(),
@@ -223,17 +371,23 @@ public final class Main {
                 StandardCharsets.UTF_8);
         if (measures != null) {
             Files.writeString(out.resolve("measures.csv"),
-                    MeasureWriter.measuresCsv(measures, main.mScore()), StandardCharsets.UTF_8);
+                    MeasureWriter.measuresCsv(measures, main.mScore())
+                            + (text != null ? aji.io.SlopWriter.measuresRows(text.input())
+                            + aji.io.StyleWriter.measuresRows(text.style()) : ""),
+                    StandardCharsets.UTF_8);
             Files.writeString(out.resolve("moves.csv"), MeasureWriter.movesCsv(measures.trials()),
                     StandardCharsets.UTF_8);
         }
+        List<String> more = text != null ? text.write(out, o.findings().equals("fixes"))
+                : List.of();
         XmlFiles.writeSystem(model, out.resolve("model.xml"),
                 "written by aji from " + o.input().getFileName() + "; layers " + layering);
         if (!o.quiet()) {
             System.out.print(report);
         }
         System.out.println("Wrote report.txt, modules.csv" + (measures != null
-                ? ", measures.csv, moves.csv" : "") + " and model.xml in "
+                ? ", measures.csv, moves.csv" : "")
+                + (more.isEmpty() ? "" : ", " + String.join(", ", more)) + " and model.xml in "
                 + out.toAbsolutePath().normalize());
         return 0;
     }
@@ -245,6 +399,19 @@ public final class Main {
      */
     public static MeasureWriter.Measures measures(SystemModel model, Params params,
                                                   Grouping grouping, boolean cpp) {
+        return measures(model, params, grouping, cpp, List.of(), null, null);
+    }
+
+    /**
+     * The four measures, with the moves of the rules tried among the others.
+     *
+     * @param ruleMoves the moves that the rules for findings suggest
+     * @param totals    the counts behind the three text grades, or null when no text was read
+     * @param sections  the report sections on the text, or null
+     */
+    static MeasureWriter.Measures measures(SystemModel model, Params params, Grouping grouping,
+                                           boolean cpp, List<Move> ruleMoves, Slop.Totals totals,
+                                           String sections) {
         Map<String, String> groupOf = grouping.of(model);
         Reach reach = Reach.of(model);
         Direction direction = Direction.of(model, groupOf);
@@ -257,8 +424,10 @@ public final class Main {
         if (tests != null) {
             suggested.addAll(tests.moves());
         }
-        Trials trials = Trials.of(model, params, grouping, cpp, suggested);
-        return new MeasureWriter.Measures(reach, direction, fit, tests, grouping, trials);
+        suggested.addAll(ruleMoves);
+        Trials trials = Trials.of(model, params, grouping, cpp, suggested, totals);
+        return new MeasureWriter.Measures(reach, direction, fit, tests, grouping, trials,
+                sections);
     }
 
     private static String safe(String name) {

@@ -1,0 +1,28 @@
+package demo.slop;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** This class holds the totals of a run. */
+class NarrationNotes {
+
+    private final List<Integer> totals = new ArrayList<>();
+
+    // Helper method to add a total.
+    void add(int total) {
+        totals.add(total);
+    }
+
+    /**
+     * It handles the three passes over the totals.
+     */
+    int run() {
+        // Drop the totals below zero
+        totals.removeIf(t -> t < 0);
+        totals.sort(null);
+        // Take the largest.
+        int largest = totals.isEmpty() ? 0 : totals.get(totals.size() - 1);
+        /* Report it */
+        return Math.max(largest, 0);
+    }
+}
