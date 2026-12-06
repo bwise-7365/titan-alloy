@@ -844,7 +844,8 @@ final class SlopRulesSelfTest {
 
         List<Findings.Found> n = tried("wrapping-condition", "java/NestingNotes.java",
                 "java/NestingNotes.after.txt", "15 wrapping-condition PATCH 1.000",
-                "31 wrapping-condition PATCH 1.000");
+                "31 wrapping-condition PATCH 1.000", "86 wrapping-condition PATCH 1.000",
+                "100 wrapping-condition PATCH 1.000", "114 wrapping-condition PATCH 1.000");
         check("wrapping-condition: the reason gives the number of conditions and the depth; a"
                         + " function that returns a value, an if with an else and a function"
                         + " nested three deep are left alone",

@@ -21,10 +21,12 @@ import java.util.List;
  * one level in. The block must hold more than one statement, or a statement with a block of
  * its own. The same form inside the wrapped block counts again.
  *
- * <p>The fix is a patch: each condition is turned round into {@code if (!(c)) { return; }}
- * ({@code !c} where c is a name or a call, and c itself where the condition was {@code !c}),
- * with the constant where the function returns one, and the block moves out to the level of
- * the function. All levels are done in one patch. The patch is offered where each
+ * <p>The fix is a patch: each condition is turned round into an early exit, with the
+ * constant where the function returns one, and the block moves out to the level of the
+ * function. A condition is turned round as a person would write it ({@link #negated}):
+ * {@code a != b} becomes {@code a == b}, {@code a && b} becomes {@code !a || !b}, and
+ * {@code !(c)} is written only where no shorter form says the same. All levels are done in
+ * one patch. The patch is offered where each
  * {@code if} begins its line, each brace ends or has its line, and no comment stands on those
  * lines; elsewhere the fix is advice. A function that returns a value and does not end with
  * the return of a constant is left alone, as is a condition that declares or assigns.
@@ -201,27 +203,137 @@ public final class WrappingCondition implements Rule {
     }
 
     /**
-     * The opposite of a condition, as text. A name or a call gets {@code !} before it, and
-     * loses it where it has one; anything else is put in parentheses with {@code !} before
-     * them.
+     * The opposite of a condition, as text, in the shortest form that says the same:
+     * <ul>
+     * <li>a name or a call gets {@code !} before it, and loses it where it has one;
+     * <li>{@code a == b} becomes {@code a != b}, and the reverse;
+     * <li>{@code a && b} becomes {@code !a || !b}, and {@code a || b} becomes
+     * {@code !a && !b}, each part turned round by these same rules (De Morgan);
+     * <li>parentheses round the whole stay, with their content turned round;
+     * <li>anything else is put in parentheses with {@code !} before them.
+     * </ul>
+     * A comparison of size keeps its operator, since {@code !(a < b)} and {@code a >= b}
+     * differ where a number is not a number. A condition that mixes {@code &&} with
+     * {@code ||}, or has a conditional or bitwise operator outside parentheses, is not taken
+     * apart. The parts keep their order, so the same parts are evaluated.
      */
     private static String negated(SourceFile f, int from, int to) {
+        String turned = turned(f, from, to, true);
+        return turned != null ? turned : "!(" + text(f, from, to) + ")";
+    }
+
+    /**
+     * The opposite of the tokens from..to where it can be written without {@code !} before
+     * new parentheses, or null. {@code whole} says that nothing stands beside the tokens, so
+     * that parentheses round all of them can go.
+     */
+    private static String turned(SourceFile f, int from, int to, boolean whole) {
         List<Token> c = f.code();
-        String text = f.text().substring(c.get(from).start(), c.get(to).end());
+        if (c.get(from).isPunct("(") && partner(c, from, to) == to) {
+            String inner = from + 1 < to ? turned(f, from + 1, to - 1, true) : null;
+            return inner != null ? "(" + inner + ")" : "!" + text(f, from, to);
+        }
+        if (c.get(from).isPunct("!") && from + 2 < to && c.get(from + 1).isPunct("(")
+                && partner(c, from + 1, to) == to) {
+            return whole ? text(f, from + 2, to - 1) : text(f, from + 1, to);
+        }
+
+        List<Integer> ands = new ArrayList<>();
+        List<Integer> ors = new ArrayList<>();
+        List<Integer> equalities = new ArrayList<>();
+        int depth = 0;
+        for (int k = from; k <= to; k++) {
+            Token t = c.get(k);
+            if (t.isPunct("(") || t.isPunct("[") || t.isPunct("{")) {
+                depth++;
+            } else if (t.isPunct(")") || t.isPunct("]") || t.isPunct("}")) {
+                depth--;
+            }
+            if (depth > 0 || t.kind() != Token.Kind.PUNCT) {
+                continue;
+            }
+            String two = t.text() + (k < to && c.get(k + 1).kind() == Token.Kind.PUNCT
+                    && c.get(k + 1).start() == t.end() ? c.get(k + 1).text() : "");
+            if (two.equals("&&") || two.equals("||") || two.equals("==") || two.equals("!=")) {
+                (two.equals("&&") ? ands : two.equals("||") ? ors : equalities).add(k);
+                k++;
+            } else if (two.equals("<=") || two.equals(">=")) {
+                k++;
+            } else if (t.isPunct("?") || t.isPunct("&") || t.isPunct("|") || t.isPunct("^")
+                    || t.isPunct("=")) {
+                return null;                            // an operator that binds more loosely
+            }
+        }
+
+        if (!ands.isEmpty() || !ors.isEmpty()) {
+            return ands.isEmpty() || ors.isEmpty()
+                    ? deMorgan(f, from, to, ands.isEmpty() ? ors : ands) : null;
+        }
+        if (!equalities.isEmpty()) {
+            int k = equalities.get(0);
+            return equalities.size() > 1 || k == from || k + 1 == to ? null
+                    : f.text().substring(c.get(from).start(), c.get(k).start())
+                    + (c.get(k).isPunct("=") ? "!=" : "==")
+                    + f.text().substring(c.get(k + 1).end(), c.get(to).end());
+        }
+
         boolean not = c.get(from).isPunct("!") && from < to;
-        boolean simple = true;
-        for (int k = not ? from + 1 : from; k <= to; k++) {
+        int first = not ? from + 1 : from;
+        boolean simple = c.get(first).isIdent();
+        for (int k = first; k <= to; k++) {
             Token t = c.get(k);
             simple &= t.isIdent() || t.isPunct(".") || t.isPunct("::") || t.isPunct("(")
                     || t.isPunct(")") || t.isPunct(",") || t.kind() == Token.Kind.NUMBER
                     || t.kind() == Token.Kind.STRING;
-            simple &= !t.isIdent("instanceof") && !t.isIdent("new");
+            // two words side by side: new, instanceof, and the operators C++ spells as words
+            simple &= k == first || !t.isIdent() || !c.get(k - 1).isIdent();
         }
-        simple &= c.get(not ? from + 1 : from).isIdent();
         if (!simple) {
-            return "!(" + text + ")";
+            return null;
         }
-        return not ? f.text().substring(c.get(from + 1).start(), c.get(to).end()) : "!" + text;
+        return not ? text(f, first, to) : "!" + text(f, from, to);
+    }
+
+    /**
+     * The opposite of parts joined by one operator, {@code &&} or {@code ||}, whose first
+     * tokens are {@code cuts}: each part turned round, joined by the other operator, with the
+     * white space as it was.
+     */
+    private static String deMorgan(SourceFile f, int from, int to, List<Integer> cuts) {
+        List<Token> c = f.code();
+        String joiner = c.get(cuts.get(0)).isPunct("&") ? "||" : "&&";
+        StringBuilder out = new StringBuilder();
+        int start = from;
+        for (int cut : cuts) {
+            if (cut == start || cut + 2 > to) {
+                return null;                            // a part with no token
+            }
+            String part = turned(f, start, cut - 1, false);
+            out.append(part != null ? part : "!(" + text(f, start, cut - 1) + ")")
+                    .append(f.text(), c.get(cut - 1).end(), c.get(cut).start()).append(joiner)
+                    .append(f.text(), c.get(cut + 1).end(), c.get(cut + 2).start());
+            start = cut + 2;
+        }
+        String part = turned(f, start, to, false);
+        return out.append(part != null ? part : "!(" + text(f, start, to) + ")").toString();
+    }
+
+    /** The token that closes the parenthesis at {@code open}, or -1 where none does by to. */
+    private static int partner(List<Token> c, int open, int to) {
+        int depth = 0;
+        for (int k = open; k <= to; k++) {
+            if (c.get(k).isPunct("(")) {
+                depth++;
+            } else if (c.get(k).isPunct(")") && --depth == 0) {
+                return k;
+            }
+        }
+        return -1;
+    }
+
+    private static String text(SourceFile f, int from, int to) {
+        List<Token> c = f.code();
+        return f.text().substring(c.get(from).start(), c.get(to).end());
     }
 
     /** A line with up to {@code shift} characters of its leading white space taken away. */

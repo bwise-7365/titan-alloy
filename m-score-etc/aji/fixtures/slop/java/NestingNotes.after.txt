@@ -16,7 +16,7 @@ class NestingNotes {
             return;
         }
 
-        if (!(rows != null)) {
+        if (rows == null) {
             return;
         }
 
@@ -86,5 +86,65 @@ class NestingNotes {
             }
             total++;
         }
+    }
+
+    void scale(List<int[]> rows, int mode, boolean on, boolean ready) {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+
+        total = 0;
+        if ((mode != 2) && !(mode > 7)) {
+            return;
+        }
+
+        for (int[] row : rows) {
+            for (int v : row) {
+                total += v;
+            }
+        }
+        total++;
+    }
+
+    void gate(List<int[]> rows, int mode, boolean on, boolean ready) {
+        if (on && ready) {
+            return;
+        }
+
+        total = 2;
+        if (!(on && ready || mode < 0)) {
+            return;
+        }
+
+        for (int[] row : rows) {
+            for (int v : row) {
+                total += v;
+            }
+        }
+        total++;
+    }
+
+    void mask(List<int[]> rows, int flags) {
+        if (rows.size() != flags >> 1) {
+            return;
+        }
+
+        total = 0;
+        if ((flags & 4) == 0 && ready(rows, flags) && !(rows instanceof java.util.ArrayList)) {
+            return;
+        }
+
+        for (int[] row : rows) {
+            for (int v : row) {
+                if (v > 0) {
+                    total += v;
+                }
+            }
+        }
+        total++;
+    }
+
+    private boolean ready(List<int[]> rows, int flags) {
+        return rows.size() > flags;
     }
 }
