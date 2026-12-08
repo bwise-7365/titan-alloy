@@ -78,6 +78,9 @@ public enum Feature {
     REPEATED_QUALIFIER("repeated-qualifier", Kind.SHARE, 1,
             "namespaces or packages written out more than 5 times in one file, of those written"
                     + " out in a file at all"),
+    REPEATED_OUTER_NAMES("repeated-outer-names", Kind.SHARE, 1,
+            "Java names written with their outer class that are written so more than 5 times in"
+                    + " one file, of all the names written with their outer class"),
     WILDCARD_IMPORTS("wildcard-imports", Kind.SHARE, 1, "Java imports that end with a star");
 
     public enum Kind { SHARE, RATE, MEAN }

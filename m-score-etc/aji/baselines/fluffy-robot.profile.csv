@@ -39,6 +39,7 @@ null-checks,116,8250
 catch-blocks,30,8250
 qualified-names,5,8250
 repeated-qualifier,0,3
+repeated-outer-names,315,567
 wildcard-imports,50,362
 rule:process-comment,0,9849
 rule:restating-comment,12,9849
@@ -65,3 +66,4 @@ rule:unused-function-or-import,15,9849
 rule:orphan-file,20,9849
 rule:console-output,41,9849
 rule:ineffective-test,9,9849
+rule:misplaced-function,0,9849

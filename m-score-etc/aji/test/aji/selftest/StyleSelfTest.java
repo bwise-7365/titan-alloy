@@ -87,7 +87,7 @@ final class StyleSelfTest {
 
     private void counts() throws IOException {
         List<String> java = counts(whole(file("java/StyleNotes.java"), true));
-        check("style: the 34 features of StyleNotes.java, each as hits over base",
+        check("style: the 35 features of StyleNotes.java, each as hits over base",
                 java.equals(List.of("braced-bodies 4/8", "function-brace-own-line 1/2",
                         "control-brace-own-line 1/4", "cuddled-else 1/1",
                         "space-after-keyword 5/6", "blank-lines-in-bodies 1/25",
@@ -100,9 +100,9 @@ final class StyleSelfTest {
                         "erosion 0/46", "decisions 10/30", "long-functions 0/2", "deep-functions 0/2",
                         "function-length 30/2", "early-exits 1/36", "null-checks 1/36",
                         "catch-blocks 1/36", "qualified-names 2/36", "repeated-qualifier 0/2",
-                        "wildcard-imports 1/2")), java.toString());
+                        "repeated-outer-names 0/0", "wildcard-imports 1/2")), java.toString());
         List<String> cpp = counts(whole(file("cpp/style9.cpp"), false));
-        check("style: the 34 features of style9.cpp, each as hits over base",
+        check("style: the 35 features of style9.cpp, each as hits over base",
                 cpp.equals(List.of("braced-bodies 1/3", "function-brace-own-line 1/1",
                         "control-brace-own-line 0/1", "cuddled-else 0/0",
                         "space-after-keyword 3/3", "blank-lines-in-bodies 1/9",
@@ -115,7 +115,7 @@ final class StyleSelfTest {
                         "erosion 0/17", "decisions 4/12", "long-functions 0/1", "deep-functions 0/1",
                         "function-length 12/1", "early-exits 2/16", "null-checks 1/16",
                         "catch-blocks 0/16", "qualified-names 3/16", "repeated-qualifier 0/1",
-                        "wildcard-imports 0/0")), cpp.toString());
+                        "repeated-outer-names 0/0", "wildcard-imports 0/0")), cpp.toString());
 
         StringBuilder eleven = new StringBuilder("class G {\n    int g(int x) {\n");
         for (int k = 0; k < 10; k++) {
@@ -149,6 +149,22 @@ final class StyleSelfTest {
                         && t.hits(Feature.QUALIFIED_NAMES) == 8,
                 t.hits(Feature.REPEATED_QUALIFIER) + "/" + t.base(Feature.REPEATED_QUALIFIER)
                         + ", " + t.hits(Feature.QUALIFIED_NAMES) + " qualified names");
+        StringBuilder outer = new StringBuilder("import java.util.Map;\nclass O {\n");
+        for (int k = 0; k < 6; k++) {
+            outer.append("    Map.Entry<String, String> e").append(k).append(";\n")
+                    .append(k < 2 ? "    Thread.State s" + k + " = Thread.State.valueOf(\"NEW\");\n"
+                            : "");
+        }
+        outer.append("    double most = Double.MAX_VALUE;\n}\n");
+        Tally o = whole(SourceFile.of("O.java", outer.toString(), Lexer.Dialect.JAVA, false,
+                false, false, false), true);
+        check("style: of ten names written with their outer class, the six of a name written"
+                        + " so six times are counted, and the four of a name written so four"
+                        + " times are not; a constant and a call are no such name",
+                o.hits(Feature.REPEATED_OUTER_NAMES) == 6
+                        && o.base(Feature.REPEATED_OUTER_NAMES) == 10,
+                o.hits(Feature.REPEATED_OUTER_NAMES) + "/"
+                        + o.base(Feature.REPEATED_OUTER_NAMES));
         Tally shares = new Tally();
         shares.add(Feature.BRACED_BODIES, 4, 8);
         shares.add(Feature.NULL_CHECKS, 1, 36);
@@ -304,7 +320,7 @@ final class StyleSelfTest {
         check("STYLE: the AI-written lines are compared with the baseline, and the feature"
                         + " that differs comes first",
                 text.contains("Compared: the lines recorded as AI-written with the baseline."
-                        + " 1 of the 34 features differ.")
+                        + " 1 of the 35 features differ.")
                         && text.contains("    old as of 2026-07-01 (C++, 3 files, 500 lines)\n")
                         && text.contains("  baseline  AI-written  a person's       all  compared\n"
                         + "    braced-bodies ")

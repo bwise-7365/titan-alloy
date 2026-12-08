@@ -189,7 +189,7 @@ The published definition leaves two choices open. aji makes each one a switch an
 - the infrastructure of Section 12, from the fixture files in `fixtures/slop` and from small texts, with every expected value worked by hand: the lexer with comments; the functions of six Java and six C++ files with their complexity, nesting, statements and parameters; the comment blocks and line counts; edits and unified diffs, which are also applied again; the engine with suppressions and the switch for the style of the house; the trial of patches (proved safe, passed, turned into advice); the moves that carry a delta, with nine grades; the three text grades and an extraction; the reading of a git log and a blame; the calibration and the origin; the output files; and the new lines of a project file. The test of these parts brings four small rules of its own.
 - the rules of Section 12 that are written, rules 1 to 6: the word lists; for each rule a fixture file with the findings worked out by hand, the text that its patches must leave, a fixture file in which it must find nothing, and its options; and two C++ files read by all of them.
 
-The self-test makes 267 checks: the 55 of 8 November, 79 for the infrastructure of Section 12, 40 for its rules, 16 for the style profile of Section 13, 4 for the estimate of Section 14 and 8 for that of Section 20, 9 for the additions of Section 21, 9 for the two rules of Section 15, 9 for the rules of Section 16, 15 for the rules of Section 17, and 23 for the rules of Section 18.
+The self-test makes 292 checks: the 55 of 8 November, 79 for the infrastructure of Section 12, 40 for its rules, 16 for the style profile of Section 13, 4 for the estimate of Section 14 and 8 for that of Section 20, 9 for the additions of Section 21, 9 for the two rules of Section 15, 9 for the rules of Section 16, 15 for the rules of Section 17, 23 for the rules of Section 18, 12 for the rules of Section 22, and 13 for the rule of Section 23.
 
 ### Tests on HexKrieg and expert-goggles
 
@@ -300,7 +300,7 @@ The packages are aji's own layers, declared in `projects/aji.aji.xml`:
 | 3 | `aji.extract` | `Extractor`, which turns a project specification into a model, and reads the tests; `GitHistory`, which reads the provenance from git; `GitTree`, which reads the files of a commit |
 | 3 | `aji.measure` | the four measures beside the M-score: `Reach`, `Direction`, `Fit`, `TestReach`; `Move`, one suggested change; `Grouping` |
 | 3 | `aji.style` | the style profile: `Feature`, `Style` (the counts of a file), `Tally`, `Profile`, `Difference` |
-| 4 | `aji.slop` (records) | `Finding`, `Fix`, `Rule`, `Rules` (the rule table), `Words` (the word lists), `Findings`, `Edits`, `Comments` (a comment line by line), `Blocks` (braces, statements, catch clauses, and what a run of tokens names, assigns and leaves), `Extract` (the trial of an extracted function) |
+| 4 | `aji.slop` (records) | `Finding`, `Fix`, `Rule`, `Rules` (the rule table), `Words` (the word lists), `Findings`, `Edits`, `Comments` (a comment line by line), `Blocks` (braces, statements, catch clauses, and what a run of tokens names, assigns and leaves), `Extract` (the trial of an extracted function), `JavaNames` (what a Java file imports and declares, and what a bare name stands for), `CppNames` (the namespaces of a C++ project and the scopes that declare each name) |
 | 5 | `aji.slop.rules` | the rules, one class each: `ProcessComment`, `RestatingComment`, `NarrationComment`, `SectionDecoration`, `DocRestatesName`, `PlaceholderRemark`, `EmptyCatch`, `CatchWithoutCause`, `CatchReturnsDefault`, `CatchOnlyRethrows`, `BroadThrowsOrCatch`, `RedundantGuard`, `ThinWrapper`, `LocalReturnedAtOnce`, `DuplicateAcrossFiles`, `DuplicateBlock`, `LiteralOnlyRepetition`, `DispatchLadder`, `WrappingCondition`, `ErodedFunction`, `Stub`, `UnusedFunctionOrImport`, `OrphanFile`, `ConsoleOutput`, `IneffectiveTest`, `NoBlankLines`, `BareOperands`, `UnbracedBody` |
 | 6 | `aji.slop` (engine and grades) | `Rulebook` (the list of the rules), `Engine`, `Slop` (the three text grades), `Calibration`, `Evidence` (the estimate of Section 14), `Origin` |
 | 7 | `aji.diagnose` | why the modules that lose the most lose points: folders, joining files, what-if scores, cycles, dependencies from lower layers |
@@ -596,7 +596,7 @@ The functions of every file were found in all five. The adoption date is 2026-07
 
 The lower end for `nwu-desim` includes 6 lines that the estimate counts as AI-written, by the weight of rule 1; in every other row the estimate adds nothing yet.
 
-aji on aji: 116 files, 852 dependencies, 11 layers, M-score 77.296 %, NCCD 4.139088, direction 91.546 %, Q -0.007172, no layering violation; erosion 76.213 % (186 of 977 functions above complexity 10), duplication 0.102 %. Before the estimate by commit of Section 20 it had 112 files, 803 dependencies and 79.007 %; after it, 113 files, 823 dependencies and 78.311 %. Before Stage 3 it had 99 files, 649 dependencies and 78.161 %; after it, 104 files, 709 dependencies and 77.817 %. With its Java baseline, rule 26 finds 350 of aji's own functions without a blank line between their phases. (77 files and 76.847 % before the style profile of Section 13; 68 files, 378 dependencies, 10 layers and 75.973 % before the rules; 72 files and 76.438 % with two rules).
+aji on aji, on 6 December 2026 with the rules of Sections 22 and 23: 121 files, 897 dependencies, 11 layers, M-score 77.239 %, NCCD 4.192948, direction 91.604 %, Q -0.014120, no layering violation; erosion 76.991 % (218 of 1079 functions above complexity 10), duplication 0.092 %. With the rules of Section 22 alone it had 119 files, 878 dependencies and 77.335 %. On 4 December it had 116 files, 852 dependencies, M-score 77.296 %, NCCD 4.139088, direction 91.546 %, Q -0.007172, erosion 76.213 % (186 of 977 functions) and duplication 0.102 %. Before the estimate by commit of Section 20 it had 112 files, 803 dependencies and 79.007 %; after it, 113 files, 823 dependencies and 78.311 %. Before Stage 3 it had 99 files, 649 dependencies and 78.161 %; after it, 104 files, 709 dependencies and 77.817 %. With its Java baseline, rule 26 finds 350 of aji's own functions without a blank line between their phases. (77 files and 76.847 % before the style profile of Section 13; 68 files, 378 dependencies, 10 layers and 75.973 % before the rules; 72 files and 76.438 % with two rules).
 
 ## 13. The style profile: how the code is written, against a baseline (4 December 2026)
 
@@ -613,7 +613,7 @@ A feature is a quotient of two counts, hits over base. Counts add, so the featur
 | Names | `name-length`; `short-names` (3 letters or fewer); `underscore-names`; `camel-names` |
 | Expressions | `parenthesized-operands` (`&&` and `||` with a parenthesis on both sides); `return-parenthesized`; `ternaries` (in 1000 code lines) |
 | Structure | `complex-functions` (complexity above 10); `decisions` (in 100 code lines of functions); `long-functions` (over 50 code lines); `deep-functions` (nesting of 4 or more); `function-length`; `early-exits` (an `if` whose body begins with `return`, `continue`, `break` or `throw`); `null-checks`; `catch-blocks` (the last three in 1000 code lines) |
-| Namespaces and imports | `qualified-names` (a name written with its namespace or package, in 1000 code lines); `repeated-qualifier` (namespaces or packages written out more than 5 times in one file, of those written out at all); `wildcard-imports` (Java) |
+| Namespaces and imports | `qualified-names` (a name written with its namespace or package, in 1000 code lines); `repeated-qualifier` (namespaces or packages written out more than 5 times in one file, of those written out at all); `repeated-outer-names` (Java names written with their outer class that belong to a name written so more than 5 times in one file, of all the names written with their outer class; Section 22); `wildcard-imports` (Java) |
 
 `style.csv` names each feature in full and gives both counts for every set of lines.
 
@@ -702,7 +702,7 @@ The profile now feeds the estimate of Section 14. It does not yet set the thresh
 | `style.csv` | With `--findings`: one row for each feature, with its counts for the baseline and for the three kinds of line, the distance and the word for it. |
 | `profile.csv` | With `--profile`: where the code came from, and the two counts of each feature. |
 
-The self-test checks the 34 counts of a Java file and of a C++ file against values worked out by hand, the counts kept apart by who wrote the lines, the distances, the profile as a file, and the section. The project tests check that the counts of the three kinds of line add up to the profile of the files as they stand, and that a run which reads that profile as its baseline finds every feature the same.
+The self-test checks the 35 counts of a Java file and of a C++ file against values worked out by hand, the counts kept apart by who wrote the lines, the distances, the profile as a file, and the section. The project tests check that the counts of the three kinds of line add up to the profile of the files as they stand, and that a run which reads that profile as its baseline finds every feature the same.
 
 ## 14. The estimate: each function judged by style and by rules (4 December 2026)
 
@@ -1210,3 +1210,94 @@ On the five projects it reports 9 functions: HexKrieg 5, expert-goggles 2, aji 1
 | `<rule id="misplaced-function" enabled="false"/>` | Switches rule 29 off, as for any rule. |
 
 There are now 29 rules. The self-test adds nine checks: five for the whole computation of a variable (the paper's example, a result read too early, a loop that computes two things, four refusals, and the wording of the finding), one for the brief, and three for rule 29, with the similarities worked by hand. The project tests check that a brief is written when the project names a baseline and that each of its lines names a feature.
+
+## 22. Two rules on qualified names: the outer class and the package (6 December 2026)
+
+Ben asked for these on 6 December 2026. His habit, as he stated it: a name that is used more than four or five times is imported (Java) or declared with `using` (C++), to shorten the code, and where two names would clash, the one used more is imported. The two rules read Java. Nothing is written for C++ yet: a `using` declaration in a header reaches every file that includes the header, so the fix there needs conditions of its own.
+
+**Rule 30, `repeated-outer-name`.** A name that a file writes with its outer class more than five times, as `Itinerary.Stop` or `Map.Entry`. The fix imports the name and writes it bare. Two kinds of name are read: a member type, of the project or of the JDK; and a static final field of a class of the project, which the fix imports with `import static`. Inside the class that declares the name, the bare name is the member itself, and the fix adds no import. Not reported:
+
+- a constant of the JDK (`Double.MAX_VALUE`) and the constant of an enum (`Level.WARN`), which keep their class because the class carries the meaning. The enum itself is a member type and is read as one, so `NWLog.Level.WARN` becomes `Level.WARN`;
+- a member type whose last name two or more types of the project give to a member, as the `DataField` of each CSV reader of clever-monkey: bare, the name would say too little;
+- a member type with the name of a class of `java.lang`, as `Point2D.Double`: bare, it would be taken for that class;
+- of two names with the same last part in one file, the one written less often, and both when they are written equally often. Where the file imports one of them already, that one has the name;
+- a name whose bare form is not free in the file: the file writes it bare already, or a type that the file's types inherit from has a member of that name. The outer class is needed there;
+- a name written in the file of its own class and outside that class. An import of a member of a private class would not compile.
+
+**Rule 31, `package-qualified-name`.** A type that the code of a file writes with its package, as `java.util.Set<String>`. One use is enough. The fix imports the type and writes it without the package. A dotted name is read as a package and a type only where the part before the type is known to be a package: the project has it, an import of the file names it, it is the file's own package, or the JDK has the type in it. A name that only looks like one is passed over, since a variable and its fields are written the same way. For the same reason the rule reads the packages of clever-monkey, whose parts begin with a capital (`groupw.DCVRP.model`). Not reported: a type whose bare name stands for another type in the file, and of two types with one last name the one written less often.
+
+**When they run.** Both are rules of the author's style, like rules 26 to 28.
+
+- Rule 31 runs where the baseline writes a type with its package at most twice in 1000 code lines. fluffy-robot does so 0.61 times, so the rule runs for Ben's Java.
+- Rule 30 runs where at most half of the baseline's names written with an outer class belong to a name written so more than five times in its file. Ben's own Java does not show that habit: in fluffy-robot as of 1 July 2026 the share is 315 of 567, or 55.6 %. With his baseline the rule therefore stays off, and a project switches it on.
+
+| Project file line | Meaning |
+|---|---|
+| `<rule id="repeated-outer-name" always="true"/>` | Runs rule 30 whatever the baseline shows. |
+| `<rule id="repeated-outer-name" limit="4"/>` | Reports a name written more than 4 times. The default is 5. |
+| `<rule id="package-qualified-name" always="true"/>` | Runs rule 31 without a baseline. |
+
+**The measure.** The feature `repeated-outer-names` of Section 13 is the share that rule 30 reads from the baseline: of the names written with their outer class, those that belong to a name written so more than five times in its file. It is counted from the tokens alone, as two names that begin with a capital, the second not written as a constant is. That makes 35 features. It is no evidence in the estimate of Section 14. `baselines/fluffy-robot.profile.csv` has its row; the other profiles lack it, which reads as nothing counted. `qualified-names`, the measure beside rule 31, is as it was.
+
+**The patches.** One finding covers all the names of a file, so that its patch can also delete an import that the shortened names leave unused; rule 22 would otherwise report that import after the patch. A new import goes behind the last import of its kind. The helper `aji.slop.JavaNames` reads what a file imports and declares and resolves a bare name in the order of the language. It asks the JDK that runs aji whether it has a class, without loading the class for use, so a finding on a type of the JDK can differ from one JDK to another.
+
+Both patches change code tokens and are checked on tokens. An import changes how a name is written and not what it stands for, so the compiled classes must be the same before and after. That was checked on 6 December 2026:
+
+| Code | Rule 30 | Rule 31 | Check |
+|---|---|---|---|
+| clever-monkey, production code of DCVRP and LogAdj | 12 files, 24 names, 245 uses | 10 files, 31 types, 50 uses | Both patches applied to the working tree, 17 files in all. The five modules compile, and the output of `javap -c -p` for the 523 classes is the same before and after, runs of blanks aside. |
+| aji | 9 findings | 19 findings | Both patches applied to a scratch copy. The copy compiles and passes its self-test, and aji then finds neither rule and no unused import in it. |
+| HexKrieg | 70 findings | 36 findings | Every patch passed its trial on tokens. Not compiled. |
+| clever-monkey, NWUtilities and DESim | 11 findings | none | Every patch passed its trial on tokens. Not compiled. |
+
+On clever-monkey the two patches took `qualified-names` from 2.38 to 0.00 in 1000 code lines and `repeated-outer-names` from 63.9 % to 53.2 %. The second stays high because of the names that are not reported, the `DataField` of the readers first among them. The dependencies (520) and the M-score did not change.
+
+To compare the bytecode of a Java project before and after such a patch, compile both states into fresh folders, write `javap -c -p` of every class to a text file, and take out the numbers of the constant pool and the runs of blanks: javac numbers the pool in another order when a name is written in another way, and the instructions stay the same.
+
+There are now 31 rules. The self-test adds twelve checks: one for the feature, the two fixtures with the text their patches leave (four checks), the wording of the two findings, the two gates, and four on projects of several files worked by hand: a constant and an enum of another class, the names that are not reported, a clash with an import left unused, and a package with a capital in its name.
+
+## 23. A rule on C++ names written with their namespace (6 December 2026)
+
+Ben asked for this on 6 December 2026, after a measurement of pershing and panj. His first form of the idea had two steps: declare a name with `using` in a function that writes it with its namespace more than five times, and declare it for a source file when more than five of its functions do so. Measured on his own C++, the first step found 7 functions in pershing and 13 in panj, and the second found nothing: no file has more than five functions that each write one name more than five times. A name seldom repeats inside one function (of 728 pairs of a function and a name in pershing, 535 are one use), and the names Ben uses often are already declared with `using` at the top of his source files (1257 such declarations in pershing, 548 in panj). The rule is therefore the form he chose after the measurement.
+
+**Rule 32, `repeated-namespace-name`.** A name that C++ code writes with its namespace where `using` would do, as `std::vector`. The fix writes the name bare, and declares it with `using` where no declaration is there. Three cases are read:
+
+- **A using statement is there already.** A using declaration for the name, or a using directive for its namespace, stands before the use and reaches it: to the end of the block that holds the statement, or of the file. The namespace goes, however few the uses are. Ben asked for this case on 6 December 2026, after the first two were written. A using declaration in the body of a class names a member of a base class and covers nothing here.
+- **A source file.** A name written with its namespace more than five times in the file, wherever the uses stand, is declared at the top of the file: behind the last include or `using` statement that stands outside every brace and before the first use, with a blank line behind an include. The uses in the heads of functions count here, since a declaration inside a function does not reach that function's own return type and parameters. A header gets no such declaration, since it would reach every file that includes the header.
+- **A function.** A name written so more than five times in the body of one function, and not settled for its file, is declared at the start of that body. This serves the functions in headers, and the names that the file rule had to leave.
+
+The second and third case count only the uses that no using statement covers.
+
+A name is the namespaces and the first name behind them: `std::chrono::seconds`, and `KBase::KMatrix` in `KBase::KMatrix::map`. A namespace is one that the project declares, `std` with the namespaces inside it that `CppNames.STD` lists, or one that the project file names. A name written with a class is no finding, since `using` cannot shorten a member of a class. A definition written with its qualifier (`int grid::area(...)`) keeps it.
+
+**Three cases are refused.**
+
+- **Two names of one scope with the same last part.** Neither is a finding.
+- **A bare name that may stand for something else.** No finding where the scope already writes the bare name and no using statement covers it. And no finding, for a using statement outside the functions, where another declaration of the last name would be found first at a use, or would clash: one outside every namespace that the file sees through its includes; one in a namespace around a use; or, for a use in a class or in a function of one, a member of any class of the project. The code could then mean something else and still compile. A declaration at the start of a function is found before all of these, so the rule for a function asks only whether the function writes the bare name. A use that a using statement covers keeps its namespace where its function declares the last name itself, as a parameter or a local name. Under a directive alone, a name keeps it where the file has a directive for another namespace that declares the same last name.
+- **A function.** Where every use of a name is a call, the finding has advice and no patch: a call without its namespace is also looked up in the namespaces of its arguments and can reach another function. A name has a patch where it is known to be a type: the project declares a class, struct, enum or alias of that name, it is one of the types of `std` that `CppNames.STD_TYPES` lists, or some use declares something with it.
+
+The first version of the second test refused a name whenever the project declared the last name anywhere else. On pershing, which is many programs in one repository, that refused 35 of 44 names, most of them for a declaration in a program that the file never includes. The test now asks what can be found at the use.
+
+**The warning.** aji reads only the files of the project. What a library outside the project declares is not seen, so a using statement can clash with such a name or change what a bare name means, and the rule cannot know. Every patch of the rule says so: in its advice ("compile afterwards: what a library outside the project declares is not seen"), among what it leaves to the reader, and at the head of the patch file. From this rule on, the head of a patch file that changes code lists what its patches leave to the reader, for every rule. Compile the project and run its tests after a patch of this rule.
+
+**How the declarations are read.** `aji.slop.CppNames` reads them from their form and compiles nothing: a class, struct, union or enum with its name; the enumerators of an enum that is not scoped; an alias; a function with a body; and, outside the bodies of functions, a name that a type precedes and that `=`, `;`, `[` or a parenthesis follows, which is the form of a typedef, a variable, a data member and a prototype. A constructor, a destructor, an operator and a friend declaration declare no name. An include is followed to every file of the project with that file name, whatever its folder, so that the include folders need not be declared. What a library outside the project declares is not seen; the patch says so among what it leaves to the reader.
+
+**When it runs.** The rule is one of the author's style. It runs where at most half of the namespaces that a file of the baseline writes out are written out more than five times in it, which is the feature `repeated-qualifier` of Section 13. pershing has 28 % and panj 23 %, so the rule runs for Ben's C++.
+
+| Project file line | Meaning |
+|---|---|
+| `<rule id="repeated-namespace-name" always="true"/>` | Runs the rule without a baseline. |
+| `<rule id="repeated-namespace-name" limit="3"/>` | Reports a name written more than 3 times. The default is 5. |
+| `<rule id="repeated-namespace-name" namespaces="arma,Eigen"/>` | Names namespaces from outside the project, which the rule cannot see declared. |
+
+**On the projects (6 December 2026).** No patch was applied and none was compiled: no C++ compiler is on the path of the machine that ran aji.
+
+| Project | Names written with a namespace | Covered by a using statement | Declared at the top of a file | Declared in a function | Advice (a function) |
+|---|---|---|---|---|---|
+| pershing | 4465 uses | 129 names in 91 files, 460 uses | 9 names, 101 uses | 2 names, 17 uses | 6 names, 25 uses |
+| panj | 2131 uses | 27 names in 21 files, 60 uses | 19 names in 12 files, 221 uses | 1 name, 8 uses | 19 names, 115 uses |
+| expert-goggles | not counted | 2 names, 2 uses | 272 names in 148 files, 2880 uses | 8 names, 64 uses | 187 names, 1965 uses |
+
+A name is counted once for each file or function that it is found in. Every patch passed its trial on tokens. One patch for pershing puts `using AAA::InvariantViolation;` behind the `using AAA::evector;` and `using AAA::imin;` that `aaa/src/bnum.cc` has; another takes `AAA::` from `AAA::GVector* gv` in a constructor of `aaa/src/cluster.cc` that begins with `using AAA::GVector;`. Most of what the rule finds in Ben's own C++ is of the first kind: the using statement is there and the namespace is written all the same. In expert-goggles, which was written by AI tools, almost nothing is declared with `using`, and the rule finds much to declare.
+
+There are now 32 rules. The self-test adds thirteen checks: the two fixtures with the text their patches leave (four checks), the wording of the findings in a source file and in a header with what a patch leaves to the reader, a name that a using declaration covers, the gate, and five on projects of several files worked by hand: a type of the project with a definition that keeps its qualifier; the three kinds of name that are refused; a member of a class that the declaration in a function comes before; a using directive with a local name, a second directive and a call; and a namespace inside `std`.

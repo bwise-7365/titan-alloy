@@ -19,9 +19,12 @@ import aji.slop.rules.MisplacedFunction;
 import aji.slop.rules.NarrationComment;
 import aji.slop.rules.NoBlankLines;
 import aji.slop.rules.OrphanFile;
+import aji.slop.rules.PackageQualifiedName;
 import aji.slop.rules.PlaceholderRemark;
 import aji.slop.rules.ProcessComment;
 import aji.slop.rules.RedundantGuard;
+import aji.slop.rules.RepeatedNamespaceName;
+import aji.slop.rules.RepeatedOuterName;
 import aji.slop.rules.RestatingComment;
 import aji.slop.rules.SectionDecoration;
 import aji.slop.rules.Stub;
@@ -71,7 +74,10 @@ public final class Rulebook {
             new NoBlankLines(),
             new BareOperands(),
             new UnbracedBody(),
-            new MisplacedFunction());
+            new MisplacedFunction(),
+            new RepeatedOuterName(),
+            new PackageQualifiedName(),
+            new RepeatedNamespaceName());
 
     public static List<Rule> implemented() {
         return IMPLEMENTED;

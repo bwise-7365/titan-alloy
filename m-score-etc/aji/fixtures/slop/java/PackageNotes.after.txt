@@ -1,0 +1,30 @@
+package notes;
+
+import java.util.List;
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+
+/** Keeps names. Holds what the rule on types written with their package must find. */
+class PackageNotes {
+
+    private final Set<String> seen = new TreeSet<>();
+    private final List<String> names = new ArrayList<>();
+    private final List<String> more = new ArrayList<>();
+    private java.awt.List shown;
+    private java.sql.Date day;
+    private java.util.Date hour;
+
+    int size() {
+        return seen.size() + names.size() + more.size();
+    }
+
+    boolean dated() {
+        return shown != null && day != null && hour != null;
+    }
+
+    Map.Entry<String, Integer> none() {
+        return null;
+    }
+}

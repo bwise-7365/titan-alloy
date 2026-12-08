@@ -320,9 +320,9 @@ final class SlopPartsSelfTest {
                         Set.of("other")).isEmpty()
                         && Engine.enabled(List.of(MARKER), Settings.NONE, Lexer.Dialect.JAVA,
                         Set.of("test-marker")).size() == 1, "");
-        check("the rule table: 29 rules with distinct identifiers, numbered 1 to 29",
-                Rules.table().size() == 29 && Rules.table().stream().map(Rule.Info::id)
-                        .distinct().count() == 29 && Rules.table().get(28).number() == 29
+        check("the rule table: 32 rules with distinct identifiers, numbered 1 to 32",
+                Rules.table().size() == 32 && Rules.table().stream().map(Rule.Info::id)
+                        .distinct().count() == 32 && Rules.table().get(31).number() == 32
                         && Rules.info("eroded-function").number() == 20, "");
         check("the reason test: a reason word, a ticket or a doc tag makes a comment exempt",
                 Words.statesReason(List.of("Sorted because the caller searches it."))

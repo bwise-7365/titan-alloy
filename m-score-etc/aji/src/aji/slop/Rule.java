@@ -104,6 +104,34 @@ public interface Rule {
     }
 
     /**
+     * Whether a rule of style applies that asks for less of a thing: the baseline shows the
+     * thing in at most half of at least 30 cases, or the rule's line in the project file says
+     * {@code always="true"}.
+     */
+    static boolean rare(Context context, String id, Feature feature) {
+        if (flag(context, id, "always")) {
+            return true;
+        }
+        Tally b = context.baseline();
+        return b != null && b.base(feature) >= 30
+                && b.hits(feature) / b.base(feature) <= 1 - HABIT;
+    }
+
+    /**
+     * Whether a rule of style applies that asks for less of a thing counted by lines: the
+     * baseline has at least 300 lines and shows the thing at most {@code limit} times in 1000
+     * of them, or the rule's line in the project file says {@code always="true"}.
+     */
+    static boolean rareIn1000(Context context, String id, Feature feature, double limit) {
+        if (flag(context, id, "always")) {
+            return true;
+        }
+        Tally b = context.baseline();
+        return b != null && b.base(feature) >= 300
+                && 1000 * b.hits(feature) / b.base(feature) <= limit;
+    }
+
+    /**
      * A threshold of a rule: the attribute {@code name} of the rule's line in the project
      * file when it holds a number, and {@code fallback} otherwise.
      */

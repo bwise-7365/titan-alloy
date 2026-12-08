@@ -121,6 +121,9 @@ public final class StyleBrief {
                 "Import a name, or declare its use, and write it bare"));
         a.put(Feature.REPEATED_QUALIFIER, new Advice(null,
                 "Where a file writes a namespace or package out more than 5 times, import it"));
+        a.put(Feature.REPEATED_OUTER_NAMES, new Advice(null,
+                "Where a file writes a name with its outer class more than 5 times, import the"
+                        + " name"));
         a.put(Feature.WILDCARD_IMPORTS, new Advice(
                 "Import a whole package with a star", "Import each class by its name"));
         return a;

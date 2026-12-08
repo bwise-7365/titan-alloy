@@ -1,0 +1,63 @@
+# Next steps for aji and for DCVRP and LogAdj (written 6 December 2026)
+
+This note records three lists that were proposed on 6 December 2026 and not yet chosen from: five things for aji itself, five things for the DCVRP and LogAdj modules of clever-monkey, and two smaller things for those modules. Nothing in the lists has been started.
+
+The figures for DCVRP and LogAdj come from aji's run on the working tree of clever-monkey as it stood on the evening of 6 December 2026: 112 production files, 46 functions of cyclomatic complexity above 10, erosion 24.6 %, 7.27 weighted findings per 1000 code lines. Erosion is the share of complexity mass that lies in functions of complexity above 10, where the mass of a function is its complexity times the square root of its code lines.
+
+## 0. The suite run (done on 6 December 2026)
+
+Ben ran the suite on 6 December 2026, from 08:57 to 11:11, on the 74 staged files. No test changed outcome against the goldens of 5 December: DCVRP 216 tests (214 passed, 2 ignored), LogAdj 101 passed, no golden mismatch, no assertion failure, no error, and no message type changed its count. No log holds a warning of `ItineraryBuilder`, so the change to `bestSplice` never came into play. Everything staged in clever-monkey is now proved by the suite, except the splits of `drawOverlay` and `handleClick`, which no test reaches (Section 3). The run is in `diag/runs/2026-12-06-splits5`.
+
+What the run was for: the five splits of 5 December (`printNodeCapacitySection`, `drawOverlay`, `bestSplice`, `handleClick`, `planResupply`) and the change to `bestSplice` (a detour is taken only when it is well formed and feasible) had not been run through the test suite. The import changes of 6 December are proved by identical bytecode and needed no run of their own, but the same run covered them. The command, from the root of clever-monkey:
+
+```bash
+diag/run-suite.sh --mode CompGolden --profile off --modules "DCVRP LogAdj" --run diag/runs/2026-12-06-splits5 --compare diag/runs/2026-12-05-goldens
+```
+
+The run takes about 2 hours 15 minutes. It is complete when `progress.txt` in the run folder has 67 lines. The result to expect in `digest.md` is no golden mismatch, no assertion failure and no error, and in its Section 6 "No test changed outcome."
+
+State of the two repositories on the evening of 6 December 2026:
+
+- clever-monkey, branch `27-basic-uofa`: 72 Java files and the two aji project files are staged. Nothing is committed.
+- aji: 27 files are staged (rules 30, 31 and 32, with their helpers, fixtures, tests and documentation). Nothing is committed. This note is staged with them.
+
+## 1. Five things for aji, in the order proposed
+
+1. **Prove Java patches by bytecode inside aji's workflow.** Compile the project before and after a patch, compare the `javap -c -p` listings of every class, and mark the patch "proved" where they are the same. This covers the patches for blank lines, braces, parentheses and imports. The import change to 17 files of clever-monkey was proved this way in minutes on 6 December; each earlier step of the restyle needed a run of the suite. It needs the classpath of the project in the project file. The numbers of the constant pool and the runs of blanks must be taken out of the listings before they are compared.
+
+2. **Make the extraction of an eroded function a patch.** Rule 20 names the lines to cut out and what they take. The new function and its call are still written by hand. That hand work gave the largest structural gain in DCVRP and LogAdj: erosion went from 47.5 % to 24.6 % over 24 splits. The first case to write is the simple one: a run of statements with one result and no jump out of it.
+
+3. **Find needless guards across functions.** Rule 12 sees only what the same function already guarantees. The new measure would ask whether a value can be null at all by the text of the project: it is set from `new`, it is a final field set in every constructor, or it is a parameter that no caller passes null. This is the largest gap left between DCVRP and LogAdj and Ben's baseline: 31.3 comparisons with null in 1000 lines against 14.1, and 30.6 early exits against 17.9.
+
+4. **Turn a nested or many-line conditional operator into a braced if and else.** DCVRP and LogAdj have 10.6 conditional operators in 1000 lines against Ben's 5.1. Three were rewritten by hand (`transitNote`, `variantName`, `islandMember`). A patch is feasible for an assignment, a declaration and a return.
+
+5. **Use the habits of importing and of `using` as evidence in the estimate of the AI-written share.** The contrast in C++ is sharp: rule 32 finds 280 names to declare in expert-goggles and 11 in pershing, which is four times its size. The estimate for Java by function is still weak (4 % to 8 % of the AI-written functions found). Any new evidence must first pass the trials against Ben's limit: at most 5 % of his own code judged AI-written.
+
+The first comes before the others because the second and the fourth change code and need a quick way to be trusted.
+
+Two candidates that were left out of the five: a measure of the member names that several classes share (`DataField`, `Stop`), and a measure of functions that are nearly the same, which waits for the two papers of Tsantalis that have not been read.
+
+## 2. Five things for DCVRP and LogAdj, in the order proposed
+
+1. **`ItineraryBuilder` and its pairs of a classic and a Long form.** The file has 2209 lines. It holds 10 of the 46 eroded functions, both duplicate blocks that remain, and five of the ten heaviest functions (about 700 points of mass). Three pairs run in parallel: `itineraryFromSortedSerials` and `itineraryFromSortedSerialsLong`, `bestSplice` and `bestSpliceLong`, `potentialIntermediateEdges` and `potentialIntermediateEdgesLong`. aji measures only the 21 lines that are the same in both. The pairs have not been read side by side; that reading is the first step. Whether to merge a pair is Ben's decision, since the two modes may be kept apart on purpose.
+
+2. **Guards that write a warning and then go on.** Three were seen in `ItineraryBuilder`: `if (null == itnry) { ...warn... }` followed by a use of `itnry` whatever the test said, in `bestSplice`, in `setLoadsAndTimes`, and before the call of `bestSplice`. Such a guard handles nothing. aji has no rule for it. The step is to add the rule, count the cases, and turn each into an assertion, as was done for the unread `totalWD` in `reorderCircularItinerary`. Five files hold 236 of the comparisons with null: `ItineraryBuilder` 56, `TransportController` 54, `TEntity` 50, `RelocationPlanner` 38, `Itinerary` 38.
+
+3. **The five heaviest functions outside those pairs.** `ScenarioGenerator.placeBonusVehicles` (complexity 19), `TransportController.planDeliveries` (18), `StopOrderImprover.improve` (17), `ReplayModel.stateAt` (16) and `TransportController.selectSource` (17). Splitting them would take erosion to about 20.7 %. `ReplayModel.stateAt` has a test (`ReplayModelTest`); the other four are covered by the golden suite.
+
+4. **The seventeen classes named `DataField`.** Each CSV reader names its record `DataField`, and the code writes a reader's name before `DataField` 395 times. A name for each reader's record would say what the record is, and would let rule 30 import it. The rename is mechanical and the suite can prove it. The bytecode will not be the same, since class names change.
+
+5. **Failures and output in the analysis and viz code.** Six failures are discarded: three empty catches (`CapabilityGraphGenerator.parseLogFile` twice, `MapCanvas.zoomAbout`), one catch that returns null (`VizPaths.codeSourceDir`), and two functions of `LogAdjViz` that declare `throws Exception` (`confirmUndeliverable`, `runAdjudication`). Twenty-six console prints stand outside a `main`: `Itinerary` 7, `MultiRunCapabilityAnalyzer` 5, `ReadDCVRScenarioCSV` 4, `CapabilityGraphGenerator` 4, and six more in four files. Before a print is changed, check whether a golden file captures it; that has not been checked.
+
+## 3. Two smaller things for DCVRP and LogAdj
+
+- **Tests for the viz package.** No test reaches five of the seven files of `LogAdj/src/groupw/LogAdj/viz`: `MapCanvas`, `CapabilityChartFrame`, `Region`, `ReplayOverlay` and `LogAdjViz`. For that reason the suite proves nothing about the splits of `drawOverlay` and `handleClick`. The helpers that were split out of `handleClick` (`hitName`, `transitNote`, `routeLine`, `transportLines`) are static and can be tested without a window. Adding tests is outside the scope Ben set for the restyle, which left every test as it was, so it needs his word.
+
+- **The project file.** `clever-monkey/aji/dcvrp-logadj.aji.xml` names no baseline, still counts the 15 findings of a rule that Ben rejected (`local-returned-at-once`), and does not switch rule 30 on. Three lines would make aji's figures follow his choices: a `<baseline file="..."/>` line for `baselines/fluffy-robot.profile.csv`, `<rule id="local-returned-at-once" enabled="false"/>`, and `<rule id="repeated-outer-name" always="true"/>`. The rule `wrapping-condition` was rejected for the same reason and has one finding left.
+
+## 4. Points to keep in mind
+
+- Ben's scope for clever-monkey: change no Java outside `DCVRP/src` and `LogAdj/src`, and alter no test result. DESim and ServiceDecon are frozen.
+- A change of behaviour is made only on purpose, with the baselines regenerated and reviewed. The change to `bestSplice` is such a change; no "bad splice" warning appeared in the run of 5 December, so the golden files are expected to stay as they are.
+- No patch of rule 32 has been applied to pershing or panj, and none was compiled. What a library outside the project declares is not seen by that rule; compile after any of its patches.
+- The run of Section 0 passed, so the staged state of clever-monkey in git is the proved state. The earlier copies in the scratch folder (`before5`, `before6`) are no longer needed.

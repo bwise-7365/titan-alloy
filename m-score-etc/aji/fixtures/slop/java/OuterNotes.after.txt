@@ -1,0 +1,60 @@
+package notes;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Map.Entry;
+
+/** Counts words. Holds what the rule on names written with their outer class must find. */
+class OuterNotes {
+
+    static final int WIDTH = 3;
+
+    private final Map<String, Integer> counts = new HashMap<>();
+
+    Entry<String, Integer> first() {
+        for (Entry<String, Integer> e : counts.entrySet()) {
+            return e;
+        }
+        return null;
+    }
+
+    int total() {
+        int sum = 0;
+        for (Entry<String, Integer> e : counts.entrySet()) {
+            sum += e.getValue();
+        }
+        return sum;
+    }
+
+    String longest() {
+        Entry<String, Integer> best = null;
+        for (Entry<String, Integer> e : counts.entrySet()) {
+            if (best == null || e.getKey().length() > best.getKey().length()) {
+                best = e;
+            }
+        }
+        return best == null ? "" : best.getKey();
+    }
+
+    boolean has(Entry<String, Integer> e) {
+        return counts.containsKey(e.getKey());
+    }
+
+    int wide() {
+        int two = WIDTH + WIDTH;
+        int four = two + WIDTH + WIDTH;
+        return four + WIDTH + WIDTH;
+    }
+
+    boolean idle(Thread a, Thread b) {
+        Thread.State waiting = Thread.State.WAITING;
+        Thread.State made = Thread.State.NEW;
+        return a.getState() == waiting && b.getState() == made
+                && Thread.State.valueOf("NEW") == made;
+    }
+
+    double most() {
+        return Double.MAX_VALUE + Double.MAX_VALUE + Double.MAX_VALUE + Double.MAX_VALUE
+                + Double.MAX_VALUE + Double.MAX_VALUE;
+    }
+}

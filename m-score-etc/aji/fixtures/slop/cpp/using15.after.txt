@@ -1,0 +1,23 @@
+#ifndef USING15_H
+#define USING15_H
+
+#include <string>
+#include <vector>
+
+inline int joined(const std::vector<std::string>& parts) {
+    using std::string;
+    string a = parts.at(0);
+    string b = parts.at(1);
+    string c = a + b;
+    string d = c + a;
+    string e = d + b;
+    string f = e + c;
+    return static_cast<int>(f.size());
+}
+
+inline int twice(const std::string& s) {
+    std::string t = s + s;
+    return static_cast<int>(t.size());
+}
+
+#endif

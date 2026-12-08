@@ -10,7 +10,8 @@
          measure, style     the four measures beside the M-score; the style profile
        4 slop: records      a finding, a fix, a rule, the rule table, the word lists,
                             the edits, a comment line by line, the blocks and
-                            statements of a file, the trial of an extracted function
+                            statements of a file, the trial of an extracted function,
+                            the names of a Java file, the names that C++ files declare
        5 slop: rules        the rules, one class each; no rule depends on another
        6 slop: engine and   the list of the rules and the engine that runs them; the
          grades             three grades of the text; the calibration and the origin
@@ -70,6 +71,8 @@
     <path glob="src/aji/slop/Blocks.java"/>
     <path glob="src/aji/slop/Extract.java"/>
     <path glob="src/aji/slop/Slice.java"/>
+    <path glob="src/aji/slop/JavaNames.java"/>
+    <path glob="src/aji/slop/CppNames.java"/>
   </layer>
   <layer number="5" name="slop: rules">
     <path glob="src/aji/slop/rules/**"/>

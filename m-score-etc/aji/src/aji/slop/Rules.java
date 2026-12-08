@@ -8,8 +8,9 @@ import aji.slop.Rule.Tier;
 import java.util.List;
 
 /**
- * The table of rules: the 25 of PLAN-slop.md, Sections 3 to 8, and the rules of style of its
- * Section 12, each with its identifier, family, tier and cap.
+ * The table of rules: the 25 of PLAN-slop.md, Sections 3 to 8, the rules of style of its
+ * Section 12, and the four added after the plan, each with its identifier, family, tier and
+ * cap.
  * {@link Rulebook} lists those that are implemented.
  *
  * <p>The tiers and caps are first settings in the manner of aislop. The calibration of
@@ -89,11 +90,27 @@ public final class Rules {
                             + " own code has them"),
             info(29, "misplaced-function", Family.STRUCTURE, Tier.MAINTAINABILITY, 20, null,
                     "a function that uses what the functions of another file use, more than"
-                            + " what those of its own file use"));
+                            + " what those of its own file use"),
+            java(30, "repeated-outer-name", Family.STYLE, Tier.STYLE, 10,
+                    "a name written with its outer class more than 5 times in one file, where"
+                            + " the author's own code imports such a name"),
+            java(31, "package-qualified-name", Family.STYLE, Tier.STYLE, 10,
+                    "a type written with its package, where the author's own code imports"
+                            + " it"),
+            new Info(32, "repeated-namespace-name", Family.STYLE, Tier.STYLE, 10, true, false,
+                    true, null, "a C++ name written with its namespace more than 5 times in a"
+                    + " source file or in one function, where the author's own code declares"
+                    + " such a name with using"));
 
     private static Info info(int number, String id, Family family, Tier tier, double cap,
                              House house, String title) {
         return new Info(number, id, family, tier, cap, true, true, true, house, title);
+    }
+
+    /** The entry of a rule that reads Java alone. */
+    private static Info java(int number, String id, Family family, Tier tier, double cap,
+                             String title) {
+        return new Info(number, id, family, tier, cap, true, true, false, null, title);
     }
 
     /** The planned rules, in the order of the plan. */

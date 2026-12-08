@@ -68,6 +68,8 @@ final class SlopRulesSelfTest {
         slices();
         misplaced();
         styleRules();
+        qualifiedNames();
+        usingNames();
     }
 
     private void check(String name, boolean ok, String detail) {
@@ -186,7 +188,8 @@ final class SlopRulesSelfTest {
                         "wrapping-condition", "eroded-function", "stub",
                         "unused-function-or-import", "orphan-file", "console-output",
                         "ineffective-test", "no-blank-lines", "bare-operands",
-                        "unbraced-body", "misplaced-function")),
+                        "unbraced-body", "misplaced-function", "repeated-outer-name",
+                        "package-qualified-name", "repeated-namespace-name")),
                 ids.toString());
     }
 
@@ -1083,6 +1086,360 @@ final class SlopRulesSelfTest {
                         + " one finding beside the others",
                 cppBraces.contains("31 unbraced-body PATCH 1.000") && cppBraces.size() == 6,
                 cppBraces.toString());
+    }
+
+    // ---- names written with their outer class or with their package -------------------------
+
+    /**
+     * What rules 30 and 31 find in a project of several files: for each finding its file, its
+     * reason and the text of the file after its patch.
+     */
+    private static List<String[]> qualified(Map<String, String> texts) {
+        Lexer.Dialect d = Lexer.Dialect.JAVA;
+        List<SourceFile> sources = new ArrayList<>();
+        List<FileNode> nodes = new ArrayList<>();
+        texts.forEach((file, text) -> {
+            sources.add(SourceFile.of(file, text, d, false, false, false, false));
+            nodes.add(new FileNode(file, 1));
+        });
+        Settings settings = new Settings(List.of(), List.of(), List.of(), "", List.of(), List.of(
+                new Settings.RuleSetting("repeated-outer-name", null, Map.of("always", "true")),
+                new Settings.RuleSetting("package-qualified-name", null,
+                        Map.of("always", "true"))));
+        Rule.Context context = new Rule.Context(new SystemModel("fixture", nodes, Set.of()),
+                new Corpus(d, sources), settings, Provenance.none(""));
+        List<Rule> rules = Rulebook.implemented().stream()
+                .filter(r -> r.info().number() >= 30).toList();
+        List<String[]> out = new ArrayList<>();
+        for (Findings.Found x : FixTrials.tryPatches(context, rules, Engine.run(context, rules),
+                c -> Set.of()).findings().found()) {
+            out.add(new String[] {x.finding().file(), x.finding().why(),
+                    x.fix().kind() == Fix.Kind.PATCH
+                            ? Edits.apply(texts.get(x.finding().file()), x.fix().edits()) : ""});
+        }
+        return out;
+    }
+
+    private void qualifiedNames() throws IOException {
+        styled("repeated-outer-name", "java/OuterNotes.java", "java/OuterNotes.after.txt",
+                FixTrials.Status.PASSED, "13 repeated-outer-name PATCH 1.000");
+        styled("package-qualified-name", "java/PackageNotes.java", "java/PackageNotes.after.txt",
+                FixTrials.Status.PASSED, "8 package-qualified-name PATCH 1.000");
+        List<Findings.Found> outer = findings("java/OuterNotes.java",
+                option("repeated-outer-name", "always", "true")).findings().found();
+        List<Findings.Found> pack = findings("java/PackageNotes.java",
+                option("package-qualified-name", "always", "true")).findings().found();
+        check("repeated-outer-name: a member type of the JDK written six times is imported, a"
+                        + " constant of the file's own class written six times inside it loses"
+                        + " its class with no import, and a name written five times, a constant"
+                        + " of the JDK and the file's other names are left",
+                outer.get(0).finding().why().equals("2 names are written with their outer class"
+                        + " more than 5 times each: OuterNotes.WIDTH (6), Map.Entry (6)"),
+                outer.get(0).finding().why());
+        check("package-qualified-name: a type the file imports already loses its package with"
+                        + " no new import; of two types of one name, the one that the file"
+                        + " imports has the name and the other keeps its package, and two that"
+                        + " are written equally often both keep it",
+                pack.get(0).finding().why().equals("5 types are written with their package:"
+                        + " java.util.Set (1), java.util.TreeSet (1), java.util.ArrayList (2),"
+                        + " java.util.List (1), java.util.Map (1)"), pack.get(0).finding().why());
+
+        aji.style.Tally seldom = new aji.style.Tally();
+        seldom.add(aji.style.Feature.REPEATED_OUTER_NAMES, 10, 100);
+        seldom.add(aji.style.Feature.QUALIFIED_NAMES, 5, 8250);
+        aji.style.Tally often = new aji.style.Tally();
+        often.add(aji.style.Feature.REPEATED_OUTER_NAMES, 315, 567);
+        often.add(aji.style.Feature.QUALIFIED_NAMES, 30, 8250);
+        String outerText = read("java/OuterNotes.java");
+        String packText = read("java/PackageNotes.java");
+        check("rules 30 and 31: each runs where the baseline shows the habit, at most half of"
+                        + " the names written with an outer class in a name written so more than"
+                        + " five times, and at most 2 types with their package in 1000 lines;"
+                        + " not otherwise, and not without a baseline",
+                lines(findings("java/OuterNotes.java", outerText, Settings.NONE, Set.of(), seldom))
+                        .equals(List.of("13 repeated-outer-name PATCH 1.000"))
+                        && lines(findings("java/PackageNotes.java", packText, Settings.NONE,
+                        Set.of(), seldom)).equals(List.of("8 package-qualified-name PATCH 1.000"))
+                        && lines(findings("java/OuterNotes.java", outerText, Settings.NONE,
+                        Set.of(), often)).isEmpty()
+                        && lines(findings("java/PackageNotes.java", packText, Settings.NONE,
+                        Set.of(), often)).isEmpty()
+                        && lines(findings("java/OuterNotes.java", Settings.NONE)).isEmpty()
+                        && lines(findings("java/PackageNotes.java", Settings.NONE)).isEmpty(), "");
+
+        String limits = "package p;\npublic class Limits {\n"
+                + "    public static final double TOL = 0.5;\n"
+                + "    public enum Mode { FAST, SLOW }\n    public static class Span { }\n}\n";
+        String user = "package p;\n\nclass User {\n"
+                + "    double a() { return Limits.TOL + Limits.TOL + Limits.TOL; }\n"
+                + "    double b() { return Limits.TOL * Limits.TOL - Limits.TOL; }\n"
+                + "    boolean c(Limits.Mode m) { return m == Limits.Mode.FAST"
+                + " || m == Limits.Mode.SLOW; }\n"
+                + "    Limits.Mode d() { return Limits.Mode.FAST; }\n"
+                + "    Limits.Mode e(Limits.Mode m) { return m; }\n"
+                + "    Limits.Span f(Limits.Span s) { return s; }\n}\n";
+        List<String[]> both = qualified(Map.of("p/Limits.java", limits, "p/User.java", user));
+        check("repeated-outer-name: a static final field of a class of the project is imported"
+                        + " with import static, and the constant of an enum keeps its enum, which"
+                        + " is imported as the member type it is; a name written twice is left",
+                both.size() == 1 && both.get(0)[1].equals("2 names are written with their outer"
+                        + " class more than 5 times each: Limits.TOL (6), Limits.Mode (7)")
+                        && both.get(0)[2].equals("package p;\n\nimport p.Limits.Mode;\n"
+                        + "\nimport static p.Limits.TOL;\n\nclass User {\n"
+                        + "    double a() { return TOL + TOL + TOL; }\n"
+                        + "    double b() { return TOL * TOL - TOL; }\n"
+                        + "    boolean c(Mode m) { return m == Mode.FAST || m == Mode.SLOW; }\n"
+                        + "    Mode d() { return Mode.FAST; }\n"
+                        + "    Mode e(Mode m) { return m; }\n"
+                        + "    Limits.Span f(Limits.Span s) { return s; }\n}\n"),
+                both.isEmpty() ? "" : both.get(0)[1] + " | " + both.get(0)[2]);
+
+        StringBuilder six = new StringBuilder();
+        for (int k = 0; k < 6; k++) {
+            six.append("    A.Field f").append(k).append(";\n");
+        }
+        String a = "package p;\nclass A {\n    static class Field { }\n}\n";
+        String b = "package p;\nclass B {\n    static class Field { }\n}\n";
+        String c = "package p;\nclass C {\n" + six + "}\n";
+        String own = "package p;\nclass C {\n    static class Field { }\n"
+                + six.toString().replace("A.Field", "Other.Part") + "}\n"
+                + "class Other {\n    static class Part { }\n}\n";
+        String used = "package p;\nclass C {\n    int Field;\n" + six + "}\n";
+        String point = "package p;\nimport java.awt.geom.Point2D;\nclass C {\n"
+                + six.toString().replace("A.Field", "Point2D.Double") + "}\n";
+        check("repeated-outer-name: no finding for a last name that two types of the project"
+                        + " give to a member, for a name written in the file of its class and"
+                        + " outside that class, where the file writes the bare name already, or"
+                        + " for a member type with the name of a class of java.lang",
+                qualified(Map.of("p/A.java", a, "p/B.java", b, "p/C.java", c)).isEmpty()
+                        && qualified(Map.of("p/C.java", point)).isEmpty()
+                        && qualified(Map.of("p/C.java", own)).isEmpty()
+                        && qualified(Map.of("p/A.java", a, "p/C.java", used)).isEmpty()
+                        && qualified(Map.of("p/A.java", a, "p/C.java", c)).size() == 1, "");
+
+        String reg = "package q;\npublic class Reg {\n    public static class Entry { }\n}\n";
+        StringBuilder mixed = new StringBuilder("package p;\n\nimport java.util.Map;\n"
+                + "import q.Reg;\n\nclass D {\n");
+        for (int k = 0; k < 7; k++) {
+            mixed.append("    Reg.Entry r").append(k).append(";\n")
+                    .append(k < 6 ? "    Map.Entry<String, String> m" + k + ";\n" : "");
+        }
+        mixed.append("}\n");
+        List<String[]> clash = qualified(Map.of("q/Reg.java", reg, "p/D.java", mixed.toString()));
+        check("repeated-outer-name: of two names with one last part, the one written more often"
+                        + " is imported and the other keeps its class; an import that the patch"
+                        + " leaves unused goes with it",
+                clash.size() == 1 && clash.get(0)[1].equals("a name is written with its outer"
+                        + " class more than 5 times: Reg.Entry (7)")
+                        && clash.get(0)[2].startsWith("package p;\n\nimport java.util.Map;\n"
+                        + "import q.Reg.Entry;\n\nclass D {\n    Entry r0;\n"
+                        + "    Map.Entry<String, String> m0;\n"),
+                clash.isEmpty() ? "" : clash.get(0)[1] + " | " + clash.get(0)[2]);
+
+        String units = "package groupw.Net;\npublic class Units {\n"
+                + "    public static double nm(double x) {\n        return x;\n    }\n}\n";
+        String app = "package groupw.App;\n\nimport java.util.List;\n\nclass App {\n"
+                + "    Cfg cfg;\n    List<String> names;\n"
+                + "    double far() {\n        return groupw.Net.Units.nm(cfg.limits.Max);\n"
+                + "    }\n}\n";
+        List<String[]> pk = qualified(Map.of("groupw/Net/Units.java", units,
+                "groupw/App/App.java", app));
+        check("package-qualified-name: a package of the project is known though a part of its"
+                        + " name begins with a capital; a field of a field is no type with its"
+                        + " package",
+                pk.size() == 1 && pk.get(0)[1].equals("a type is written with its package:"
+                        + " groupw.Net.Units (1)")
+                        && pk.get(0)[2].equals("package groupw.App;\n\nimport java.util.List;\n"
+                        + "import groupw.Net.Units;\n\nclass App {\n    Cfg cfg;\n"
+                        + "    List<String> names;\n    double far() {\n"
+                        + "        return Units.nm(cfg.limits.Max);\n    }\n}\n"),
+                pk.isEmpty() ? "" : pk.get(0)[1] + " | " + pk.get(0)[2]);
+    }
+
+    // ---- C++ names written with their namespace ---------------------------------------------
+
+    /**
+     * What rule 32 finds in a C++ project of several files: for each finding its file, its
+     * function, its reason and the text of the file after its patch ("" for advice).
+     */
+    private static List<String[]> withNamespace(Map<String, String> texts) {
+        Lexer.Dialect d = Lexer.Dialect.CPP;
+        List<SourceFile> sources = new ArrayList<>();
+        List<FileNode> nodes = new ArrayList<>();
+        new java.util.TreeMap<>(texts).forEach((file, text) -> {
+            sources.add(SourceFile.of(file, text, d, false, false, false, false));
+            nodes.add(new FileNode(file, 1));
+        });
+        Settings settings = option("repeated-namespace-name", "always", "true");
+        Rule.Context context = new Rule.Context(new SystemModel("fixture", nodes, Set.of()),
+                new Corpus(d, sources), settings, Provenance.none(""));
+        List<Rule> rules = Rulebook.implemented().stream()
+                .filter(r -> r.info().number() == 32).toList();
+        List<String[]> out = new ArrayList<>();
+        for (Findings.Found x : FixTrials.tryPatches(context, rules, Engine.run(context, rules),
+                c -> Set.of()).findings().found()) {
+            out.add(new String[] {x.finding().file(), x.finding().function(), x.finding().why(),
+                    x.fix().kind() == Fix.Kind.PATCH
+                            ? Edits.apply(texts.get(x.finding().file()), x.fix().edits()) : ""});
+        }
+        return out;
+    }
+
+    private void usingNames() throws IOException {
+        styled("repeated-namespace-name", "cpp/using14.cpp", "cpp/using14.after.txt",
+                FixTrials.Status.PASSED, "15 repeated-namespace-name PATCH 1.000",
+                "34 repeated-namespace-name ADVICE 1.000",
+                "49 repeated-namespace-name PATCH 1.000");
+        styled("repeated-namespace-name", "cpp/using15.h", "cpp/using15.after.txt",
+                FixTrials.Status.PASSED, "8 repeated-namespace-name PATCH 1.000");
+        List<Findings.Found> source = findings("cpp/using14.cpp",
+                option("repeated-namespace-name", "always", "true")).findings().found();
+        List<Findings.Found> header = findings("cpp/using15.h",
+                option("repeated-namespace-name", "always", "true")).findings().found();
+        check("repeated-namespace-name: in a source file a type written with its namespace"
+                        + " eight times is declared behind the using statement that is there; a"
+                        + " function called six times gets advice and no patch; a name that the"
+                        + " file also writes bare is no finding",
+                source.get(0).finding().why().equals("a name is written with its namespace more"
+                        + " than 5 times in this file: std::vector (8)")
+                        && source.get(0).fix().advice().equals("declare the name with using at"
+                        + " the top of the file and write it bare (compile afterwards: what a"
+                        + " library outside the project declares is not seen)")
+                        && source.get(0).fix().unchecked().size() == 2
+                        && source.get(0).fix().unchecked().get(0).startsWith("that no library"
+                        + " outside the project declares the last name")
+                        && source.get(1).finding().why().equals("called with the namespace more"
+                        + " than 5 times in this file: std::max (6)"),
+                source.get(0).finding().why() + " | " + source.get(1).finding().why());
+        check("repeated-namespace-name: a name that a using declaration of the file covers"
+                        + " loses its namespace, though it is written so once",
+                source.get(2).finding().why().equals("a name is written with its namespace"
+                        + " where a using statement of the file covers it: std::map (1)")
+                        && source.get(2).fix().edits().size() == 1,
+                source.get(2).finding().why());
+        check("repeated-namespace-name: a header gets no declaration at its top; a function of"
+                        + " it with six uses in its body gets one at its start, and the use in"
+                        + " the head of the function keeps its namespace",
+                header.size() == 1 && header.get(0).finding().function().equals("joined")
+                        && header.get(0).finding().why().equals("a name is written with its"
+                        + " namespace more than 5 times in this function: std::string (6)"),
+                header.isEmpty() ? "" : header.get(0).finding().why());
+
+        aji.style.Tally seldom = new aji.style.Tally();
+        seldom.add(aji.style.Feature.REPEATED_QUALIFIER, 522, 1849);
+        aji.style.Tally often = new aji.style.Tally();
+        often.add(aji.style.Feature.REPEATED_QUALIFIER, 80, 100);
+        String text = read("cpp/using14.cpp");
+        check("repeated-namespace-name: the rule runs where at most half of the namespaces"
+                        + " that a file of the baseline writes out are written out more than"
+                        + " five times; not otherwise, and not without a baseline",
+                lines(findings("cpp/using14.cpp", text, Settings.NONE, Set.of(), seldom)).size() == 3
+                        && lines(findings("cpp/using14.cpp", text, Settings.NONE, Set.of(), often))
+                        .isEmpty()
+                        && lines(findings("cpp/using14.cpp", Settings.NONE)).isEmpty(), "");
+
+        String grid = "namespace grid {\nstruct Cell {\n    int row;\n};\n"
+                + "int area(const Cell& c);\n}\n";
+        StringBuilder six = new StringBuilder();
+        for (int k = 0; k < 3; k++) {
+            six.append("int f").append(k).append("(const grid::Cell& a, const grid::Cell& b) {\n"
+                    + "    return a.row + b.row;\n}\n");
+        }
+        String use = "#include \"grid.h\"\n\nint grid::area(const grid::Cell& c) {\n"
+                + "    return c.row;\n}\n" + six;
+        List<String[]> plain = withNamespace(Map.of("grid.h", grid, "use.cpp", use));
+        check("repeated-namespace-name: a type of the project written with its namespace seven"
+                        + " times is declared behind the include, with a blank line between; the"
+                        + " definition of a function keeps the namespace of its name",
+                plain.size() == 1 && plain.get(0)[2].equals("a name is written with its namespace"
+                        + " more than 5 times in this file: grid::Cell (7)")
+                        && plain.get(0)[3].startsWith("#include \"grid.h\"\n\nusing grid::Cell;\n"
+                        + "\nint grid::area(const Cell& c) {\n    return c.row;\n}\n"
+                        + "int f0(const Cell& a, const Cell& b) {\n"),
+                plain.isEmpty() ? "" : plain.get(0)[2] + " | " + plain.get(0)[3]);
+
+        String other = "namespace other {\nstruct Cell {\n    int row;\n};\n}\n";
+        String inside = "#include \"grid.h\"\n#include \"other.h\"\n\nnamespace other {\n" + six
+                + "}\n";
+        String both = "#include \"grid.h\"\n#include \"other.h\"\n\n" + six
+                + six.toString().replace("grid::", "other::").replace("int f", "int g");
+        String legacy = "struct Cell {\n    int old;\n};\n";
+        String seen = "#include \"legacy.h\"\n" + use;
+        check("repeated-namespace-name: no finding where a use stands in a namespace that"
+                        + " declares the last name itself, where two names of the file have the"
+                        + " same last part, or where the file includes a declaration of the last"
+                        + " name outside every namespace; a file that does not include it is"
+                        + " not held back by it",
+                withNamespace(Map.of("grid.h", grid, "other.h", other, "use.cpp", inside)).isEmpty()
+                        && withNamespace(Map.of("grid.h", grid, "other.h", other, "use.cpp", both))
+                        .isEmpty()
+                        && withNamespace(Map.of("grid.h", grid, "legacy.h", legacy, "use.cpp",
+                        seen)).isEmpty()
+                        && withNamespace(Map.of("grid.h", grid, "legacy.h", legacy, "use.cpp",
+                        use)).size() == 1, "");
+
+        String shape = "#include <vector>\n\nclass Shape {\n    int vector;\n"
+                + "public:\n    int sum();\n};\n";
+        String shapeCpp = "#include \"shape.h\"\n\nint Shape::sum() {\n"
+                + "    std::vector<int> a;\n    std::vector<int> b;\n    std::vector<int> c;\n"
+                + "    std::vector<int> d;\n    std::vector<int> e;\n    std::vector<int> f;\n"
+                + "    return static_cast<int>(a.size() + b.size() + c.size() + d.size()"
+                + " + e.size() + f.size());\n}\n";
+        List<String[]> member = withNamespace(Map.of("shape.h", shape, "shape.cpp", shapeCpp));
+        check("repeated-namespace-name: where a class of the project has a member of the last"
+                        + " name, a use in a function of a class gets no declaration at the top"
+                        + " of the file; one at the start of the function is found before the"
+                        + " member, and is offered",
+                member.size() == 1 && member.get(0)[1].equals("sum")
+                        && member.get(0)[2].equals("a name is written with its namespace more"
+                        + " than 5 times in this function: std::vector (6)")
+                        && member.get(0)[3].startsWith("#include \"shape.h\"\n\nint Shape::sum() {\n"
+                        + "    using std::vector;\n    vector<int> a;\n"),
+                member.isEmpty() ? "" : member.get(0)[2] + " | " + member.get(0)[3]);
+
+        String directed = "#include <string>\nusing namespace std;\n\n"
+                + "int size(const std::string& a) {\n    string b = a;\n"
+                + "    return static_cast<int>(b.size());\n}\n";
+        List<String[]> under = withNamespace(Map.of("size.cpp", directed));
+        String shadowed = "#include <algorithm>\nusing std::max;\n\n"
+                + "int top(int a, int b) {\n    int max = a;\n    return std::max(max, b);\n}\n";
+        String onlyCalled = "#include <algorithm>\nusing std::max;\n\n"
+                + "int top(int a, int b) {\n    return std::max(a, b);\n}\n";
+        List<String[]> call = withNamespace(Map.of("top.cpp", onlyCalled));
+        String nsA = "namespace A {\nstruct T {\n    int v;\n};\n}\n";
+        String nsB = "namespace B {\nstruct T {\n    int w;\n};\n}\n";
+        String twoWays = "#include \"a.h\"\n#include \"b.h\"\nusing namespace A;\n"
+                + "using namespace B;\n\nint v(const A::T& t) {\n    return t.v;\n}\n";
+        String oneWay = twoWays.replace("#include \"b.h\"\n", "").replace("using namespace B;\n", "");
+        check("repeated-namespace-name: a using directive covers the names of its namespace;"
+                        + " the namespace stays where the function declares the last name"
+                        + " itself, and where the file has a directive for another namespace"
+                        + " that declares it; a name that is only called gets advice",
+                under.size() == 1 && under.get(0)[2].equals("a name is written with its"
+                        + " namespace where a using statement of the file covers it:"
+                        + " std::string (1)")
+                        && under.get(0)[3].contains("int size(const string& a) {\n")
+                        && withNamespace(Map.of("top.cpp", shadowed)).isEmpty()
+                        && call.size() == 1 && call.get(0)[3].isEmpty()
+                        && call.get(0)[2].equals("called with the namespace where a using"
+                        + " statement of the file covers the name: std::max (1)")
+                        && withNamespace(Map.of("a.h", nsA, "b.h", nsB, "v.cpp", twoWays)).isEmpty()
+                        && withNamespace(Map.of("a.h", nsA, "b.h", nsB, "v.cpp", oneWay))
+                        .size() == 1,
+                under.isEmpty() ? "" : under.get(0)[2] + " | " + under.get(0)[3]);
+
+        String chrono = "#include <chrono>\n\nlong span(long n) {\n"
+                + "    std::chrono::seconds a(n);\n    std::chrono::seconds b(n);\n"
+                + "    std::chrono::seconds c(n);\n    std::chrono::seconds d(n);\n"
+                + "    std::chrono::seconds e(n);\n    std::chrono::seconds f(n);\n"
+                + "    return (a + b + c + d + e + f).count();\n}\n";
+        List<String[]> nested = withNamespace(Map.of("span.cpp", chrono));
+        check("repeated-namespace-name: a namespace inside std belongs to the name, so that the"
+                        + " declaration names a type and not a namespace",
+                nested.size() == 1 && nested.get(0)[3].startsWith("#include <chrono>\n"
+                        + "\nusing std::chrono::seconds;\n\nlong span(long n) {\n"
+                        + "    seconds a(n);\n"),
+                nested.isEmpty() ? "" : nested.get(0)[2] + " | " + nested.get(0)[3]);
     }
 
     // ---- the whole computation of a variable ------------------------------------------------

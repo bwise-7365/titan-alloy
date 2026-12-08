@@ -366,6 +366,7 @@ public final class Style {
 
         private void qualifiers() {
             Map<String, Integer> written = new LinkedHashMap<>();
+            Map<String, Integer> outer = new LinkedHashMap<>();
             for (int k = 0; k < c.size(); k++) {
                 Token t = c.get(k);
                 if (java && (t.isIdent("import") || t.isIdent("package")) && firstOnLine(k)) {
@@ -385,11 +386,36 @@ public final class Style {
                     add(Feature.QUALIFIED_NAMES, t.line(), 1, 0);
                     written.merge(qualifier, 1, Integer::sum);
                 }
+                if (java && outerName(k)) {
+                    outer.merge(t.text() + "." + c.get(k + 2).text(), 1, Integer::sum);
+                }
             }
             Tally whole = majority(1, lines);
             for (int n : written.values()) {
                 whole.add(Feature.REPEATED_QUALIFIER, n > REPEATED ? 1 : 0, 1);
             }
+            for (int n : outer.values()) {
+                whole.add(Feature.REPEATED_OUTER_NAMES, n > REPEATED ? n : 0, n);
+            }
+        }
+
+        /**
+         * In Java, whether a name written with its outer class begins at k, as in
+         * {@code Map.Entry}: two names that begin with a capital, with no dot before the
+         * first; the second is not written as a constant is, and is not called unless
+         * {@code new} stands before the first.
+         */
+        private boolean outerName(int k) {
+            if (k + 2 >= c.size() || !c.get(k).isIdent() || !c.get(k + 1).isPunct(".")
+                    || !c.get(k + 2).isIdent() || (k > 0 && c.get(k - 1).isPunct("."))) {
+                return false;
+            }
+            String first = c.get(k).text();
+            String second = c.get(k + 2).text();
+            boolean called = k + 3 < c.size() && c.get(k + 3).isPunct("(");
+            boolean made = k > 0 && c.get(k - 1).isIdent("new");
+            return Character.isUpperCase(first.charAt(0)) && Character.isUpperCase(second.charAt(0))
+                    && !second.matches("[A-Z][A-Z0-9_]*") && (!called || made);
         }
 
         /**

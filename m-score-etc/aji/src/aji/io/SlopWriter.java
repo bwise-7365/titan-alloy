@@ -20,9 +20,11 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -387,10 +389,13 @@ public final class SlopWriter {
         in.trials().outcomes().forEach(o -> outcome.put(o.found().finding(), o));
         Map<String, Map<String, List<Fix.Edit>>> edits = new TreeMap<>();
         Map<String, Boolean> allSafe = new TreeMap<>();
+        Map<String, Set<String>> left = new TreeMap<>();
         for (Findings.Found x : in.findings().found()) {
             if (x.fix().kind() != Fix.Kind.PATCH) {
                 continue;
             }
+            left.computeIfAbsent(x.finding().rule(), k -> new LinkedHashSet<>())
+                    .addAll(x.fix().unchecked());
             edits.computeIfAbsent(x.finding().rule(), k -> new LinkedHashMap<>())
                     .computeIfAbsent(x.finding().file(), k -> new ArrayList<>())
                     .addAll(x.fix().edits());
@@ -408,6 +413,10 @@ public final class SlopWriter {
                     + "# the same before and after.\n"
                     : "# These patches change code. They were checked on tokens and NOT COMPILED:\n"
                     + "# build the project and run its tests after applying any of them.\n");
+            if (!allSafe.get(rule)) {
+                left.get(rule).forEach(item -> b.append("# Left to the reader: ").append(item)
+                        .append('\n'));
+            }
             b.append("# Apply from the project root with: git apply ").append(rule)
                     .append(".patch\n");
             files.forEach((file, list) -> {
