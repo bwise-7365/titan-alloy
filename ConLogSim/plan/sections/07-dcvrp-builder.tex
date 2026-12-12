@@ -1,0 +1,237 @@
+% =====================================================================
+\clearpage
+\section{DCVRP: Building a Round-Trip Itinerary}
+\label{sec:builder}
+
+A transport that is idle at its home base turns its backlog of reserved serials into one
+round-trip itinerary. The builder decides, for each serial, the node at which the transport
+puts the serial down, and the order of the stops. This section covers the route flown on
+one tank; Section~\ref{sec:refuel} adds refuelling. \jv{routing/ItineraryBuilder}
+
+\subsection{Lateness measure}
+\label{sec:qwl}
+
+\purpose One number states how badly a serial would be served by a given arrival time. The
+Java code calls the number QWL, for quadratic waiting loss. The same number, weighted by
+priority, orders serials and values the relocation of transports.
+
+\usage Called wherever serials or candidate stops are ranked.
+
+\flow For a serial with due time $t_{\mathrm{due}}$ and delivery window $w$, evaluated at
+reference time $t$ for an estimated arrival $\hat{a}$:
+\begin{align*}
+\phi &= \begin{cases} (\hat{a} - t)/(t_{\mathrm{due}} - t) & \text{if } t_{\mathrm{due}} > t \\
+                      1 & \text{otherwise} \end{cases} \\
+Q(t, \hat{a}) &= \phi + 3 \left( \frac{\max(0,\ \hat{a} - t_{\mathrm{due}})}{w} \right)^{2}
+\end{align*}
+The first term is the share of the time left before the due time that the journey uses. The
+second term penalizes lateness, measured in delivery windows, quadratically.
+
+The estimate \code{estQWL}$(s, t, n)$ of a serial $s$ standing at node $n$ at time $t$ is
+$Q(t,\ t + d/\bar{v})$. The distance $d$ is the staffed distance from $n$ to the destination
+when that distance is finite, and the great-circle distance otherwise. The speed $\bar{v}$
+is the mean cruise speed of the types that the destination admits and that hold the serial;
+a flag selects the fastest such type in place of the mean.
+\jv{ItineraryBuilder.qwlFromArrival, estQWL, remainingNM, estAverageTransitTime}
+
+\subsection{Which serials wait, and in what order}
+
+A serial at a node is \emph{carriable} when the serial is alive, is not at its destination,
+is not in transit, is not in an itinerary, and holds no reservation. The serials offered to
+a transport are the carriable serials at its home base that fit its hold. The priority of a
+serial at time $t$ is
+\[
+\pi_s = p_s\, c_s\, \text{\code{estQWL}}(s, t, \text{current node of } s)
+\]
+where $p_s$ is the priority of its unit and $c_s$ its share of the capability of the unit.
+Serials are sorted by $\pi_s$, largest first.
+\jv{ItineraryBuilder.carriableSerialsAtNode, sortSerialsByPrioritizedEstQWL}
+
+\subsection{Admitting a drop node}
+\label{sec:droprej}
+
+\purpose To decide whether a transport based at $H$ may put a serial down at a neighbor $M$
+of $H$.
+
+\usage Called for each neighbor of the home base when the candidate first stops of a serial
+are computed, and by the relocation planner.
+
+\flow Four tests in order: the round trip fits the range; both ports admit the type; $M$ is
+the destination, or the staffed distance decreases; and the detour is bounded by the factor
+$1.41422$.
+
+\begin{algorithm}[H]
+\caption{\code{dropRejection}: may a transport of type $v$ based at $H$ drop serial $s$ at $M$?}
+\label{alg:droprej}
+\begin{algorithmic}[1]
+\Require type $v$ with domains $M_v$, home $H$, candidate $M$, serial $s$, range limit $R$
+\Ensure \emph{admitted}, or the first test that fails
+\State reject when $2 \cdot \text{greatCircle}(H, M) > R$
+\State reject when $H$ does not admit $v$ \textbf{or} $M$ does not admit $v$
+\State admit when $M$ is the destination of $s$
+\State $S_M \gets$ staffed distance of $s$ from $M$;\quad $S_H \gets$ staffed distance of $s$ from $H$
+\State reject when $S_M = \infty$ \Comment{no transport could carry the serial onward}
+\State reject when $S_M \ge S_H$ \Comment{no progress}
+\State $h \gets$ length of the shortest arc $H \to M$ in $M_v$
+\State reject when $h + S_M > 1.41422\, S_H$ \Comment{detour too long}
+\State admit
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Candidate first stops of a serial}
+\label{sec:candidates}
+
+\purpose To list, best first, the arcs out of the home base along which a transport may
+carry a serial.
+
+\usage Called once for each serial of a backlog when an itinerary is built, and by the
+transport controller when it books a serial. The set of arcs depends only on the transport,
+the serial, and the epoch, and is kept until the epoch changes; the ranking depends on the
+time and is recomputed at each call.
+
+\flow The admitted neighbors are found by Algorithm~\ref{alg:droprej}. For each, the arcs
+that the type can fly out and back within one tank are collected. The arcs are ranked by
+the lateness measure of the serial at the far end, which adds the time of the hop to the
+estimate of the time remaining.
+
+\begin{algorithm}[H]
+\caption{\code{potentialIntermediateEdges}: ranked candidate first stops.}
+\label{alg:candidates}
+\begin{algorithmic}[1]
+\Require transport of type $v$ at home $H$, serial $s$, time $t$
+\Ensure list of arcs, best first
+\If{no set is kept for (transport, $s$) in this epoch}
+  \State $E \gets \emptyset$
+  \For{each distinct neighbor $M$ of $H$, in order of name}
+    \If{\fcall{dropRejection}{$v, M_v, H, M, s, R_v$} admits}
+      \State add to $E$ the arcs $H \to M$ in $M_v$ that have a return arc with out $+$ back $\le R_v$
+    \EndIf
+  \EndFor
+  \State keep $E$ for (transport, $s$)
+\EndIf
+\For{each arc $e \in E$}
+  \State $q_e \gets$ \code{estQWL}$(s,\ t + |e|/\text{speed}_v,\ \text{head of } e)$
+\EndFor
+\State \Return $E$ sorted by $q_e$, smallest first
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{From sorted serials to a route}
+\label{sec:fromsorted}
+
+\purpose To build one round trip that carries as many of the given serials as fit.
+
+\usage \code{planFromBacklog} calls it with the serials of the backlog in the order booked.
+
+\flow The first serial that fits sets up the route home, first candidate stop, home. Each
+later serial is added by the best splice (Algorithm~\ref{alg:bestsplice}) when the serial
+fits the hold that remains; a serial that cannot be added is left for a later trip. The
+route is retimed after each addition. At the end the route records the reach with which the
+transport leaves.
+
+\begin{algorithm}[H]
+\caption{\code{itineraryFromSortedSerials}: greedy construction of a round trip.}
+\label{alg:fromsorted}
+\begin{algorithmic}[1]
+\Require transport of type $v$ at home $H$, serials in order, time $t$
+\Ensure itinerary (possibly with no legs)
+\State $C[s] \gets$ \fcall{potentialIntermediateEdges}{transport, $s$, $t$} for each serial $s$
+\State \emph{it} $\gets$ empty itinerary;\quad $(a, w) \gets (0, 0)$
+\For{each serial $s$ in order}
+  \State \textbf{continue} when $s$ is dead, in transit, or in an itinerary
+  \State \textbf{continue} when $a + a_s > A_v + 0.001$ \textbf{or} $w + w_s > W_v + 0.001$ \textbf{or} $C[s]$ is empty
+  \If{\emph{it} has no legs}
+    \State \emph{it} $\gets$ round trip $H \to$ head of $C[s][0] \to H$; pickup $\{s\}$ at $H$; drop $\{s\}$ at the head
+    \State \emph{added} $\gets$ true
+  \Else
+    \State \emph{new} $\gets$ \fcall{bestSplice}{transport, \emph{it}, $s$, $t$, $C$};\quad \emph{added} $\gets$ (\emph{new} exists);\quad \emph{it} $\gets$ \emph{new} when it exists
+  \EndIf
+  \If{\emph{added}} mark $s$ in an itinerary;\quad $(a, w) \gets$ area and weight of the pickup at $H$ \EndIf
+\EndFor
+\State \emph{it}.\code{initialTankNM} $\gets$ \fcall{departReach}{transport} when $v$ has fuel accounting
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{The best splice}
+\label{sec:bestsplice}
+
+\purpose To add one more serial to a route at the least cost.
+
+\usage Called by Algorithm~\ref{alg:fromsorted} for each serial after the first.
+
+\flow The candidate stops of the serial are tried in ranked order, and the first candidate
+that yields a route is taken. For a candidate, a stop that the route already makes at that
+node is preferred: the serial is added to the pickup at home and to the drop at that stop,
+and the copy is kept when feasible. Otherwise each leg in turn is replaced by a detour
+through the candidate node; among the detours that keep the route within one tank and
+valid, the one of least weight-distance is kept. The check of a candidate is the feasibility
+of Section~\ref{sec:feasible}.
+
+\begin{algorithm}[H]
+\caption{\code{bestSplice}: add serial $s$ to a route.}
+\label{alg:bestsplice}
+\begin{algorithmic}[1]
+\Require transport of type $v$, itinerary \emph{it}, serial $s$, time $t$, candidates $C[s]$
+\Ensure a new itinerary, or none
+\For{each arc $e$ of $C[s]$ in ranked order, with head $X$}
+  \For{each leg $k$ of \emph{it} whose destination is $X$} \Comment{an existing stop}
+    \State $c \gets$ copy of \emph{it} with $s$ added to the pickup of leg 0 and to the drop of leg $k$
+    \State \Return $c$, retimed, when $c$ is feasible
+  \EndFor
+  \State \emph{best} $\gets$ none
+  \For{each leg $k$ of \emph{it}, from $P$ to $N$ in domain $m$} \Comment{a detour}
+    \If{arcs $P \to X$ and $X \to N$ exist in $m$ \textbf{and} the new length $\le R_v$}
+      \State $c \gets$ copy of \emph{it} with $s$ added to the pickup of leg 0, and \fcall{spliceOneLeg}{$k, X, m$, none, $\{s\}$}
+      \State retime $c$;\quad \emph{best} $\gets c$ when $c$ is valid and its weight-distance is the least so far
+    \EndIf
+  \EndFor
+  \State \Return \emph{best}, retimed, when it exists
+\EndFor
+\State \Return none
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{From backlog to itinerary}
+\label{sec:planfrombacklog}
+
+\purpose The entry point that the executor calls when a transport is idle at home with a
+backlog.
+
+\usage \code{planFromBacklog(transport, backlog, time)}. The executor then follows the
+itinerary returned, or releases the backlog when the itinerary has no legs.
+
+\flow When the setting \code{longItineraryFactor} is zero, the route is built by
+Algorithm~\ref{alg:fromsorted}; when the factor is positive, by the refuel-aware builder of
+Section~\ref{sec:refuel} with a length limit of the factor times one tank. The serials that
+the route picks up are removed from the backlog and marked as in an itinerary. The route
+records the planning epoch in which its drops were chosen.
+
+\subsection{Shortest distances in the network of a type}
+\label{sec:typenet}
+
+\purpose To give the length of the shortest route that a transport type can travel between
+two nodes, through any number of intermediate nodes.
+
+\usage The transport controller and the mission builder use it as the distance between the
+stops of a supply mission (Section~\ref{sec:missions}).
+
+\flow For each type a matrix of direct lengths is filled with the shortest arc between each
+pair of nodes that is in a domain of the type and no longer than one tank. The
+Floyd--Warshall algorithm closes the matrix and records, for each pair, the next node on the
+shortest route. An unreachable pair has the distance \code{NET\_INF}. The matrices are kept
+until the epoch changes. \jv{ItineraryBuilder.typeNetworkDistance, computeTypeNetwork}
+
+\begin{algorithm}[H]
+\caption{\code{typeNetwork}: all-pairs shortest distances for one transport type.}
+\label{alg:typenet}
+\begin{algorithmic}[1]
+\Require type $v$ with domains $M_v$ and range $R_v$; nodes in order of name
+\Ensure matrices \emph{dist} and \emph{next}
+\State $d[i][j] \gets \infty$ for all $i \ne j$;\quad $d[i][i] \gets 0$
+\For{each ordered pair of distinct nodes $(i, j)$}
+  \State $d[i][j] \gets$ the least length of an arc $i \to j$ in $M_v$ with length $\le R_v$, when one exists
+\EndFor
+\State $(\text{\emph{dist}}, \text{\emph{next}}) \gets$ Floyd--Warshall closure of $d$
+\State replace each unreachable entry of \emph{dist} by \code{NET\_INF}
+\end{algorithmic}
+\end{algorithm}

@@ -1,0 +1,81 @@
+% =====================================================================
+\clearpage
+\section{What the C++ Base Has, and What ConLogSim Adds}
+\label{sec:gaps}
+
+Table~\ref{tab:gaps} sets each need of DCVRP and LogAdj beside the Java class that meets
+it, the part of \code{abzar} that meets it, and the plan.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Needs of DCVRP and LogAdj, and how each is met in C++.}
+\label{tab:gaps}
+\begin{tabular}{p{3.1cm} p{3.4cm} p{3.9cm} p{5.2cm}}
+\toprule
+Need & Java & \code{abzar} & Plan \\
+\midrule
+Event queue, entities, cancellation of a pending event &
+\code{Scheduler}, \code{Entity}, \code{EntEvent} &
+\code{DESim}, \code{Entity}, \code{EntEvent}; \code{schedule}, \code{deschedule},
+\code{go}, \code{uniform}, \code{prob}, \code{negExp} &
+used as it is; a random integer and a normal variate come from \code{PRNG} \\
+Queue server & \code{QProcessor}, \code{QEntity} & \code{QProcessor}, \code{QEntity},
+the same protocol & used as it is \\
+Deconflictor & \code{Service\-Deconflictor} with the notice \code{committed} &
+\code{Service\-Deconflictor}, one \code{evaluate} for each pair, no notice &
+used as it is; rounds call \code{scanOne} (Section~\ref{sec:sd}) \\
+Random numbers & \code{java.util.Random}, two streams & \code{PRNG} (64-bit Mersenne
+Twister) & used; one stream for the planners and one for the scheduler, as in Java \\
+Identity of objects & \code{ItemCounter} & \code{Numbered} & used \\
+Great-circle distance and interpolation & \code{Units} & none & new, in \code{lsbase} \\
+All-pairs shortest paths with a successor table & \code{FloydWarshall} & none
+(\code{dgraph} has Dijkstra and A*) & new, in \code{lsbase} \\
+Tour improvement on a distance matrix & \code{ApproxTSP23} & \code{TSP::improve23}, from
+planar coordinates only & new, in \code{lsbase}: 2-opt and 3-opt on a matrix \\
+Scenario files & \code{CSVReader} & \code{CSV::Reader}, no comment lines & new, in
+\code{lsbase}: a line reader with the rules of Section~\ref{sec:files} \\
+Network of nodes and arcs & JGraphT & \code{DiGraph} & tables of \code{dcvrp} with
+indices (Section~\ref{sec:layering}) \\
+Air defense entities & \code{BasicADS}, \code{IADS} & sources of the vignettes, no library
+& library \code{ads} in Stage~7 \\
+Logging & \code{NWLog} & \code{logx} & not planned; \code{logx} is available \\
+Map drawing, charts, windows & JSVG, JFreeChart, Swing & none & the viewer
+(Section~\ref{sec:viewer}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The library \code{lsbase}}
+
+\paragraph{Geodesy.}
+Two functions on a sphere: the great-circle distance between two positions, in meters and
+in NM, and the position at a fraction of the way along the great circle between two
+positions. \jv{NWUtilities, groupw/Network/Units}
+
+\paragraph{All-pairs shortest paths.}
+The Floyd--Warshall closure of a square matrix of direct lengths, in which infinity marks
+a missing link. It returns the matrix of shortest lengths and, for each ordered pair, the
+next node on the shortest path. The planners use it for the network of each transport type
+(Algorithm~\ref{alg:typenet}) and for the table of fuel chains
+(Algorithm~\ref{alg:fueltable}).
+
+\paragraph{Tour improvement on a matrix.}
+A closed tour over $n$ stops, given as a matrix of distances that need not be symmetric,
+is improved by 2-opt and 3-opt exchanges until neither finds a gain. The tours of supply
+missions have few stops, so no more elaborate method is needed. The tour functions of
+\code{dgraph} compute distances from planar coordinates and cannot take network distances;
+Decision~D3 covers the alternative of extending \code{dgraph}.
+
+\paragraph{Scenario reader.}
+A function that reads one file into rows of trimmed fields, skips blank lines and lines
+that begin with \code{\#}, treats the first remaining line as the header, and reports a
+row whose number of fields differs from the number expected, with its line number.
+
+\subsection{Time and random numbers}
+
+The scheduler of \code{abzar} counts time as a number with no unit. ConLogSim uses hours, as
+the Java LogAdj does, until Stage~7 (Decision~D5). A run has two random streams: one for
+the planners, seeded with the seed of the run, and one for the scheduler, seeded with the
+seed plus a fixed offset, as in Java. The streams are those of \code{abzar}, so a C++ run
+with a given seed does not repeat the Java run with that seed; a C++ run repeats itself.

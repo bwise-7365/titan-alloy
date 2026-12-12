@@ -1,0 +1,204 @@
+% =====================================================================
+\clearpage
+\section{DCVRP: Relocation of Idle Transports}
+\label{sec:relocation}
+
+A serial books only a transport based where the serial stands. A node whose serials are all
+carried away leaves its transports idle, while another node may have serials waiting and
+too few transports. Relocation sends an idle transport, empty, to a node where it reduces
+lateness; the transport is based at that node from then on. Relocation is a binding of the
+deconflictor: a request is a node with waiting serials, a servicer is an idle transport,
+and the preference is the net reduction of weighted lateness. The Java code abbreviates
+weighted lateness as WQL. \jv{control/RelocationPlanner}
+
+\subsection{Weighted lateness of a node}
+\label{sec:poolwql}
+
+\purpose To state how badly the serials that wait at a node are served by a given set of
+transports. The same function gives the urgency of a node, the gain of an arrival, and the
+loss of a departure.
+
+\usage Called for a node with: no change, to obtain its urgency; one extra transport that
+arrives after its ferry time, to obtain the gain; and one transport excluded, to obtain the
+loss at the base that the transport leaves.
+
+\flow The function simulates the booking of Section~\ref{sec:booking} on scratch backlogs.
+The pool of transports is those based at the node, adjusted by the moves that the present
+planning call has already assumed, plus the extra transport and less the excluded one. A
+transport whose relocation to the node is pending joins the pool with the delay until its
+arrival. The serials are taken in order of priority (Section~\ref{sec:builder}); each is
+given to the transport that would deliver it soonest (Algorithm~\ref{alg:serviceby}), and
+the scratch backlog of that transport grows. A transport that can carry the serial to its
+destination and back within its range is credited with that round trip; any other is
+credited with the round trip to the first drop and the onward time from there. A serial that no transport of the pool can serve
+is given the arrival of the no-service horizon.
+
+\begin{algorithm}[H]
+\caption{\code{poolWql}: weighted lateness of the serials at a node.}
+\label{alg:poolwql}
+\begin{algorithmic}[1]
+\Require node $n$; serials $\Sigma$; optional extra transport $e$ with delay $\delta_e$; optional excluded transport $x$; time $\tau$
+\Ensure the weighted lateness $W$
+\State \emph{pool} $\gets$ transports with home base $n$ that are not assumed elsewhere, and transports assumed at $n$; without $x$
+\State delay$[t] \gets \max(0,\ \text{pending arrival of } t - \tau)$ for $t \in$ \emph{pool}; add $e$ with delay $\delta_e$ when given
+\State give each transport of \emph{pool} an empty scratch backlog;\quad $W \gets 0$
+\For{each $s \in \Sigma$ in descending order of $p_s c_s \cdot$ \code{estQWL}$(s, \tau, \text{node of } s)$}
+  \State $(\hat{a}, t^*, \text{\emph{rtt}}, \text{\emph{to}}) \gets$ the least-$\hat{a}$ \fcall{serviceBy}{$t, s, n$} over $t \in$ \emph{pool}; default $(\text{horizon}, \text{none})$
+  \State append $s$ to the scratch backlog of $t^*$ with round-trip time \emph{rtt}, when $t^*$ exists
+  \State $W \gets W + p_s\, c_s\, Q(\tau,\ \tau + \hat{a})$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{\code{serviceBy}: how one transport of the pool would serve a serial from node $n$.}
+\label{alg:serviceby}
+\begin{algorithmic}[1]
+\Require transport $t$ of type $v$ with scratch backlog $B$ and delay $\delta$; serial $s$ with destination $d$; node $n$
+\Ensure (hours to arrival $\hat{a}$, $t$, round-trip time, drop node), or none
+\State \Return none when $t$ is dead, out of service, or its hold does not take $s$
+\If{$d$ admits $v$ \textbf{and} $R_v \ge 2 \cdot \text{greatCircle}(n, d)$} \Comment{direct}
+  \State \emph{rtt} $\gets 2 \cdot \text{greatCircle}(n, d)/\text{speed}_v$;\quad \emph{on} $\gets 0$;\quad \emph{to} $\gets d$
+\Else
+  \State $h \gets$ \fcall{firstDrop}{$v, n, s$};\quad \Return none when none
+  \State \emph{rtt} $\gets 2\,h.\text{hop}/\text{speed}_v$;\quad \emph{on} $\gets h.\text{onward}$;\quad \emph{to} $\gets h.\text{mid}$
+\EndIf
+\State $\hat{a} \gets \delta + B.$\code{hypoArrivalTime}$(a_s, w_s, \text{\emph{rtt}}) +$ \emph{on}
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{First drop}
+
+\purpose To name the intermediate node at which a transport of a given type, were it based
+at node $n$, would first put down a serial that it cannot carry to the destination.
+
+\usage Called by Algorithm~\ref{alg:serviceby} and by the test of which serials a
+transport could serve. Results are kept by (type, serial, node) for one planning call.
+
+\flow Each neighbor of $n$ other than the destination is tested by drop admission
+(Algorithm~\ref{alg:droprej}); among the admitted neighbors with a usable arc, the one with
+the least lateness measure is chosen.
+
+\begin{algorithm}[H]
+\caption{\code{firstDrop}: the first stop that the planner would choose from node $n$.}
+\label{alg:firstdrop}
+\begin{algorithmic}[1]
+\Require type $v$; node $n$; serial $s$ with destination $d$; time $\tau$ of the planning call
+\Ensure (node, hop length, onward hours), or none
+\For{each distinct neighbor $M$ of $n$, $M \ne d$, in order of name}
+  \State \textbf{continue} unless \fcall{dropRejection}{$v, M_v, n, M, s, R_v$} admits
+  \State $h \gets$ least length in \fcall{usableArcs}{$n, M, R_v, M_v$, false}; \textbf{continue} when none
+  \State \emph{on} $\gets$ remaining distance of $s$ from $M$ / mean speed; \textbf{continue} when no type qualifies
+  \State $q \gets$ \code{estQWL}$(s,\ \tau + h/\text{speed}_v,\ M)$
+  \State keep $(M, h, \text{\emph{on}})$ when $q$ is the least so far
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Score of a move}
+
+\purpose To value the move of transport $t$ to node $n$.
+
+\usage This is the policy of the relocation binding. The move is feasible when the score
+exceeds \code{minWqlReduction} and the departure strands no serial
+(Algorithm~\ref{alg:strands}). The preference key is the negated score, and the completion
+time is the ferry time. Scores are kept by (transport, node) within a planning call.
+
+\flow A waiting serial at $n$ \emph{could use} $t$ when the serial fits the hold and either
+$t$ could carry it to its destination and back within its range, at a destination that
+admits the type, or the serial has no staffed path from $n$ and a first drop exists for it.
+The score is the gain at $n$ less the loss at the base, and a negative loss counts as zero,
+so that a departure never counts as a gain.
+
+\begin{algorithm}[H]
+\caption{\code{score}: net reduction of weighted lateness when transport $t$ moves to node $n$.}
+\label{alg:relscore}
+\begin{algorithmic}[1]
+\Require transport $t$ of type $v$ with home $b$; node $n$; time $\tau$
+\Ensure (net reduction $\Delta W$, ferry hours), or infeasible
+\State infeasible when $n = b$, or no serial waits at $n$, or $n$ does not admit $v$
+\State $f \gets \text{greatCircle}(b, n)$;\quad infeasible when \fcall{departReach}{$t$} $< f$
+\State $\Sigma_n \gets$ waiting serials at $n$ that could use $t$;\quad infeasible when empty
+\State $T_f \gets f/\text{speed}_v$
+\State $G \gets$ \fcall{poolWql}{$n, \Sigma_n$} $-$ \fcall{poolWql}{$n, \Sigma_n$, extra $t$ after $T_f$}
+\State $\Sigma_b \gets$ waiting serials at $b$ that could use $t$
+\State $L \gets$ \fcall{poolWql}{$b, \Sigma_b$, excluding $t$} $-$ \fcall{poolWql}{$b, \Sigma_b$} \Comment{zero when $\Sigma_b$ is empty}
+\State $\Delta W \gets G - \max(0, L)$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Departure guard}
+
+\purpose To refuse a move that would take away the last staffed path of a serial.
+
+\usage Asked once for each transport in each round, against the bases as assumed so far.
+
+\flow A departure removes a capability only when no other live transport of the same type
+stays at the base. The serials at risk are those that wait at the base and those that an
+itinerary will put down there. A serial elsewhere is also protected: for each class of
+serials with the same size, destination, and next node, the guard compares reachability
+with all transports against reachability without the departing type at the base
+(Algorithm~\ref{alg:reachwithout}).
+
+\begin{algorithm}[H]
+\caption{\code{departureStrands}: would the departure of transport $t$ strand a serial?}
+\label{alg:strands}
+\begin{algorithmic}[1]
+\Require transport $t$ of type $v$; bases as assumed in this planning call
+\State $b \gets$ the assumed base of $t$
+\State \Return false when another live transport of type $v$ is assumed at $b$
+\State \emph{risk} $\gets$ serials waiting at $b$ $\cup$ live serials, in transit or in an itinerary, that an itinerary will drop at $b$
+\State \Return true when \code{relocationWouldStrand}$(b, s, v)$ holds for some $s \in$ \emph{risk}
+\For{each live serial $s \notin$ \emph{risk} that is not at its destination}
+  \State \emph{at} $\gets$ the node of $s$ when it waits; else the node where its itinerary drops it
+  \State \textbf{continue} when \emph{at} is unknown or \emph{at} $= b$
+  \State \Return true when $s$ is reachable from \emph{at} with all transports and unreachable without type $v$ at $b$
+  \Statex \hspace{3em} (asked once for each class: area, weight, destination, \emph{at})
+\EndFor
+\State \Return false
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{The relocation scan}
+
+\purpose To decide which idle transports move to which nodes.
+
+\usage The executor calls \code{scan} at each planning interval of a controller that has
+relocation enabled. Each decision returned names the transport, the two nodes, the ferry
+hours, the arrival time, and the estimated reduction. The executor flies the ferry, changes
+the home base of the transport on launch, and marks the transport as committed until it
+arrives.
+
+\flow The scan runs in rounds by the loop of Section~\ref{sec:resupply}. The requests of a
+round are the assigned nodes with waiting serials; the urgency of a node is its weighted
+lateness with its present transports, or, by a setting, the sum of $p_s c_s$ over its
+waiting serials. When a transport is committed to a node, the move is \emph{assumed} at
+once: the transport counts as based at the new node for the rest of the planning call, so
+that later scores and departure guards see the move.
+
+\begin{algorithm}[H]
+\caption{\code{scan}: one relocation planning call.}
+\label{alg:relscan}
+\begin{algorithmic}[1]
+\Require time $\tau$
+\Ensure list of relocation decisions
+\State drop ended relocations; rebuild the index of waiting serials; clear the assumed bases and kept results
+\Repeat
+  \State \emph{idle} $\gets$ assigned transports that pass \fcall{isIdle}{}; \textbf{stop} when empty; clear the departure guards
+  \State \emph{requests} $\gets$ assigned nodes with waiting serials, each with its urgency; \textbf{stop} when empty
+  \For{each node $n$ in order of urgency, largest first}
+    \State $t^* \gets$ the idle, uncommitted transport that strands nothing, with the largest \fcall{score}{} $>$ threshold
+    \If{$t^*$ exists}
+      \State commit $t^*$ to $n$; record the move; assume $t^*$ at $n$; clear the departure guards
+      \State discard kept scores that name $n$ or the old base, or a transport based at either
+    \EndIf
+  \EndFor
+  \State release the commitments; each move becomes a pending arrival and a decision
+  \State discard the kept urgency and scores of both nodes of each move
+\Until{the round committed nothing}
+\end{algorithmic}
+\end{algorithm}
+
+A pending relocation is dropped when the executor clears the committed mark of the
+transport, or when the transport is found dead. A transport lost on its ferry therefore
+ceases to count at its new node, and the next planning call decides afresh.

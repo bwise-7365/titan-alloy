@@ -1,0 +1,197 @@
+% =====================================================================
+\clearpage
+\section{DCVRP: Scenario Files, Validation, and Generation}
+\label{sec:scenario}
+
+\subsection{Scenario files}
+\label{sec:files}
+
+A scenario is one folder with one configuration file. The configuration file has two
+columns, a key and a file name, and names every other file of the scenario. ConLogSim reads
+the same files as the Java system, so that every existing scenario folder is an input to
+both. Table~\ref{tab:files} lists the files. In every file the first line that is neither
+blank nor a comment is a header, which is checked only for its number of fields; a comment
+line begins with \code{\#}; fields are split at every comma and trimmed; a name has at
+least two characters and is case-sensitive. \jv{csv/CSVReader, scenario/ReadDCVRScenarioCSV}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{The files of a scenario. The first eight are required.}
+\label{tab:files}
+\begin{tabular}{p{4.3cm} p{11.6cm}}
+\toprule
+Configuration key & Columns \\
+\midrule
+\code{nodeFileName} & name, latitude, longitude \\
+\code{arcFileName} & arc name, source, target, domain, length (NM) \\
+\code{unitFileName} & unit, start node, priority, due time (h), delivery window (h), delivery node, size \\
+\code{serialFileName} & serial, unit, area, weight, percent of capability \\
+\code{transTypeFileName} & type, range, cargo area, cargo weight, transfer time, cruise speed, cruise altitude, refuel time, fuel item, largest fuel load \\
+\code{transportFileName} & vehicle, type, home base \\
+\code{transDomainFileName} & type, domain \\
+\code{portAccessFileName} & port, type \\
+\midrule
+\code{fuelPortsFileName} & port \\
+\code{supplyItemFileName} & item, area, weight, grain (optional column) \\
+\code{cacheFileName} & cache, node \\
+\code{cacheStockFileName} & cache, item, initial level, desired minimum, desired maximum, demand per day \\
+\code{supplyWebFileName} & controller, relation (\code{refill}, \code{drawFrom}, \code{internal}), cache \\
+\code{resupplyParamFileName} & controller, parameter, value (the settings of Table~\ref{tab:tcsettings}) \\
+\code{maneuverOrderFileName} & unit, origin, destination, issue time, due time, priority \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A serial takes its start node, delivery node, priority, due time, and delivery window from
+its unit. A cache-stock row sets the initial level of one item in one cache and its desired
+band; a cache with no rows is empty. One further file, read by the executor and not named
+in the configuration, sets the timer intervals and switches of a run
+(Section~\ref{sec:logadj-settings}).
+
+\paragraph{Reader for C++.}
+The \code{abzar} class \code{CSV::Reader} reads a file into rows of fields and requires a
+fixed number of fields. ConLogSim wraps it in one function that skips comment and blank lines
+before the reader sees them, or, if that proves awkward, reads lines itself with
+\code{std::getline}; the format above needs no more than a split at commas and a trim.
+
+\subsection{Validation on load}
+
+\purpose To stop a run on a scenario that cannot be planned, with a message that names the
+row at fault.
+
+\usage Applied once when a scenario is loaded.
+
+\flow Three groups of checks run. Parsing checks each row: field count, name length, finite
+numbers, signs. The coherence rules check that access lists, arc domains, and home bases
+agree (Algorithm~\ref{alg:coherent}). The cross-reference rules check that names are unique
+(nodes, arcs, units, serials, types, vehicles, caches), that every reference resolves (arc
+ends, unit nodes, the unit of a serial, the type and home base of a vehicle, the port and
+type of an access row, the cache and item of a stock row, the fuel item of a type), that
+each required file has at least one row, that no arc joins a node to itself, and that every
+type has a domain. The Java code also prints warnings that leave the scenario usable; the
+C++ version omits the warnings. \jv{scenario/ScenarioValidator,
+ReadDCVRScenarioCSV.ScenarioRecord.audit}
+
+\begin{algorithm}[H]
+\caption{\code{coherenceProblems}: agreement of access lists, arc domains, and home bases.}
+\label{alg:coherent}
+\begin{algorithmic}[1]
+\Require scenario record
+\Ensure list of problems (empty when coherent)
+\For{each port $n$ and each type $v$ that $n$ admits} \Comment{rule A.1}
+  \State problem unless some arc into or out of $n$ has a domain of $v$
+\EndFor
+\For{each node $n$ and each domain $m$ of an arc into or out of $n$} \Comment{rule A.2}
+  \State problem unless $n$ admits some type that travels in $m$
+\EndFor
+\For{each vehicle of type $v$ with home base $h$} \Comment{rule A.3}
+  \State problem unless $h$ admits $v$ \textbf{and} some arc at $h$ has a domain of $v$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Changes to a scenario during a run}
+
+Three functions change the scenario while a run proceeds, and each advances the planning
+epoch: \code{resetPortAccess(port, types)} replaces the access list of a port and then
+notifies each registered listener; \code{resetHomeBase(vehicle, node)} moves the home base
+of a vehicle; \code{resetFuelPorts(nodes)} replaces the set of fuel ports. A transport that
+is destroyed also advances the epoch. \code{registerSerial} adds a serial that the scenario
+files did not define, and \code{registerCache} adds a cache. \jv{VRController}
+
+\subsection{Reachability check of a whole scenario}
+
+\purpose To list the serials that no combination of the transports as based could carry
+from start to destination.
+
+\usage The scenario generator calls it; a host may call it after loading a scenario.
+
+\flow Serials are grouped into clusters of nearly equal size (area and weight within 0.5
+percent of the running mean of the cluster). For each cluster a directed graph is built
+with an edge from $X$ to $Y$ when a vehicle based at $X$ holds the cluster size, both nodes
+admit its type, and a usable arc exists (Algorithm~\ref{alg:hop}). A serial is
+\emph{noncompletable} when its start and destination differ and the graph of its cluster
+has no path between them. This is the relation of Section~\ref{sec:reach} applied to the
+scenario as loaded, and the C++ version implements it by calling the staffed distance of
+Section~\ref{sec:reach} for each serial at its start node, with no separate class.
+\jv{gen/ReachabilityGraph}
+
+\subsection{Scenario generation}
+\label{sec:generator}
+
+\purpose To build a random scenario that is feasible by construction: an archipelago of $K$
+islands with land, sea, and air networks, units that move between islands, and enough
+vehicles to carry every serial.
+
+\usage \code{generateArchipelago(K, nodes per island, units, serials per unit)} returns a
+scenario record and the lists of islands, seaports, airports, landlocked nodes, and fuel
+ports. An older entry, \code{generateSeaAir}, builds a two-domain scenario from given node
+names. The Java visualizer offers the generator as a source of synthetic scenarios.
+
+\flow The construction draws from one seeded generator in a fixed order
+(Algorithm~\ref{alg:archipelago}). A \emph{type path} of a serial size is the shortest
+route from the start node of a unit to its delivery node over arcs that some type holding
+the size can fly, each direction within one tank; it is found by an A* search with the
+great-circle distance as the estimate. Vehicles are then placed so that every hop of every
+type path has a carrier based at its tail. \jv{gen/ScenarioGenerator.generateArchipelago,
+findTPath; design note doc/genArchipelago.md}
+
+\begin{algorithm}[H]
+\caption{\code{generateArchipelago}: a feasible random scenario of $K$ islands.}
+\label{alg:archipelago}
+\begin{algorithmic}[1]
+\Require $K$; ranges of nodes per island, units, and serials per unit; tables of types, domains, and serial templates; seed
+\State require a land type that holds every template; size each island box so that its diagonal fits that type
+\State place $K$ boxes along an arc; draw the nodes of each island
+\State roles on each island: 1 or 2 seaports, 1 or 2 airports, at least 3 landlocked nodes
+\State arcs: a land mesh within each island; sea arcs between seaports of adjacent islands, and one extra pair;
+\Statex \hspace{1.5em} air arcs between airports in range; each direction 5 to 10 percent longer than the great circle
+\State check: each arc has a return arc; the land network has $K$ components; one air type must refuel to span the chain
+\State draw the units (start and destination on distinct islands) and their serials
+\State find a type path for each unit and each distinct serial size; fail when none exists
+\State place 2 or 3 vehicles of the type of each hop at its tail; place short-range aircraft at each airport
+\State access lists $\gets$ the types of the hops into each node $\cup$ the types based at each node
+\State require every serial completable; add bonus vehicles for each node and outgoing domain; check again
+\State every node is a fuel port; require coherence (Algorithm~\ref{alg:coherent})
+\end{algorithmic}
+\end{algorithm}
+
+The generator is not needed to run a scenario from files, and ConLogSim reads the folders
+that the Java generator writes. Its reimplementation is therefore placed in the last,
+optional stage of the plan (Section~\ref{sec:stages}).
+
+\subsection{Parts of the Java code that are not reimplemented}
+\label{sec:omitted}
+
+Table~\ref{tab:omitted} lists the parts of DCVRP that the minimal C++ version leaves out,
+with the reason for each.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Parts of the Java DCVRP that ConLogSim leaves out.}
+\label{tab:omitted}
+\begin{tabular}{p{6.2cm} p{9.7cm}}
+\toprule
+Java code & Reason \\
+\midrule
+In \code{ItineraryBuilder}: \code{reorderCircularItinerary}, \code{cheapestInsertion},
+\code{buildHomeBaseItinerary}, \code{itineraryFromUnsortedSerials},
+\code{networkDistance}, \code{typeNetworkChain} & no caller outside the class and its
+tests \\
+\code{VRController.makeRandomBacklogs} & no caller \\
+\code{Backlog.arrivalTime}, \code{averageRTT}, \code{numTrips} & no caller outside the class \\
+\code{Itinerary.noSelfIntersection}, \code{singlePickup}, \code{displayManifests} &
+used only by the unused reorder and by diagnostics \\
+\code{model/TravelLog} & a record of the path of each serial, checked by assertions
+during a run; a test aid \\
+\code{model/DcvrpLog} and every call of \code{NWLog} & diagnostic logging \\
+\code{ScenarioRecord} warnings; \code{gen/ScenarioOutput} & reports and a network drawing for the generator \\
+\code{model/ItemCounter}, \code{CountedItem} & replaced by \code{panj::Numbered} of \code{abzar} \\
+kept results (the memo of scores, the edge-set caches) & kept only where a run is otherwise
+too slow; each is an optimization and changes no result, except that discarding follows the
+rules stated with each algorithm \\
+\bottomrule
+\end{tabular}
+\end{table}

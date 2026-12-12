@@ -1,0 +1,125 @@
+% =====================================================================
+\clearpage
+\section{Stages}
+\label{sec:stages}
+
+The work is ordered so that each stage uses only the stages before it, and so that a
+program runs at the end of each stage. Table~\ref{tab:stages} gives the stages. The third
+column is the size of the Java or C++ source that the stage replaces, as a measure of the
+work; the C++ version is expected to be smaller, because of the parts left out
+(Table~\ref{tab:omitted}) and the simplifications (Section~\ref{sec:simplify}).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{The stages, the source that each replaces, and the run that shows its completion.}
+\label{tab:stages}
+\begin{tabular}{p{0.5cm} p{4.6cm} p{3.6cm} p{6.6cm}}
+\toprule
+ & Stage & Source replaced & Completion \\
+\midrule
+1 & Base and scenario: \code{lsbase}; data, files, validation, and staffed reachability of
+\code{dcvrp} & about 5,000 Java lines & load the Caribbean scenario \code{Data-C1}; print
+the counts and the list of undeliverable serials \\
+2 & Serial itineraries and booking: itinerary, checks, builder, refuel, replan, backlog,
+\code{planDeliveries} & about 3,900 Java lines & book and plan the first itineraries of
+\code{Data-C1B} at time zero and print them \\
+3 & First running simulation: adjudicator, transport entity for serial itineraries,
+delivery timer, replay file, runner & about 2,700 Java lines & run \code{Data-C1B} with no
+conditions; every serial is delivered \\
+4 & Viewer (Section~\ref{sec:viewer}) & about 4,400 Java lines & replay the run of
+Stage~3 on the Caribbean basemap, and a run of an Arctic scenario on the Arctic basemap \\
+5 & Conditions: ports and berths, maintenance, attrition, loss of port access and the
+replans, relocation, maneuver orders & about 2,000 Java lines & run \code{Data-C1B} with
+each condition and with all; run \code{Data-E1} with long itineraries; run the
+\code{Data-Hubspoke} set \\
+6 & Resupply: supply items, caches, forecast, missions, rounds, stop order, mission
+execution, demand & about 3,500 Java lines & run \code{Data-C1B} with its cache files;
+caches are refilled and no mission is invalid \\
+7 & Air defense: library \code{ads} and its binding (Section~\ref{sec:ads}) & about 1,700
+C++ lines of the vignettes & run a contested scenario in which radars detect and missiles
+destroy transports under way \\
+8 & Scenario generator (optional; Section~\ref{sec:generator}) & about 2,000 Java lines &
+generate an archipelago of four islands and run it to full delivery \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Tasks of each stage}
+
+\paragraph{Stage 1.}
+(1) The CMake project, with \code{abzar} added as a subfolder.
+(2) \code{lsbase}: geodesy, all-pairs paths, tour improver, scenario reader
+(Section~\ref{sec:gaps}).
+(3) The data types of Table~\ref{tab:data} with indices; manifest arithmetic; the item
+catalog; the fuel rules (Algorithm~\ref{alg:fuelprims}).
+(4) The readers of the files of Table~\ref{tab:files}, the scenario object, the planning
+epoch, and the three functions that change a scenario during a run.
+(5) Validation on load (Algorithm~\ref{alg:coherent} and the cross-reference rules).
+(6) Staffed reachability (Section~\ref{sec:reach}).
+
+\paragraph{Stage 2.}
+(1) The itinerary, splice, loads and times, range walk, and the checks
+(Section~\ref{sec:itinerary}).
+(2) The lateness measure, drop admission, candidate first stops, and the builder with its
+length limit and acceptance test as parameters (Sections~\ref{sec:builder} and
+\ref{sec:refuel}).
+(3) The fuel-chain table, the chain search, and materialization.
+(4) The two replans and the placing of drops (Section~\ref{sec:openjaw}).
+(5) The backlog and booking (Section~\ref{sec:booking}), with the deconflictor of
+\code{abzar}.
+
+\paragraph{Stage 3.}
+(1) The adjudicator: creation of the entities, the run, the summary line.
+(2) The transport entity with the states \code{Scanning}, \code{Loading}, \code{Moving},
+and \code{Unloading} for serial itineraries, and the serial states.
+(3) The controller entity with the delivery timer.
+(4) The settings file and the replay file.
+(5) The runner.
+
+\paragraph{Stage 4.}
+(1) A check that the chosen toolkit renders both basemaps; the decision D1 is made before
+this stage.
+(2) The map registry and the projections.
+(3) The replay model.
+(4) The map view and its marks.
+(5) The event list, the play control, and the selection pane.
+(6) The run controls and the capability chart.
+
+\paragraph{Stage 5.}
+(1) The port gate and the berths; waiting for a berth in \code{Unloading}.
+(2) \code{OutOfService}.
+(3) The attrition entity, and the destruction of a transport and its cargo.
+(4) Scheduled changes of port access; the notice to transports; the replans from a node
+and from a position; \code{NoAccessiblePort}; \code{FuelHold}.
+(5) Idle transports, the weighted lateness of a node, the score of a move, the departure
+guard, the relocation scan, and the ferry (Section~\ref{sec:relocation}).
+(6) Maneuver orders.
+
+\paragraph{Stage 6.}
+(1) Supply items, grain, caches, the supply web, and the resupply parameters.
+(2) The observer, the forecast, and the parcel (Section~\ref{sec:forecast}).
+(3) The supply mission, its evaluation with and without refuelling, its conversion to an
+itinerary, and its validity (Section~\ref{sec:missions}).
+(4) The portion, the source, the splice, the round, the stop order, and publication
+(Section~\ref{sec:controller}).
+(5) Mission execution in the transport entity, with the reports; the demand and observer
+timers.
+(6) Caches and missions in the viewer.
+
+\paragraph{Stage 7.}
+(1) The design of the binding, after Decisions D2 and D5.
+(2) The library \code{ads} from the vignette sources.
+(3) The file of air defense units, and the transport as a target.
+(4) Radars, missiles, and kills in the replay file and the viewer.
+
+\paragraph{Stage 8.}
+(1) The generator of Algorithm~\ref{alg:archipelago} and the writer of the scenario files.
+(2) The generator dialog of the viewer.
+
+\subsection{Order and dependence}
+
+Stages 1, 2, and 3 are in strict sequence. Stage 4 needs only the replay file of Stage 3,
+and can proceed beside Stages 5 and 6. Stage 6 needs the rounds of Stage 5 only in that
+both use the same loop; resupply can precede relocation when resupply is wanted first.
+Stage 7 needs Stage 5. Stage 8 needs Stage 1 only.

@@ -1,0 +1,100 @@
+% -------------------------------------------------
+% Copyright Ben Paul Wise. All rights reserved.
+% -------------------------------------------------
+% ConLogSim: plan for a C++20 reimplementation of DCVRP and LogAdj on the abzar libraries.
+% Standalone: compile with pdflatex (twice, for the cross-references).
+% The figure is a standalone TikZ file in figures/; build it with figures/build-figures.sh.
+% The sections are in sections/, one file for each \input below.
+%
+% Read and follow the style guidance in ../../../CPVI/style-instructions.md
+% -------------------------------------------------
+
+\input{../../../CPVI/shared-tex/prolog-article.tex}
+
+% Packages this document needs beyond the shared prolog.
+
+\usepackage{caption}
+\usepackage{longtable}
+
+% ------------------------
+
+\def\myversion{v01a}
+
+\setlength{\headheight}{14.5pt} % room for the running head at 12pt
+
+\lfoot{\color{myDarkRed}\bf{DRAFT \myversion}}
+\cfoot{{\thepage} of {\pageref*{LastPage}}} % asterisk suppresses the hyperlink
+\rfoot{\copyright \  Ben P. Wise}
+
+% -----------------------
+
+\captionsetup{font=small, labelfont=bf}
+\graphicspath{{figures/}}
+\algrenewcommand\algorithmicrequire{\textbf{Input:}}
+\algrenewcommand\algorithmicensure{\textbf{Output:}}
+\algrenewcommand\alglinenumber[1]{\footnotesize #1:}
+\AtBeginEnvironment{algorithmic}{\small}
+
+% \code: an identifier. \jv: where the Java source of an algorithm is, class.method.
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\jv}[1]{\textit{Java source:} {\ttfamily\small #1}.}
+% \fcall: a call of a function inside pseudo-code; unlike \Call, calls may be nested.
+\newcommand{\fcall}[2]{\textproc{#1}\if\relax\detokenize{#2}\relax\else(#2)\fi}
+% The three parts that precede each pseudo-code block.
+\newcommand{\purpose}{\textbf{Purpose.}\ }
+\newcommand{\usage}{\textbf{Usage.}\ }
+\newcommand{\flow}{\textbf{Flow.}\ }
+
+\begin{document}
+
+\begin{titlepage}
+\title{ConLogSim: A Plan to Reimplement DCVRP and LogAdj in C++20}
+\author{Ben P.\ Wise}
+\date{\textbf{\textcolor{myDarkRed}{DRAFT \myversion}} \today   }
+\maketitle
+
+\raggedright
+
+\begin{abstract}
+The decentralized vehicle routing library (DCVRP) and its test middleware, the Logistical
+Adjudicator (LogAdj), are written in Java 17 on a discrete event simulation library (DESim).
+This document plans their reimplementation in C++20 as ConLogSim, on the C++ libraries of
+\code{abzar}. It records the present layering and the planned layering, documents each
+algorithm of DCVRP as pseudo-code with a plain description of its purpose, usage, and flow,
+lists the simulation entities to be rewritten and the simplifications allowed, compares three
+designs for a map viewer, and orders the work in stages. It plans the least work that yields a
+running logistical simulation. No code is written under this plan until an instruction is given.
+\end{abstract}
+
+\end{titlepage}
+
+\clearpage
+\tableofcontents
+
+\clearpage
+\listoffigures
+\listofalgorithms
+
+% =====================================================================
+\input{sections/01-overview}
+\input{sections/02-layering}
+\input{sections/03-base-gaps}
+\input{sections/04-dcvrp-data}
+\input{sections/05-dcvrp-reach}
+\input{sections/06-dcvrp-itinerary}
+\input{sections/07-dcvrp-builder}
+\input{sections/08-dcvrp-refuel}
+\input{sections/09-dcvrp-openjaw}
+\input{sections/10-dcvrp-missions}
+\input{sections/11-dcvrp-controller}
+\input{sections/12-dcvrp-relocation}
+\input{sections/13-dcvrp-scenario}
+\input{sections/14-logadj}
+\input{sections/15-viewer}
+\input{sections/16-stages}
+\input{sections/17-decisions}
+
+\end{document}
+% -------------------------------------------------
+% Copyright Ben Paul Wise. All rights reserved.
+% -------------------------------------------------

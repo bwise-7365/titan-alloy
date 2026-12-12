@@ -1,0 +1,304 @@
+% =====================================================================
+\clearpage
+\section{LogAdj: The Entities to Rewrite}
+\label{sec:logadj}
+
+\subsection{What the middleware does}
+
+DCVRP plans and holds no clock. The middleware gives the plans a clock and a world: it
+advances time with the scheduler, calls the planners at intervals, moves each transport
+along its plan, moves cargo between nodes, transports, and caches, applies the conditions
+of a run (congestion, maintenance, attrition, loss of port access), and reports what
+happened back to the planners. The Java class \code{LogisticalAdjudicator} owns one run:
+it loads the scenario into DCVRP, creates the entities, runs the scheduler for a given
+duration, and returns the records of the run. \jv{<java>/LogAdj/src/groupw/LogAdj}
+
+\subsection{The entities}
+\label{sec:entities}
+
+Table~\ref{tab:entities} lists the Java entities and their C++ counterparts.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{The entities of the Java LogAdj and their counterparts in ConLogSim.}
+\label{tab:entities}
+\begin{tabular}{p{4.3cm} p{4.8cm} p{6.5cm}}
+\toprule
+Java & What it is & ConLogSim \\
+\midrule
+\code{TEntity} & one transport: aircraft, surface ship, or land vehicle & class
+\code{TransportEntity}, an \code{Entity} of \code{desim} and a \code{QEntity}; one class
+for all three kinds (Section~\ref{sec:tentity}) \\
+\code{SEntity} & one serial; passive after its first event & no entity: a state field of
+the serial record, set by the transport entity and the adjudicator \\
+\code{PEntity}, \code{BerthQueue} & a port gate and its berths & two small subclasses of
+\code{QProcessor} (Section~\ref{sec:ports}) \\
+\code{TCEntity} & the host of one transport controller; five timers & class
+\code{ControllerEntity} (Section~\ref{sec:tcentity}) \\
+\code{KEntity} & attrition: destroys transports at random & class \code{AttritionEntity}
+(Section~\ref{sec:attrition}) \\
+\code{MOEntity} & issues maneuver orders at their times & no entity: one event for each
+order \\
+\code{Cache} (DCVRP) & a stock of supply items at a node & class of \code{dcvrp}
+(Section~\ref{sec:data}); the controller entity draws the declared demand \\
+\code{LogisticalAdjudicator} & one run & class \code{Adjudicator} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The transport entity}
+\label{sec:tentity}
+
+\paragraph{One class for aircraft, ships, and land vehicles.}
+A transport is distinguished only by the data of its type: the domains in which the type
+travels, its speed, range, hold, transfer and refuel times, fuel item, and the ports that
+admit it. The entity has two places where the kind matters, and both are decided from the
+domains: a type that travels only by sea plans at the longer interval, and a transport
+that waits between nodes in the air domain burns fuel while it waits. The Java code decides
+the first from a list of type names; the C++ version uses the domain, so that no type name
+appears in code.
+
+\paragraph{States.}
+The entity has one pending event at any time; scheduling the next event cancels the
+previous one. Table~\ref{tab:tstates} lists the states. The transport follows the times of
+its itinerary (Section~\ref{sec:itinerary}); a supply mission is converted to an itinerary
+first (Algorithm~\ref{alg:toitin}).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{States of the transport entity.}
+\label{tab:tstates}
+\begin{tabular}{p{3.3cm} p{12.5cm}}
+\toprule
+State & What happens, and the state that follows \\
+\midrule
+\code{Scanning} & The transport has no plan. Away from its home base it asks for the route
+home (Section~\ref{sec:openjaw}). At home with a backlog it calls \code{planFromBacklog};
+a plan leads to \code{Loading}. With no plan it releases its reservations and scans again
+after its plan interval. The controller entity may give a scanning transport a ferry or a
+supply mission. \\
+\code{Loading} & The serials of the pickup board one at a time, at times spread over the
+planned transfer. Then the transport checks that the next stop still admits its type,
+tops off when its type has fuel accounting, and departs: \code{Moving}. A tank short of
+the next leg leads to \code{FuelHold}; a stop that no longer admits the type ends the
+itinerary at this node. \\
+\code{Moving} & One event at the arrival time. On arrival the fuel of the leg is burned
+and the location is set: \code{Unloading}. \\
+\code{Unloading} & Where the port has berths, the transport first waits for one
+(Section~\ref{sec:ports}). The times of the rest of the route are reset from the actual
+arrival, the drops are made one at a time, the berth is released, the tank is topped off,
+and the next leg begins (\code{Loading}) or the itinerary ends. \\
+\code{FuelHold} & At each plan interval the transport tops off again, and departs when the
+tank covers the next leg. \\
+\code{OutOfService} & After an itinerary ends at home the transport is, with a given
+probability, out of service for a time drawn from a log-normal distribution; then
+\code{Scanning}. \\
+\code{NoAccessiblePort} & The transport is between nodes and no port within its reach
+admits its type. It asks for a route at each plan interval. An aircraft burns fuel
+meanwhile and, when the tank is dry, is destroyed with the serials aboard. \\
+\code{Stop} & The transport is destroyed. Its mission is reported as ended and its berth
+is released. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{End of an itinerary.}
+An itinerary that ends at the home base leads to \code{Scanning} or \code{OutOfService}.
+One that ends elsewhere, or that cannot continue because the next stop no longer admits
+the type, is replanned from the node (Section~\ref{sec:openjaw}); when no route home
+exists the cargo is put down at the node and the transport scans there.
+
+\paragraph{Loss of port access under way.}
+When the access list of a port changes, the adjudicator notifies each transport that
+moves toward that port and is no longer admitted. The transport computes the fraction of
+the leg flown, burns that fuel, and asks for the replan of Algorithm~\ref{alg:openjaw}; with
+no route it enters \code{NoAccessiblePort}. The same replan is asked for a transport on a
+supply mission, whose mission is then reported as aborted.
+
+\paragraph{Ferry.}
+A relocation decision gives a scanning transport one leg to its new base, of the
+great-circle length. The home base changes at launch, the transport is marked committed
+until arrival, and on arrival the waiting serials of the node are booked again.
+
+\paragraph{Supply mission.}
+The transport is marked committed and tops off at home with exactly the fuel that the
+mission reserved; a mission whose first stop no longer admits the type, or whose first leg
+the tank does not cover, is not begun. At the source the transport draws the load and
+allocates it to the drops (Section~\ref{sec:allocate}); at each cache it deposits its
+allocation; each step is reported to the controller (Section~\ref{sec:reports}). A mission
+that cannot continue is aborted: the transport flies home when its tank reaches home, and
+otherwise waits for fuel; a load still aboard at the end is deposited in a cache at the
+node where the transport lands.
+
+\subsection{Ports and berths}
+\label{sec:ports}
+
+In a congested run each port has a gate and a number of berths, four by default. An
+arriving transport passes the gate after a short routing time (uniform, one to two
+minutes) and joins the berth with the shortest queue; ties are broken at random. A berth
+grants its slot after a docking time (uniform, 0.5 to 0.75 hours), and the transport holds
+the slot until its unloading is complete. Both are queue servers of \code{desim}: the gate
+overrides the service time and the hook that follows the wait, and the berth overrides the
+service time. A run that is not congested has no port entities, and a transport unloads at
+once.
+
+\subsection{The controller entity}
+\label{sec:tcentity}
+
+The controller entity owns one transport controller (Section~\ref{sec:controller}) and
+five timers (Table~\ref{tab:timers}). Each timer except the observer fires at a multiple
+of its interval plus a random offset of at most five percent of the interval, so that
+planning calls do not coincide exactly.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Timers of the controller entity.}
+\label{tab:timers}
+\begin{tabular}{p{2.4cm} p{1.6cm} p{11.8cm}}
+\toprule
+Timer & Interval & Action \\
+\midrule
+delivery & 2 h & \code{planDeliveries}; each reservation returned is appended to the
+backlog of its transport, and the serial is marked as waiting \\
+relocation & 6 h & \code{scan}; each decision starts a ferry when the transport is
+scanning and holds no berth, and is dropped otherwise \\
+resupply & 12 h & \code{planResupply}; each mission is started when the transport is
+scanning and holds no berth, and is otherwise reported as ended \\
+demand & 1 h & each cache is drawn down by its declared demand for the interval \\
+observer & 1 h & \code{observe}, which samples the cumulative draws
+(Algorithm~\ref{alg:observe}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The delivery planning also runs for one node at once when something changes there: a
+serial is put down short of its destination, a ferry arrives, or a maneuver order
+retargets serials.
+
+\subsection{Attrition}
+\label{sec:attrition}
+
+In a contested run one entity wakes at intervals of 0.75 hours, lengthened at random by up
+to a third. At each wake-up it destroys, with a fixed probability, the first transport of
+its target list that is alive and is loading, moving, or unloading. The target list is 15
+percent of the transports, drawn at random when the entity first wakes. The probability
+is $3n/c$, where $n$ is the number of targets and $c$ the number of wake-ups expected in
+1,000 hours. A
+destroyed transport takes the serials aboard with it; a serial that waited for its pickup
+is released to be booked again. The Java code draws the targets separately from the
+transports whose name begins with \code{MV22-} and from the rest; the C++ version draws
+from all transports, or by type when a setting names types, so that no name appears in
+code.
+
+\subsection{Scheduled changes}
+
+A maneuver order, at its issue time, gives the live serials of one unit that stand at the
+origin node a new destination, due time, and priority, releases their reservations, and
+books them again. A change of port access at a given time replaces the access list of a
+port (Section~\ref{sec:scenario}). The Java viewer takes the changes of port access from a
+dialog; ConLogSim reads them from an optional file with one line for each change: time, port,
+and the types that the port admits from then on.
+
+\subsection{Air defense: missiles and radars}
+\label{sec:ads}
+
+\paragraph{What exists.}
+The Java DESim holds airframes, missiles, a radar with a probability of detection that
+falls with the fourth power of range, damage tables, air defense units with a missile
+inventory, and command nodes that assign missiles to tracks through the deconflictor. The
+C++ counterparts are the vignette sources \code{iadsworld} and \code{iadshier} of
+\code{abzar}: a target with dead-reckoned motion and a radar cross section, a missile with
+guidance updates and a burst, a periodic radar scan, the salvo rule, units in a hierarchy
+of command nodes, and an optional communications model. They work in meters and seconds on
+a flat plane.
+
+\paragraph{The library \code{ads}.}
+Stage~7 copies the two vignette files into \code{libsrc/ads} and changes three things: the
+constants of range, speed, and radar cross section become data; the target becomes an
+interface with a position, a velocity, a radar cross section, and a notice of destruction;
+and the generator of the raid is left out.
+
+\paragraph{The binding.}
+A moving transport is a target. Its position is the point at the flown fraction of the
+great circle of its leg, converted to east and north meters about a reference point of the
+scenario; its altitude is the cruise altitude of its type, which the scenario files
+already hold and nothing yet uses. Its radar cross section is data of its type. A kill
+calls the same function as the attrition process. The air defense units of a scenario
+(position, radar, missiles, superior) are read from an optional file. This binding does
+not exist in the Java system and is subject to Decision~D2; its design is the first task
+of Stage~7.
+
+\subsection{Settings of a run}
+\label{sec:logadj-settings}
+
+Table~\ref{tab:settings} lists the settings with the Java defaults. In Java they are static
+fields set by test code; ConLogSim reads them from one file of pairs (parameter, value), which
+extends the resupply-host file that the Java LogAdj already reads.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Settings of a run, with the Java defaults.}
+\label{tab:settings}
+\begin{tabular}{p{5.6cm} p{2.2cm} p{8.0cm}}
+\toprule
+Setting & Default & Meaning \\
+\midrule
+run length & by scenario & hours simulated \\
+seed & & seed of the two random streams \\
+congested & off & ports have a gate and berths \\
+berths per port & 4 & \\
+routing time; docking time & 1--2 min; 0.5--0.75 h & uniform ranges \\
+contested & off & the attrition entity is present \\
+hit fraction; search interval & 0.15; 0.75 h & share of transports targeted; mean wake-up interval \\
+maintenance probability & 0.1 & chance of going out of service after an itinerary (the
+\emph{hindered} condition when positive) \\
+maintenance time & 4 h, factor 1.5 & median and spread of the log-normal time \\
+plan interval, water; land and air & 2 h; 0.5 h & how often an idle transport scans \\
+relocation & off & the relocation timer runs \\
+relocation interval; least gain & 6 h; 1.0 & the least net reduction of weighted lateness for which a transport is moved \\
+resupply planning & off & the resupply and observer timers run \\
+resupply interval; demand interval; observer interval & 12 h; 1 h; 1 h & \\
+port queues for supply missions & on & a mission waits for a berth at each stop except home \\
+long itinerary factor & 0 & greatest route length in tanks; zero means one tank, no refuelling \\
+stranding allowed & off & a replan may drop a serial where none can carry it onward \\
+stop if undeliverable & off & refuse a scenario in which a serial has no staffed path \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Output of a run}
+\label{sec:replay}
+
+A run writes one text file, the \emph{replay file}, with one record on each line: the
+time, a letter for the kind of record, and the fields of that kind. The kinds are those of
+the Java run log and decision journal: a transport begins or ends loading or unloading; a
+serial is picked up or put down; a transport enters or leaves a port queue; a ferry starts
+or ends; a transport goes out of service or returns; an itinerary is installed, with its
+legs and its cause; a supply mission is started; a port access list changes; a cache level
+changes, with its cause; and, which the Java log lacks, a transport is destroyed. The
+viewer reads this file and nothing else from a run. The runner also prints one summary
+line for each run: serials delivered, not delivered, and destroyed; transports destroyed;
+and the counts of plans, replans, and missions.
+
+\subsection{Simplifications}
+\label{sec:simplify}
+
+The C++ version differs from the Java version in these respects; each removes code and
+none removes a behavior that a scenario uses.
+\begin{itemize}[nosep]
+\item One scenario object is passed by reference; no static scenario, builder, or settings.
+\item Indices in place of names inside the planners (Section~\ref{sec:layering}).
+\item One builder for routes on one tank and routes that refuel (Section~\ref{sec:refuel}).
+\item No entity for a serial or for maneuver orders (Table~\ref{tab:entities}).
+\item The plan interval and the attrition targets are decided from domains and types, with
+      no name of a type or vehicle in code.
+\item Reachability of a whole scenario uses the staffed distance; no separate graph class.
+\item A record for the destruction of a transport, so that the viewer need not infer it.
+\item No travel log of a serial, no audit after a run, no decision logging, no kept
+      results beyond those that the stated rules require (Table~\ref{tab:omitted}).
+\item Random numbers from \code{abzar}; results differ from the Java results in detail.
+\end{itemize}

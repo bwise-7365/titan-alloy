@@ -1,0 +1,250 @@
+% =====================================================================
+\clearpage
+\section{DCVRP: Supply Missions}
+\label{sec:missions}
+
+\subsection{Structure}
+
+A supply mission is the plan of one transport that carries supplies from one source cache
+to one or more caches. Its route is home, source, the caches in order, home. The mission
+records: the transport, its home node, the source cache, the list of stops after the source,
+the refuel stops between home and the source, the estimated arrival at the source, the
+estimated hours to completion, the lengths of the first and last legs, the fuel that the
+transport is planned to draw at home, and the map of every fuel draw that the mission plans,
+by node. A stop is either a \emph{drop} (cache, manifest, estimated arrival, length of the
+leg into the stop) or a \emph{refuel} (node, estimated arrival, length of the leg, planned
+quantity). A mission receives a unique number when the controller publishes it, so that a
+late report about one mission cannot be applied to a later mission of the same transport.
+\jv{routing/SupplyMission}
+
+The distance between two nodes of a mission is, by a setting of the controller, either the
+great-circle distance or the shortest distance in the network of the type
+(Section~\ref{sec:typenet}). Planning that is aware of refuelling requires the network
+distance.
+
+\subsection{Evaluating a mission}
+\label{sec:evaluate}
+
+\purpose To turn a transport, a source, an ordered list of caches, and the drop at each
+cache into a timed mission with a cost, or to report that no such mission can be flown.
+
+\usage Called by the controller for every candidate order of stops
+(Section~\ref{sec:splice}) and by the stop-order improver.
+
+\flow The ports must admit the type and the whole load must fit the hold. The mission is
+planned against the fuel that the other missions of the same planning cycle have not
+reserved: the map \code{plannedDraw} begins as those reservations, and what the walk adds
+to the map is the fuel of this mission. The route is then walked by one of two rules
+(Algorithms~\ref{alg:walkdirect} and \ref{alg:walkrefuel}). The direct walk adds the legs
+from home to the source, to each cache, and home, with the travel time of each leg and the
+transfer time at each stop, and fails when the total length exceeds the departure reach.
+The cost is one of three
+objectives, chosen by a setting: the total length; the weight-distance, which is the
+default; or the arrival urgency, which sums over the drops the priority times the lateness
+measure of Section~\ref{sec:qwl} with the due time of the cache.
+\jv{control/MissionBuilder.evaluate, control/MissionObjective}
+
+\begin{algorithm}[H]
+\caption{\code{evaluate}: score one order of stops for one transport.}
+\label{alg:evaluate}
+\begin{algorithmic}[1]
+\Require transport of type $v$ with home $H$; source cache; caches $c_1 \ldots c_n$ with drops $d_1 \ldots d_n$; time $t$; cycle
+\Ensure (objective, mission), or none
+\State \Return none when $H$, the source node, or the node of some $c_i$ does not admit $v$
+\State \Return none when the area or the weight of $\sum_i d_i$ exceeds the hold
+\State $D \gets$ fuel draws of the other missions of the cycle that burn the fuel of $v$ (empty without fuel accounting)
+\State $D_0 \gets$ copy of $D$;\quad $x_0 \gets$ \fcall{departReach}{transport, $D$} \Comment{adds the draw at home to $D$}
+\If{the controller is refuel-aware \textbf{and} $v$ has fuel accounting}
+  \State \emph{walk} $\gets$ \fcall{walkRefuelAware}{$x_0, D$}
+\Else\ \emph{walk} $\gets$ \fcall{walkDirect}{$x_0$}
+\EndIf
+\State \Return none when \emph{walk} is none
+\State mission.\code{plannedFuelDraws} $\gets D - D_0$ (positive entries);\quad mission.\code{homeFuelDraw} $\gets D[H] - D_0[H]$
+\State \Return (objective of \emph{walk}, mission built from \emph{walk})
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{\code{walkDirect}: a mission flown on the departure reach.}
+\label{alg:walkdirect}
+\begin{algorithmic}[1]
+\Require as Algorithm~\ref{alg:evaluate}; departure reach $x_0$; distance function \emph{dist}; port stop hours $\eta$
+\State $\ell \gets$ \emph{dist}$(H, \text{source})$;\quad $\tau \gets t + \ell/\text{speed}_v$;\quad source arrival $\gets \tau$
+\State $\tau \gets \tau + $ \code{transferHours}$(v, \sum_i d_i) + \eta$;\quad $w \gets$ weight of $\sum_i d_i$;\quad \emph{wd} $\gets 0$;\quad $p \gets$ source
+\For{$i = 1 \ldots n$}
+  \State $\lambda \gets$ \emph{dist}$(p, c_i)$;\quad $\ell \gets \ell + \lambda$;\quad \emph{wd} $\gets$ \emph{wd} $+\, w \lambda$;\quad $\tau \gets \tau + \lambda/\text{speed}_v$
+  \State append the drop stop $(c_i, d_i, \tau, \lambda)$
+  \State $\tau \gets \tau + $ \code{transferHours}$(v, d_i) + \eta$;\quad $w \gets w - $ weight of $d_i$;\quad $p \gets c_i$
+\EndFor
+\State $\ell \gets \ell + $ \emph{dist}$(p, H)$;\quad \Return none when $\ell > x_0$
+\State completion $\gets \tau + $ \emph{dist}$(p, H)/\text{speed}_v - t$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{A leg with refuelling}
+
+\purpose To advance the walk of a mission along one leg, with refuel stops when the tank
+does not cover the leg.
+
+\usage Called by Algorithm~\ref{alg:walkrefuel} for each leg.
+
+\flow The walk carries the reach, the clock, the total length, the weight-distance, and the
+length of the last segment. A leg within the reach is flown directly. A longer leg is
+replaced by the chain of fuel ports of Algorithm~\ref{alg:typechain}; at each port the walk
+reserves a full top-up, records a refuel stop, fills the tank, and adds the refuel time and
+the port stop hours to the clock. The chain is found by a Dijkstra search over the start,
+the fuel ports of the type, and the end: a hop is usable when it is within the reach on
+leaving its tail, and, when its head is a port, the port admits the type and can fill the
+tank; the detour bound is applied once, to the shortest chain. The walk of a whole mission
+(Algorithm~\ref{alg:walkrefuel}) applies \code{walkLeg} to each leg in turn and tops off
+the tank at the source and at each cache as far as the stock allows; the refuel stops
+before the source are kept apart from the stops after it.
+\jv{routing/FuelChainRouter.walkLeg, typeFuelChain; control/MissionBuilder.walkRefuelAware}
+
+\begin{algorithm}[H]
+\caption{\code{walkLeg}: fly one leg of a mission, refuelling where needed.}
+\label{alg:walkleg}
+\begin{algorithmic}[1]
+\Require type $v$; nodes $a$, $b$; weight carried $w$; walk state (\emph{reach}, \emph{clock}, \emph{total}, \emph{wd}, \emph{last}); list for refuel stops; draws $D$
+\Ensure false when the leg cannot be flown
+\State $\delta \gets$ \emph{dist}$(a, b)$;\quad \Return false when $\delta$ is \code{NET\_INF}
+\If{$\delta \le$ \emph{reach}}
+  \State \fcall{advance}{$\delta$};\quad \Return true
+\EndIf
+\State \emph{chain} $\gets$ \fcall{typeFuelChain}{$v, a, b$, \emph{reach}, $D$};\quad \Return false when none
+\For{each port $f$ of \emph{chain}, from the position \emph{at} (initially $a$)}
+  \State \fcall{advance}{\emph{dist}$(\text{\emph{at}}, f)$};\quad $q \gets$ \code{topUpTons}(\emph{reach});\quad $D[f] \gets D[f] + q$
+  \State append the refuel stop $(f, \text{\emph{clock}}, \text{hop}, q)$;\quad \emph{reach} $\gets R_v$
+  \State \emph{clock} $\gets$ \emph{clock} $+$ refuelTime$_v + \eta$;\quad \emph{at} $\gets f$
+\EndFor
+\State \fcall{advance}{\emph{dist}$(\text{\emph{at}}, b)$};\quad \Return true
+\Statex
+\Function{advance}{$h$}
+  \State \emph{reach} $\gets$ \emph{reach} $- h$;\ \emph{total} $\gets$ \emph{total} $+ h$;\ \emph{wd} $\gets$ \emph{wd} $+ w h$;\ \emph{clock} $\gets$ \emph{clock} $+ h/\text{speed}_v$;\ \emph{last} $\gets h$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{\code{typeFuelChain}: Dijkstra search for the refuel ports of one leg.}
+\label{alg:typechain}
+\begin{algorithmic}[1]
+\Require type $v$; nodes $a$, $b$; departure reach $x_0$; draws $D$
+\Ensure the ports between $a$ and $b$ in order, or none
+\State $N \gets \{a\} \cup (\text{fuel ports of } v \setminus \{a, b\}) \cup \{b\}$;\quad \emph{best}$[a] \gets 0$, others $\infty$
+\While{an unsettled node with finite \emph{best} exists}
+  \State $u \gets$ the unsettled node of least \emph{best};\quad \textbf{break} when $u = b$;\quad settle $u$
+  \State $x \gets x_0$ when $u = a$, else $R_v$
+  \For{each unsettled $n \in N$, $n \ne a$}
+    \State $h \gets$ \emph{dist}$(u, n)$; skip $n$ when $h$ is \code{NET\_INF} or $h > x$
+    \State skip $n$ when $n \ne b$ and ($n$ does not admit $v$ \textbf{or not} \fcall{canFill}{$v, n, x - h, D$})
+    \State relax \emph{best}$[n]$ through $u$
+  \EndFor
+\EndWhile
+\State \Return none when \emph{best}$[b] = \infty$, the chain fails the detour bound of Section~\ref{sec:refuel}, or the chain has no port
+\State \Return the ports on the path
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{\code{walkRefuelAware}: a mission that may refuel on any leg.}
+\label{alg:walkrefuel}
+\begin{algorithmic}[1]
+\Require as Algorithm~\ref{alg:evaluate}; departure reach $x_0$; draws $D$
+\State walk state $\gets$ (\emph{reach} $= x_0$, \emph{clock} $= t$, zeros);\quad $w \gets$ weight of $\sum_i d_i$
+\State \Return none unless \fcall{walkLeg}{$H$, source, $w$, outbound refuels}
+\State source arrival $\gets$ \emph{clock};\quad \fcall{topOffAtStop}{source}
+\State \emph{clock} $\gets$ \emph{clock} $+$ \code{transferHours}$(v, \sum_i d_i) + \eta$;\quad $p \gets$ source
+\For{$i = 1 \ldots n$}
+  \State \Return none unless \fcall{walkLeg}{$p, c_i, w$, stops}
+  \State append the drop stop $(c_i, d_i, \text{\emph{clock}}, \text{\emph{last}})$
+  \State \emph{clock} $\gets$ \emph{clock} $+$ \code{transferHours}$(v, d_i) + \eta$;\quad \fcall{topOffAtStop}{$c_i$};\quad $w \gets w -$ weight of $d_i$;\quad $p \gets c_i$
+\EndFor
+\State \Return none unless \fcall{walkLeg}{$p, H, 0$, stops}
+\State completion $\gets$ \emph{clock} $- t$
+\end{algorithmic}
+\end{algorithm}
+
+\code{topOffAtStop} applies \code{planTopOff} of Algorithm~\ref{alg:fuelprims} at a node
+that has fuel for the type, and raises the reach by what the stock allows.
+
+\subsection{From mission to itinerary}
+
+\purpose The executor follows legs and stops, so a mission is converted into an itinerary
+before the mission is checked and flown.
+
+\usage Called by the validity check of a mission and by the executor when a transport
+starts a mission.
+
+\flow The points of the route are home, the outbound refuel stops, the source, the stops,
+and home. Each leg is a \emph{network leg}: the leg holds a length and no arc, because a
+mission may pass through nodes that the mission does not name. At the source the transport
+picks up the sum of all drops. The carried manifest of a leg is the sum of the drops still
+ahead. The arrival at a point is the later of the running clock and the planned arrival.
+\jv{SupplyMission.toItinerary}
+
+\begin{algorithm}[H]
+\caption{\code{toItinerary}: convert a mission to legs and stops.}
+\label{alg:toitin}
+\begin{algorithmic}[1]
+\Require mission, time $t$, transfer-time function, refuel time, initial tank
+\State \emph{points} $\gets$ home; each outbound refuel (marked, with its planned quantity); source; each stop
+\Statex \hspace{1.5em} (a drop at the node of its cache, or a marked refuel); home
+\State \emph{clock} $\gets t$;\quad \emph{src} $\gets$ \emph{points}$[0]$ with both times $t$
+\For{each later point $P$, with planned arrival $\alpha$ and leg length $\lambda$}
+  \State append the network leg (\emph{src}, $P$, $\lambda$);\quad \emph{arrive} $\gets \max(\text{\emph{clock}}, \alpha)$
+  \State \emph{work} $\gets$ refuel time at a refuel stop; transfer time of the drop at a cache; else $0$
+  \State $P$.start $\gets$ \emph{arrive};\quad $P$.end $\gets$ \emph{arrive} $+$ \emph{work};\quad \emph{clock} $\gets P$.end
+  \State \emph{src} $\gets$ a new stop at the node of $P$, starting at \emph{clock}
+  \State at the source: \emph{src} picks up $\sum_i d_i$ and \emph{clock} advances by its transfer time
+\EndFor
+\State set the carry of each leg from the source onward to the sum of the drops ahead of it
+\State \code{maxItineraryLength} $\gets$ total length;\quad mark every other stop at a node with fuel for the type as a refuel stop
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Validity of a mission}
+
+A mission is valid when its names resolve (home node, source cache, each drop cache); each
+drop is not empty, holds only positive quantities, and conforms to the grain of each item;
+the planned times do not decrease; at least one stop is a drop; and the itinerary of
+Algorithm~\ref{alg:toitin} is feasible by Algorithm~\ref{alg:feasible}. The range check of
+the feasibility test applies when the mission is planned on the departure reach, and is
+omitted when the mission is refuel-aware, because the walk has then already tested the
+reach leg by leg. \jv{SupplyMission.invalidReason}
+
+\subsection{Loading and allocation}
+\label{sec:allocate}
+
+\purpose The stock of a source may have changed between planning and loading. The executor
+loads what the source holds and divides the load among the drops.
+
+\usage The executor calls \code{drawFrom} when the transport loads at the source, and then
+\code{allocateDraw}; it reports the allocation to the controller
+(Section~\ref{sec:reports}).
+
+\flow \code{drawFrom} draws from the source, for each item of the planned load, the planned
+quantity or the stock, whichever is less, rounded down to the grain. \code{allocateDraw}
+gives each drop its planned share of what was loaded; for an item with a grain the shares
+are cut at whole grains of the running total, and the last drop of the item takes the rest.
+
+\begin{algorithm}[H]
+\caption{\code{allocateDraw}: divide what was loaded among the drops.}
+\label{alg:allocate}
+\begin{algorithmic}[1]
+\Require drops $d_1 \ldots d_n$ in order, manifest \emph{drawn}, catalog
+\Ensure manifests $o_1 \ldots o_n$
+\For{each item $i$ of the planned load, with planned total $r_i$ and drawn quantity $g_i$}
+  \State $\rho \gets g_i / r_i$;\quad \emph{ideal} $\gets 0$;\quad \emph{given} $\gets 0$
+  \For{each drop $k$ that plans a quantity $d_k[i] > 0$}
+    \State $q \gets \rho\, d_k[i]$
+    \If{$i$ has a grain $\gamma > 0$}
+      \State \emph{ideal} $\gets$ \emph{ideal} $+ q$
+      \State $q \gets g_i -$ \emph{given} when $k$ is the last drop of $i$, else (round down $\min(\text{\emph{ideal}}, g_i)$ to $\gamma$) $-$ \emph{given}
+      \State $q \gets \max(q, 0)$;\quad \emph{given} $\gets$ \emph{given} $+ q$
+    \EndIf
+    \State add $q$ of $i$ to $o_k$ when $q > 0$
+  \EndFor
+\EndFor
+\end{algorithmic}
+\end{algorithm}

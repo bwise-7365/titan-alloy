@@ -1,0 +1,275 @@
+% =====================================================================
+\clearpage
+\section{DCVRP: Data and Elementary Rules}
+\label{sec:data}
+
+Sections~\ref{sec:data} to \ref{sec:scenario} document the algorithms of DCVRP. Each
+algorithm has a description of its purpose, usage, and flow, and then pseudo-code of at most
+half a page. The pseudo-code records what a designer of the C++ version needs and omits
+diagnostic messages, defensive checks, and caches of results unless a cache changes behavior.
+Each description names the Java class and method, so that a detail left out can be read from
+the Java source.
+
+\subsection{Units and conventions}
+\label{sec:units}
+
+Distance is in nautical miles (NM), time in hours from the start of the scenario, and speed
+in knots. Cargo area and cargo weight are in the units of the scenario files, which the code
+does not convert; the test scenarios use square feet and pounds. Fuel is in the unit of its
+supply item; this plan writes tons. A position is a latitude and a longitude in degrees. The distance
+between two positions is the great-circle distance. Every name is a string, and every
+collection that an algorithm iterates is visited in ascending order of name unless the
+description states another order. The order matters: the planners break ties by order of
+visit, so that a fixed order gives a repeatable run.
+
+\subsection{The data that the planners share}
+\label{sec:data-types}
+
+Table~\ref{tab:data} lists the data types. In Java the scenario is one object,
+\code{VRController}, reached through the static \code{TheVRC}; the state classes read it
+through the interface \code{ScenarioView}. The C++ version holds the same data in one
+\code{Scenario} object that is passed by reference to each planner, which removes the static
+and permits several scenarios in one process.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{The data types of DCVRP.}
+\label{tab:data}
+\begin{tabular}{p{2.9cm} p{13.2cm}}
+\toprule
+Type & Content \\
+\midrule
+Node & name, latitude, longitude. A node is a port when its access list is not empty. \\
+Arc & name, source node, target node, domain (e.g., \code{air}, \code{sea}, \code{land}),
+      length in NM. Several arcs may join the same two nodes, one for each domain. \\
+Transport type & type name, range of one full tank (\code{oneWayRange}), cargo area, cargo
+      weight, transfer time (hours to load or unload a full hold), cruise speed, cruise
+      altitude, refuel time, fuel item, largest fuel load. \\
+Vehicle record & transport name, type name, home base (a node). \\
+Transport & the changing state of one vehicle: alive, in service, current node, tank (in NM of
+      reach), cargo aboard, backlog, itinerary, and the flag \code{committed} that the
+      executor sets while the vehicle is on a repositioning transit or a supply mission. \\
+Domain map & for each transport type, the set of domains in which the type travels. \\
+Port access & for each node, the set of transport types that the port admits. \\
+Fuel ports & the set of nodes with unlimited fuel, for types without fuel accounting. \\
+Unit & name, start node, priority, due time, delivery window, delivery node, size. \\
+Serial & one indivisible piece of cargo: name, parent unit, area, weight, share of the
+      unit's capability (\code{prctCap}), and the delivery data of its unit; state: current
+      node (or the name of the vehicle that carries it), alive, in transit, in an itinerary,
+      reserved in a backlog. \\
+Supply item & name, area and weight of one unit of the item, grain. \\
+Manifest & an ordered map from item name to a positive quantity. A serial appears in a
+      manifest under its own name with quantity 1. \\
+Item catalog & for each item name (supply item or serial): unit area, unit weight, grain,
+      and whether the item is unique (a serial). \\
+Cache & name, node, desired minimum and maximum of each item, expected demand per day, the
+      levels in stock, the cumulative quantity drawn of each item, time of last change. \\
+Backlog & for one transport, the list of reservations in the order booked. A reservation
+      holds a serial name, a destination, the area and weight of the serial, and an estimated
+      round-trip time. \\
+Itinerary & a list of legs of one transport (Section~\ref{sec:itinerary}). \\
+Supply mission & a list of stops of one transport that carries supplies between caches
+      (Section~\ref{sec:missions}). \\
+Scenario & all of the above by name, a seeded generator of random numbers, and the planning
+      epoch. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Planning epoch.}
+The planning epoch is an integer that the scenario increments when the access list of a
+port changes, when the set of fuel ports changes, when the home base of a transport changes,
+and when a transport is destroyed. Every table that a planner derives from those facts
+(Sections~\ref{sec:reach} and \ref{sec:builder}) records the epoch at which it was computed
+and is discarded when the epoch differs. The C++ version keeps this one rule and one counter.
+
+\paragraph{Grain.}
+The grain of a supply item is the smallest quantity in which the item is handled, e.g.,
+one pallet. A grain of zero marks a continuous item, such as fuel. A quantity $q$ of an item
+with grain $g > 0$ is rounded down to $g \lfloor q/g + \epsilon \rfloor$ and up to
+$g \lceil q/g - \epsilon \rceil$, with $\epsilon = 10^{-9}$.
+
+\subsection{Manifest arithmetic}
+\label{sec:manifest}
+
+\purpose A manifest states what is picked up, dropped, carried, or stocked. The planners
+combine manifests with five operations.
+
+\usage Every planner uses these operations. They are value operations: each returns a new
+manifest and leaves its arguments unchanged, except \code{addInventory} and
+\code{subtractInventory}, which change one manifest in place.
+
+\flow \code{add}$(a,b)$ sums the quantities item by item. \code{sub}$(a,b)$ subtracts $b$
+from $a$ item by item, removes an item whose quantity reaches zero, and is an error when $b$
+holds more of an item than $a$. \code{max}$(a,b)$ takes the larger quantity of each item.
+\code{scaled}$(a,f)$ multiplies every quantity by $f$ and is empty when $f \le 0$. The area
+of a manifest is the sum over its items of quantity times unit area from the catalog; the
+weight is defined in the same way. Algorithm~\ref{alg:splitgrain} divides a manifest into a
+piece of fraction $f$ and a remainder without breaking a grain or a serial.
+\jv{model/Manifest, model/ItemCatalog.splitByGrain}
+
+\begin{algorithm}[H]
+\caption{\code{splitByGrain}: divide a manifest into a piece and a remainder.}
+\label{alg:splitgrain}
+\begin{algorithmic}[1]
+\Require manifest $m$, fraction $f$, catalog
+\Ensure manifests \emph{piece} and \emph{remainder} whose sum is $m$
+\For{each item $i$ of $m$ with quantity $q$ and grain $g$}
+  \If{$i$ is unique} \State $t \gets q$ when $f \ge 1 - \epsilon$, else $0$
+  \ElsIf{$f \le 0$} \State $t \gets 0$
+  \ElsIf{$f \ge 1$} \State $t \gets q$
+  \ElsIf{$g > 0$} \State $t \gets \min(q,\ \text{round down } f q \text{ to the grain } g)$
+  \Else \State $t \gets f q$
+  \EndIf
+  \State add $t$ of $i$ to \emph{piece} when $t > 0$; add $q - t$ of $i$ to \emph{remainder} when $q - t > 0$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Fuel}
+\label{sec:fuel}
+
+\purpose A transport type has one of two fuel models, and every planner and the executor
+must apply the same model to the same type.
+
+\usage The functions below are called by the itinerary builder, the mission builder, the
+controller, and the executor.
+
+\flow A type \emph{without fuel accounting} (its fuel item is \code{none}) fills its tank at
+any node of the set of fuel ports, at no cost in stock. A type \emph{with fuel accounting}
+names a fuel item and a largest fuel load $L$ in tons; the type burns $L/R$ tons for each NM,
+where $R$ is its range. The tank is always stated as reach in NM. For a tank with reach $x$:
+\begin{align*}
+\text{\code{topUpTons}}(x) &= (L/R)\,(R - x) \\
+\text{\code{tankAfter}}(x, \tau) &= \min\bigl(R,\ x + \tau\,R/L\bigr)
+\end{align*}
+A type with fuel accounting refuels only at a node where a cache holds a positive level of
+its fuel item, and each refuel draws the fuel from those caches. During one planning cycle
+several plans may count on the same stock, so each planner carries a map \code{plannedDraw}
+from node to the tons that plans of the cycle have already reserved there. A node
+\emph{has fuel for} a type, and is a \emph{fuel port of} the type, when the node is in the
+set of fuel ports and the type has no fuel accounting, or a cache at the node holds fuel of
+the type. Algorithm~\ref{alg:fuelprims} gives the other rules.
+\jv{csv/ReadTransportTypeCSV.DataField, routing/FuelChainRouter (static methods),
+VRController.refuelTransportAt, Itinerary.tankLeaving}
+
+\begin{algorithm}[H]
+\caption{The fuel rules, for type $v$, node $n$, tank reach $x$, and planned draws $D$.}
+\label{alg:fuelprims}
+\begin{algorithmic}[1]
+\Function{availableTons}{$v, n, D$}
+  \State \Return $\max\bigl(0,\ \text{stock of the fuel of } v \text{ in the caches at } n - D[n]\bigr)$
+\EndFunction
+\Function{canFill}{$v, n, x, D$} \Comment{can a stop at $n$ fill the tank?}
+  \State \Return $v$ has no fuel accounting \textbf{or} \code{topUpTons}$(x) \le$ \fcall{availableTons}{$v,n,D$}
+\EndFunction
+\Function{planTopOff}{$v, n, x, D$} \Comment{reserve what the stock allows}
+  \State $\tau \gets \min(\text{\code{topUpTons}}(x),\ $\fcall{availableTons}{$v,n,D$}$)$;\quad $D[n] \gets D[n] + \tau$;\quad \Return $\tau$
+\EndFunction
+\Function{departReach}{transport $t$, $D$} \Comment{reach on leaving the home base}
+  \State \Return $R$ when $v$ has no fuel accounting, else \code{tankAfter}$(x_t,\ $\fcall{planTopOff}{$v, \text{home}(t), x_t, D$}$)$
+\EndFunction
+\Function{tankLeaving}{$v, x$, stop} \Comment{reach on leaving a stop of a route}
+  \State \Return $x$ when the stop is not a refuel stop
+  \State \Return \code{tankAfter}$(x, \tau)$ when the stop plans a quantity $\tau$ and $v$ has fuel accounting, else $R$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+The executor applies the same rule when a transport refuels: \code{refuelTransportAt} sets
+the tank to $R$ at a fuel port for a type without fuel accounting; for a type with it, the
+function draws from the caches at the node at most the lesser of \code{topUpTons} and the
+quantity that the plan reserved, and sets the tank with \code{tankAfter}.
+
+\subsection{Transfer time}
+\label{sec:transfer}
+
+The hours that a transport of type $v$ takes to load or unload a manifest $m$ are
+\[
+\text{\code{transferHours}}(v, m) = T_v \sqrt{\tfrac{1}{2}\left( (a_m/A_v)^2 + (w_m/W_v)^2 \right)}
+\]
+where $T_v$ is the transfer time of the type, $a_m$ and $w_m$ are the area and weight of the
+manifest, and $A_v$ and $W_v$ are the cargo area and cargo weight of the type. Serials and
+supplies use the same formula. \jv{VRController.transferHours}
+
+\subsection{Forecast of a cache}
+\label{sec:forecast}
+
+\purpose A controller resupplies a cache before the cache falls below its desired minimum.
+Three small functions turn the state of a cache into an order: the observed rate of
+consumption, the deficit of each item, and the parcel to be delivered.
+
+\usage The transport controller calls them once in each planning cycle for each cache that
+it monitors (Section~\ref{sec:controller}).
+
+\flow The observer keeps, for each cache, a queue of readings of the cumulative quantity
+drawn. The rate of an item is the quantity drawn since the oldest reading inside the window,
+divided by the time since that reading (Algorithm~\ref{alg:observe}). The deficit of an item
+is the quantity that restores the desired maximum after the lead time, and the time to
+breach is the time until the level reaches the desired minimum at the given rate
+(Algorithm~\ref{alg:deficits}). One parcel is formed for a cache from all its deficits; each
+quantity is rounded up to the grain, and an item that the catalog does not define is left
+out. \jv{model/SupplyObserver.observe, model/SupplyForecast.deficits,
+model/SupplyParcel.formParcels}
+
+\begin{algorithm}[H]
+\caption{\code{observe}: rate of consumption of one cache over a sliding window.}
+\label{alg:observe}
+\begin{algorithmic}[1]
+\Require cache $c$, time $t$, window $w$ hours, queue $Q_c$ of readings (time, cumulative draw of each item)
+\Ensure manifest \emph{rate} (quantity per hour of each item)
+\While{$Q_c$ has two or more readings \textbf{and} the second reading is at or before $t - w$}
+  \State remove the first reading of $Q_c$
+\EndWhile
+\State $a \gets$ the first reading of $Q_c$, or none
+\For{each item $i$ stocked, desired, or named in $a$}
+  \State $u_i \gets$ cumulative quantity of $i$ drawn from $c$
+  \If{$a$ exists \textbf{and} $t > t_a$ \textbf{and} $u_i > a.u_i$}
+    \State \emph{rate}$[i] \gets (u_i - a.u_i)/(t - t_a)$
+  \EndIf
+\EndFor
+\State append the reading $(t, u)$ to $Q_c$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{\code{deficits}: what a cache lacks, and how soon it breaches its minimum.}
+\label{alg:deficits}
+\begin{algorithmic}[1]
+\Require levels \emph{cur}, desired \emph{minD} and \emph{maxD}, \emph{rate} per hour, lead time $\ell$ hours
+\Ensure list of (item, refill quantity, time to breach)
+\For{each item $i$ named in any of the four manifests}
+  \State $q \gets \text{\emph{maxD}}_i + \text{\emph{rate}}_i\,\ell - \text{\emph{cur}}_i$
+  \If{$q > 0$}
+    \If{$\text{\emph{rate}}_i > 0$} \State $b \gets (\text{\emph{cur}}_i - \text{\emph{minD}}_i)/\text{\emph{rate}}_i$
+    \Else \State $b \gets 0$ when $\text{\emph{cur}}_i < \text{\emph{minD}}_i$, else $\infty$
+    \EndIf
+    \State append $(i, q, b)$
+  \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Backlog estimates}
+\label{sec:backlog}
+
+\purpose A backlog is the list of serials that one transport has reserved and not yet
+carried. The planner asks a backlog when the transport would deliver one more serial.
+
+\usage The transport controller calls \code{hypoArrivalTime} when it books a serial
+(Section~\ref{sec:booking}), and the relocation planner calls it when it scores a move
+(Section~\ref{sec:relocation}).
+
+\flow Let the backlog hold reservations with areas $a_k$, weights $w_k$, and round-trip
+times $r_k$, and let a candidate serial have $a$, $w$, and $r$. The number of trips is the
+number of holds that the cargo fills, and the estimated arrival is the middle of the last
+trip:
+\begin{align*}
+n &= \max\left( \left\lceil \frac{a + \sum_k a_k}{A_v} \right\rceil,\
+                \left\lceil \frac{w + \sum_k w_k}{W_v} \right\rceil \right) \\
+\text{\code{hypoArrivalTime}} &= \left(n - \tfrac{1}{2}\right)\,
+      \frac{r + \sum_k r_k}{1 + |\text{backlog}|}
+\end{align*}
+Removing a reservation clears the mark that the serial holds; clearing a backlog does the
+same for each serial. \jv{Backlog.hypoArrivalTime, Backlog.hypoTripNumber}

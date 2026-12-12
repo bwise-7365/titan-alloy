@@ -1,0 +1,162 @@
+% =====================================================================
+\clearpage
+\section{DCVRP: The Itinerary}
+\label{sec:itinerary}
+
+\subsection{Structure}
+
+An itinerary is the plan of one transport that carries serials. It is a list of \emph{legs}.
+A leg has a source stop, a destination stop, the arc flown, and the manifest carried along
+the arc. A stop has a node, a transfer manifest, and the start and end times of the
+transfer. The transfer of a source stop is a pickup, and the transfer of a destination stop
+is a drop. The destination stop of leg $i$ and the source stop of leg $i+1$ are two stop
+objects at the same node, so that a drop and the following pickup have separate times. A
+destination stop may be marked as a refuel stop, with an optional planned quantity of fuel.
+
+An itinerary has one of two kinds. A \code{ROUND\_TRIP} itinerary begins and ends at the
+home base and picks up all its cargo on the first leg. An \code{OPEN\_JAW} itinerary is a
+replan of a transport that was interrupted: the itinerary begins where the transport is, with
+cargo already aboard (\code{initialHold}) and a partly used tank (\code{initialTankNM}), and
+ends at a named terminal node (Section~\ref{sec:openjaw}). Two further fields control range:
+\code{maxItineraryLength} is zero for a route flown on one tank and positive for a route
+that refuels on the way (Section~\ref{sec:refuel}), and \code{strandingAllowed} states
+whether a replan may drop a serial where no transport can carry it onward.
+
+A leg normally holds an arc of the network. A leg of a replan that begins in flight holds a
+synthetic arc from the position of the transport, whose length is the great-circle distance.
+\jv{Itinerary}
+
+\subsection{Splicing a stop into a leg}
+
+\purpose To add a visit to a node inside an existing route.
+
+\usage Every builder that inserts a drop or a refuel stop calls it.
+
+\flow Leg $n$ from $s_1$ to $s_4$ is replaced by two legs: $s_1$ to a new stop $s_2$ at the
+node, which holds the drop, and a new stop $s_3$ at the node, which holds the pickup, to
+$s_4$. Each new leg takes the first arc of the given domain between its two nodes.
+
+\begin{algorithm}[H]
+\caption{\code{spliceOneLeg}: visit a node between the two ends of leg $n$.}
+\label{alg:splice}
+\begin{algorithmic}[1]
+\Require itinerary, leg index $n$, node $x$, domain $m$, pickup manifest $P$, drop manifest $D$
+\State $(s_1, s_4) \gets$ the source and destination stops of leg $n$
+\State $s_2 \gets$ new stop at $x$ with transfer $D$;\quad $s_3 \gets$ new stop at $x$ with transfer $P$
+\State replace leg $n$ by the legs $(s_1, s_2, \text{arc}_m(s_1, x))$ and $(s_3, s_4, \text{arc}_m(x, s_4))$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Loads and times}
+
+\purpose To fill in the manifest carried on each leg and the four times of each leg.
+
+\usage Called on every candidate route before the route is checked, and on the final route.
+The executor (Section~\ref{sec:logadj}) follows these times.
+
+\flow The route is walked once. Each transfer takes \code{transferHours}
+(Section~\ref{sec:transfer}) and each move takes length over cruise speed. Each duration is
+multiplied by $1 + \rho\,U$, where $U$ is a uniform random number on $[0,1)$ and $\rho$ is
+0.05 for a transfer and 0.01 for a move, so that planned times vary slightly between runs.
+A stop at a fuel port on a route that refuels adds the refuel time of the type.
+\jv{routing/ItineraryBuilder.setLoadsAndTimes}
+
+\begin{algorithm}[H]
+\caption{\code{setLoadsAndTimes}: timetable and carried manifests of a route.}
+\label{alg:loadstimes}
+\begin{algorithmic}[1]
+\Require itinerary, transport of type $v$, start time $t_0$
+\Ensure the end time of the last drop
+\State $t \gets t_0$;\quad \emph{aboard} $\gets$ copy of \code{initialHold}
+\For{each leg $i$ in order}
+  \State leg.src.start $\gets t$;\quad $t \gets t + (1 + 0.05\,U)\cdot$\code{transferHours}$(v, \text{pickup}_i)$;\quad leg.src.end $\gets t$
+  \State \emph{aboard} $\gets$ \emph{aboard} $+$ pickup$_i$;\quad leg.carry $\gets$ copy of \emph{aboard}
+  \State $t \gets t + (1 + 0.01\,U)\cdot |\text{leg}_i| / \text{speed}_v$;\quad leg.dst.start $\gets t$
+  \State $\delta \gets (1 + 0.05\,U)\cdot$\code{transferHours}$(v, \text{drop}_i)$
+  \If{the route refuels \textbf{and} leg $i$ is not the last \textbf{and} leg.dst is at a fuel port of $v$}
+    \State $\delta \gets \delta + \text{refuelTime}_v$
+  \EndIf
+  \State $t \gets t + \delta$;\quad leg.dst.end $\gets t$;\quad \emph{aboard} $\gets$ \emph{aboard} $-$ drop$_i$
+\EndFor
+\State \Return $t$
+\end{algorithmic}
+\end{algorithm}
+
+The executor calls a variant, \code{resetTimeTableFromDstStart}, when a transport arrives
+late at the destination of leg $k$: the variant keeps the legs before $k$, sets the arrival
+at leg $k$ to the present time, and recomputes the later times by the same rules.
+
+\subsection{Weight-distance}
+
+The \emph{weight-distance} of a route is the sum over its legs of the weight aboard times the
+length of the leg, where the weight aboard a leg is the weight of the initial hold plus all
+pickups so far less all drops so far. The builders use weight-distance to choose among
+routes of the same cargo: a route that drops heavy cargo early has a smaller value.
+\jv{Itinerary.totalWeightDistance}
+
+\subsection{Range walk}
+
+\purpose To check that a route that refuels never runs out of fuel and never exceeds its
+length limit.
+
+\usage Called by the feasibility check when \code{maxItineraryLength} is positive.
+
+\flow Two budgets are carried along the route: the reach of the tank, which a refuel stop
+restores by the rule \code{tankLeaving} of Algorithm~\ref{alg:fuelprims}, and the remaining
+total length. The route passes when neither budget falls below $-10^{-6}$ NM at the end of
+any leg. \jv{Itinerary.rangeWalk, Itinerary.rangeWalkOK}
+
+\begin{algorithm}[H]
+\caption{\code{rangeWalkOK}: the tank and the length limit along a route.}
+\label{alg:rangewalk}
+\begin{algorithmic}[1]
+\Require itinerary, type $v$
+\State $x \gets$ \code{initialTankNM} when it is set, else $R_v$;\quad $\ell \gets$ \code{maxItineraryLength}
+\For{each leg in order}
+  \State $x \gets x - |\text{leg}|$;\quad $\ell \gets \ell - |\text{leg}|$
+  \State \Return false when $x < -10^{-6}$ \textbf{or} $\ell < -10^{-6}$
+  \State $x \gets$ \fcall{tankLeaving}{$v, x$, leg.dst}
+\EndFor
+\State \Return true
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Well-formed and feasible}
+\label{sec:feasible}
+
+\purpose To accept or reject a candidate route. A route is \emph{valid} when it is well
+formed and feasible.
+
+\usage Every builder calls the checks on every candidate. The executor calls them once more
+before it starts a route.
+
+\flow \emph{Well formed} is a property of shape: times do not decrease along the route; each
+arc joins the nodes of its two stops; each leg begins where the previous leg ended; and the
+route closes as its kind requires. A round trip ends at the node at which it begins. An open
+jaw ends at its terminal node, has its initial tank and initial hold set, and has a position
+in flight only as the source of its first leg, with no pickup there. \emph{Feasible} is the
+conjunction of the six checks of Algorithm~\ref{alg:feasible}. A load may exceed the hold by
+one percent, which absorbs rounding. \jv{Itinerary.checkWellFormed, Itinerary.feasibility,
+Itinerary.noDeadEndDrops}
+
+\begin{algorithm}[H]
+\caption{\code{feasible}: the six checks on a route for type $v$.}
+\label{alg:feasible}
+\begin{algorithmic}[1]
+\Require itinerary, type $v$, domain map, access map
+\State \emph{range}: when \code{maxItineraryLength} $\le 0$, the total length is at most the tank (the initial
+\Statex \hspace{1.5em} tank for an open jaw, else $R_v$); otherwise \fcall{rangeWalkOK}{} holds
+\State \emph{cargo}: every item picked up or dropped is defined in the catalog
+\State \emph{drops}: walking the legs from the initial hold, no stop drops more of an item than is aboard
+\State \emph{access}: each stop admits $v$ and each arc is in a domain of $v$ (the position in flight of
+\Statex \hspace{1.5em} an open jaw is exempt)
+\State \emph{hold}: on each leg, area $\le 1.01\,A_v$ and weight $\le 1.01\,W_v$
+\State \emph{stranding}: for an open jaw with \code{strandingAllowed} false, each serial dropped at a node that
+\Statex \hspace{1.5em} is neither the terminal nor the destination of the serial has a finite staffed distance there
+\State \Return the conjunction of the six
+\end{algorithmic}
+\end{algorithm}
+
+The Java class carries further checks that no production code calls, and the executor
+keeps a travel log of each serial that assertions check during a run. These exist for
+tests and are not reimplemented (Section~\ref{sec:omitted}).

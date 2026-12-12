@@ -1,0 +1,147 @@
+% =====================================================================
+\clearpage
+\section{DCVRP: Replanning a Transport Under Way}
+\label{sec:openjaw}
+
+A transport that carries serials is replanned when a port ahead on its route no longer
+admits its type. The replan is an open-jaw itinerary (Section~\ref{sec:itinerary}): the
+route begins where the transport is, with its cargo aboard and its tank as it stands, and
+ends at the home base. \jv{routing/ItineraryBuilder.buildOpenJawItinerary and the methods
+that it calls}
+
+\subsection{Replan from a position in flight}
+
+\purpose To give a transport that is between two nodes a valid route home, on which its
+cargo is put down as usefully as the rules allow.
+
+\usage The executor calls it with the two ends of the leg under way, the fraction of the
+leg flown, the tank, and the cargo aboard. The executor follows the route returned. When
+none is returned, no admitting node is within reach; the transport then waits and asks
+again at each planning cycle.
+
+\flow The position of the transport becomes a temporary node, named with the prefix
+\code{\textasciitilde inflight\textasciitilde}, found by interpolation along the great
+circle. Candidate routes are: directly home, when home is within the tank; and by way of
+each admitting node $r$ within the tank that has an arc to home. The drops of the cargo are
+placed on each candidate (Algorithm~\ref{alg:placedrops}), and a candidate that does not
+validate is discarded. When no candidate remains, the transport is sent to the nearest
+admitting node within the tank, which becomes the terminal. The valid candidate of least
+weight-distance is returned.
+
+\begin{algorithm}[H]
+\caption{\code{buildOpenJawItinerary}: replan from a position between two nodes.}
+\label{alg:openjaw}
+\begin{algorithmic}[1]
+\Require transport of type $v$ with home $H$; leg ends; fraction flown; tank $x$; cargo $B$; domain $m$; time $t$
+\State $p \gets$ temporary node at the interpolated position;\quad \emph{cands} $\gets [\,]$
+\If{greatCircle$(p, H) \le x$}
+  \State add \fcall{placeDrops}{route $[p \to H]$} to \emph{cands} when it is valid
+\EndIf
+\For{each node $r \ne H$ that admits $v$, with greatCircle$(p, r) \le x$ and an arc $r \to H$ in $m$}
+  \State add \fcall{placeDrops}{route $[p \to r,\ r \to H]$} to \emph{cands} when it is valid
+\EndFor
+\If{\emph{cands} is empty}
+  \State $r^* \gets$ the nearest node that admits $v$ with greatCircle$(p, r^*) \le x$
+  \State add \fcall{placeDrops}{route $[p \to r^*]$ with terminal $r^*$} to \emph{cands} when $r^*$ exists and the route is valid
+\EndIf
+\State \Return the member of \emph{cands} of least weight-distance, or none
+\end{algorithmic}
+\end{algorithm}
+
+Each candidate is stamped before its drops are placed: kind \code{OPEN\_JAW}, terminal $H$,
+initial tank $x$, initial hold $B$, the flag \code{strandingAllowed}, and, when long
+itineraries are enabled, the length limit. The leg out of the temporary node holds a
+synthetic arc whose length is the great-circle distance.
+
+\subsection{Replan from a node}
+
+A transport that stands at a node other than its home base, and cannot continue its route,
+is given the single leg from the node to home, in the first of its domains (in order of
+name) that has a direct arc. The drops are placed on that leg by
+Algorithm~\ref{alg:placedrops}. \jv{ItineraryBuilder.buildOpenJawItineraryAtNode}
+
+\subsection{Placing the drops}
+
+\purpose To decide where on a candidate route each serial aboard is put down.
+
+\usage Called once for each candidate route of the two replans above.
+
+\flow The serials aboard are taken in order of name. When stranding is not allowed, a serial
+is dropped at its own destination when the route can stop there, and otherwise stays aboard
+to the terminal. When stranding is allowed, the nodes are ranked by the strand score
+(Algorithm~\ref{alg:strand}) and the serial is dropped at the first node in rank at which a
+drop can be placed. A node other than the destination and the terminal is a candidate only
+when the node admits the type and has a better score than the node at which the replan
+began. A drop is placed at a node by Algorithm~\ref{alg:tryplace}: a stop that the route
+already makes at the node takes the drop; otherwise the node is spliced into each leg in
+turn, and the valid candidate of least weight-distance is kept. A candidate is finished by
+inserting its refuel stops when the route has a length limit, timing it, and checking it.
+
+\begin{algorithm}[H]
+\caption{\code{placeDrops}: put each serial aboard on a candidate route.}
+\label{alg:placedrops}
+\begin{algorithmic}[1]
+\Require route \emph{base}, transport of type $v$, cargo $B$, domain $m$, time $t$, anchor node $n_0$
+\Ensure the timed route, or none when it does not validate
+\For{each item $s$ of $B$ in order of name, with quantity $q$}
+  \If{stranding is allowed \textbf{and} $s$ is a serial}
+    \State $N \gets$ nodes $n$ with a strand score $\sigma_n$, where $n$ is the destination of $s$, or the terminal,
+    \Statex \hspace{3em} or $n$ admits $v$ and $\sigma_n < \sigma_{n_0}$; sorted by score, then name
+    \State \emph{placed} $\gets$ the first non-empty \fcall{tryPlaceDrop}{\emph{base}, $n$, $s$, $q$} over $n \in N$
+  \Else
+    \State \emph{placed} $\gets$ \fcall{tryPlaceDrop}{\emph{base}, destination of $s$, $s$, $q$}
+  \EndIf
+  \State \emph{base} $\gets$ \emph{placed} when it exists; otherwise add $q$ of $s$ to the drop of the last leg
+\EndFor
+\State \Return \emph{base} when \fcall{finishCandidate}{\emph{base}} holds, else none
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{\code{tryPlaceDrop} and \code{finishCandidate}.}
+\label{alg:tryplace}
+\begin{algorithmic}[1]
+\Function{tryPlaceDrop}{\emph{base}, node $n$, item $s$, quantity $q$}
+  \State \Return \emph{base} with $q$ of $s$ added to the drop of the first leg that ends at $n$, when one exists
+  \State \Return none when $n$ does not admit $v$
+  \For{each leg $k$ of \emph{base}, except a first leg that leaves the temporary node}
+    \State $c \gets$ copy of \emph{base} with \fcall{spliceOneLeg}{$k, n, m$, none, $\{q \text{ of } s\}$}
+    \State keep $c$ as \emph{best} when \fcall{finishCandidate}{$c$} holds and its weight-distance is the least so far
+  \EndFor
+  \State \Return \emph{best}, or none
+\EndFunction
+\Function{finishCandidate}{route $c$}
+  \State \Return false when an arc of $c$ does not join the nodes of its stops
+  \State when $c$ has a length limit: \Return false when \fcall{materializeRefuels}{$c, v$, initial tank} fails
+  \State \fcall{setLoadsAndTimes}{$c$};\quad \Return $c$ is well formed and feasible
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Strand score}
+
+\purpose To estimate how soon a serial that is put down at a node short of its destination
+would be fetched and delivered.
+
+\usage Used only to rank drop nodes when stranding is allowed.
+
+\flow The score is the hours for the nearest suitable transport to come from its home base,
+plus the hours from the node to the destination at the best speed. A type is suitable when
+the type holds the serial and the node admits the type; when some type that holds the
+serial is admitted at the destination, a suitable type must also be admitted at the
+destination. A node has no score when no vehicle of a suitable type exists.
+
+\begin{algorithm}[H]
+\caption{\code{strandScoreHours}: hours until a serial left at node $n$ is delivered.}
+\label{alg:strand}
+\begin{algorithmic}[1]
+\Require node $n$, serial $s$ with destination $d$
+\State \Return $0$ when $n = d$
+\State \emph{reach} $\gets$ some type holds $s$ and is admitted at $d$
+\State $T \gets \{$ types that hold $s$, are admitted at $n$, and (when \emph{reach}) are admitted at $d \}$
+\State \emph{fetch} $\gets \min$ over vehicles of a type in $T$ of greatCircle(home of the vehicle, $n$) / speed of its type
+\State \Return no score when $T$ has no vehicle
+\State \Return \emph{fetch} when not \emph{reach}
+\State \Return \emph{fetch} $+$ greatCircle$(n, d)\,/\,\max_{\tau \in T} \text{speed}_\tau$
+\end{algorithmic}
+\end{algorithm}

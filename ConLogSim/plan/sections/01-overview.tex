@@ -1,0 +1,93 @@
+% =====================================================================
+\clearpage
+\section{Overview}
+\label{sec:overview}
+
+\subsection{What this plan is, and its conditions}
+
+ConLogSim is a planned C++20 reimplementation of two Java 17 modules: DCVRP, the library that
+plans the movement of cargo and supplies, and LogAdj, the middleware that executes those
+plans in a discrete event simulation. ConLogSim keeps the layered structure of the Java
+system and builds on the C++ libraries of \code{abzar}, which already hold a discrete event
+scheduler, a queue server, the service deconflictor, shortest paths, and a tour improver.
+
+Four conditions hold for the plan.
+\begin{itemize}[nosep]
+\item No code is written under this plan until an instruction is given. Approval of the
+      plan is not that instruction.
+\item The Java modules are read and not changed. The \code{abzar} libraries are used and
+      not changed; every new file is in the ConLogSim folder (Decision~D3).
+\item The plan covers the least work that yields a running logistical simulation. It adds
+      no tests, no documentation, no logging, and no error handling beyond the checks that
+      a correct run requires.
+\item Results need not equal the Java results. The random number generators differ, and
+      Section~\ref{sec:simplify} lists the places where the C++ version is simpler.
+\end{itemize}
+
+The documents and the code comments do not name the folders of any one machine.
+\code{<java>} stands for the folder that holds the clone of the Java repository,
+\code{<panj>} for the clone that holds \code{abzar}, \code{<cpvi>} for the clone that
+holds the shared \LaTeX{} files, and \code{<logsim>} for the folder \code{ConLogSim} that
+holds this plan.
+
+\subsection{The main findings}
+
+\paragraph{The C++ base is nearly sufficient.}
+The scheduler, the queue server, and the deconflictor of \code{abzar} match the Java
+classes that DCVRP and LogAdj use. Four small pieces are missing and are written in ConLogSim:
+great-circle functions, all-pairs shortest paths with a successor table, a tour improver
+that takes a distance matrix, and a reader for the comment and header rules of the scenario
+files (Section~\ref{sec:gaps}). The Java deconflictor notifies its policy at each
+commitment and the C++ one does not; ConLogSim obtains the same effect by calling
+\code{scanOne} in a loop (Section~\ref{sec:sd}).
+
+\paragraph{DCVRP is the larger part, and its algorithms are documented here.}
+The Java DCVRP has 62 files and about 15,000 lines. Sections~\ref{sec:data} to
+\ref{sec:scenario} give 52 blocks of pseudo-code, each within half a page, in the
+order in which a designer needs them: data and fuel rules, staffed reachability, the
+itinerary and its checks, the round-trip builder, routes that refuel, replanning under way,
+supply missions, the transport controller, relocation, and scenario files. Java code
+that has no caller outside its own class and tests, or that serves only tests and
+diagnostics, is left out (Table~\ref{tab:omitted}).
+
+\paragraph{LogAdj reduces to four kinds of entity.}
+The Java LogAdj has 50 files and about 9,100 lines, of which about 3,000 are the viewer and
+800 the charts. The simulation itself is the transport entity, the port with its berths,
+the controller with its timers, and the attrition process (Section~\ref{sec:logadj}).
+Aircraft, surface ships, and land vehicles are one class: they differ in data, i.e., in
+domain, speed, range, hold, and access. Serials and maneuver orders need no entity of
+their own in C++.
+
+\paragraph{Missiles and radars are not part of the Java logistical simulation.}
+In the Java system as it stands, a contested run removes transports by a random attrition
+process (\code{KEntity}). The missiles, radars, and air defense units are in DESim, and
+LogAdj does not use them. The C++ counterparts exist in \code{abzar} as demonstration
+sources and not as a library. The plan therefore ports the attrition process first
+(Stage~5), and then makes the air defense code a library and binds a moving transport to
+it as a radar target (Stage~7). The binding is new behavior and not a port, and is put to
+a decision (Decision~D2).
+
+\paragraph{The viewer has a simple alternative.}
+Three designs are compared in Section~\ref{sec:viewer}: a desktop program with Qt, a
+replay page for a web browser, and a desktop program with FLTK. The browser page is the
+least work and renders any SVG map exactly, but it only replays a finished run. The plan
+recommends Qt, because Qt is already used in the same repository and the viewer can then
+run the simulation as the Java viewer does. In every design a map is data: an SVG file and
+a short descriptor of its projection, so that a new region needs no code.
+
+\subsection{Stages}
+
+The work is ordered in eight stages (Section~\ref{sec:stages}). Stages 1 to 3 give the
+first running simulation: serials delivered by round trips, with no losses. Stage 4 is the
+viewer. Stage 5 adds congestion, maintenance, attrition, loss of port access, relocation,
+and maneuver orders. Stage 6 adds caches and supply missions. Stage 7 adds the air defense
+library and its binding. Stage 8, the scenario generator, is optional, because ConLogSim
+reads the scenario folders that the Java generator writes.
+
+\subsection{Decisions needed}
+
+Section~\ref{sec:decisions} states six decisions with the alternatives and a
+recommendation for each: the viewer (D1); whether transports become radar targets (D2);
+whether new general code may enter \code{abzar} (D3); whether the scenario generator is
+ported (D4); the unit of time when the air defense code is bound (D5); and how a stage is
+judged complete in the absence of tests (D6).

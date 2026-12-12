@@ -1,0 +1,113 @@
+% The layering of the Java system, of the abzar libraries, and of ConLogSim as planned.
+% Rows give the role of a layer; columns give the three bodies of code.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}
+\usepackage{xcolor}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\definecolor{myDarkBlue1}{RGB}{75,99,175}
+\definecolor{myGrey}{RGB}{145,147,150}
+\definecolor{objGreen}{RGB}{0,120,0}
+\definecolor{conRed}{RGB}{192,0,0}
+\input{../../../../CPVI/shared-tex/houseframe}
+\newcommand{\nm}[1]{\textbf{#1}}
+\begin{document}
+\begin{tikzpicture}[>=Stealth, font=\sffamily\footnotesize, line join=round,
+  box/.style={draw=black!75, line width=0.6pt, rounded corners=1.5pt, align=center,
+              inner sep=2pt, text depth=0pt},
+  java/.style={box, fill=myGrey!22},
+  have/.style={box, fill=myDarkBlue1!18},
+  plan/.style={box, fill=objGreen!16, draw=objGreen!70!black, line width=0.8pt},
+  demo/.style={box, fill=myDarkBlue1!6, dashed},
+  uses/.style={-{Stealth[length=1.8mm]}, line width=0.6pt, black!75},
+  later/.style={uses, dashed, conRed!85!black},
+  head/.style={font=\sffamily\small\bfseries},
+  row/.style={font=\sffamily\scriptsize\itshape, black!65, anchor=east, align=right},
+  ]
+
+% ---- row bands and labels ----
+\foreach \y/\h in {0.0/1.3, 1.6/1.1, 3.5/2.1, 5.6/1.3, 7.3/1.3}
+  \fill[black!4] (-2.05,\y-0.5*\h) rectangle (17.75,\y+0.5*\h);
+\node[row] at (0.15,0.0) {utilities};
+\node[row] at (0.15,1.6) {deconfliction};
+\node[row] at (0.15,3.5) {simulation\\and planning};
+\node[row] at (0.15,5.6) {middleware};
+\node[row] at (0.15,7.3) {applications};
+
+% ---- column heads ----
+\node[head] at (3.0,8.45)  {Java 17 (present)};
+\node[head] at (8.7,8.45)  {C++ \texttt{abzar} (present)};
+\node[head] at (14.7,8.45) {C++20 ConLogSim (planned)};
+\draw[black!35, line width=0.4pt] (6.05,-0.75) -- (6.05,8.75);
+\draw[black!35, line width=0.4pt] (11.4,-0.75) -- (11.4,8.75);
+
+% ---- Java ----
+\node[java, minimum width=5.4cm, minimum height=1.1cm] (JN) at (3.0,0.0)
+  {\nm{NWUtilities}\\routing, units, logging};
+\node[java, minimum width=2.4cm, minimum height=0.9cm] (JS) at (3.0,1.6) {\nm{ServiceDecon}};
+\node[java, minimum width=2.6cm, minimum height=1.9cm] (JD) at (1.6,3.5)
+  {\nm{DESim}\\BaseSim\\BasicADS\\IADS};
+\node[java, minimum width=2.6cm, minimum height=1.9cm] (JV) at (4.4,3.5)
+  {\nm{DCVRP}\\model, scenario\\routing, control\\gen};
+\node[java, minimum width=5.4cm, minimum height=1.1cm] (JL) at (3.0,5.6)
+  {\nm{LogAdj}\\entities, adjudicator, records};
+\node[java, minimum width=5.4cm, minimum height=1.1cm] (JA) at (3.0,7.3)
+  {\nm{LogAdj} viz, map, analysis};
+\draw[uses] (3.0,6.75) -- (3.0,6.15);
+\draw[uses] (1.6,5.05) -- (1.6,4.45);
+\draw[uses] (4.4,5.05) -- (4.4,4.45);
+\draw[uses] (2.3,2.55) -- (2.3,2.05);
+\draw[uses] (3.7,2.55) -- (3.7,2.05);
+\draw[uses] (0.9,2.55) -- (0.9,0.55);
+\draw[uses] (5.1,2.55) -- (5.1,0.55);
+
+% ---- abzar ----
+\node[have, minimum width=4.6cm, minimum height=1.1cm] (AC) at (8.7,0.0)
+  {\nm{abzar, logx, indexing, dgraph}\\PRNG, CSV, shortest path, TSP};
+\node[have, minimum width=2.2cm, minimum height=0.9cm] (AS) at (8.7,1.6) {\nm{svcdecon}};
+\node[have, minimum width=4.6cm, minimum height=1.9cm] (AD) at (8.7,3.5)
+  {\nm{desim}\\scheduler, events, entities\\queue server, kinematics\\scan entity};
+\node[demo, minimum width=4.6cm, minimum height=1.1cm] (AZ) at (8.7,7.3)
+  {\nm{demoutils} (sources in \texttt{src/})\\IADS vignettes: iadsworld, iadshier};
+\draw[uses] (7.2,6.75) -- (7.2,4.45);
+\draw[uses] (6.9,2.55) -- (6.9,0.55);
+\draw[uses] (8.7,1.15) -- (8.7,0.55);
+
+% ---- ConLogSim ----
+\node[plan, minimum width=5.8cm, minimum height=1.1cm] (LB) at (14.7,0.0)
+  {\nm{lsbase}\\geodesy, all-pairs paths, scenario CSV};
+\node[plan, minimum width=2.8cm, minimum height=1.9cm] (LA) at (13.2,3.5)
+  {\nm{ads}\\hulls, radar, missile\\C2 nodes\\(from the vignettes)};
+\node[plan, minimum width=2.8cm, minimum height=1.9cm] (LV) at (16.2,3.5)
+  {\nm{dcvrp}\\model, scenario\\reach, itineraries\\missions, controller};
+\node[plan, minimum width=5.8cm, minimum height=1.1cm] (LL) at (14.7,5.6)
+  {\nm{logadj}\\entities, adjudicator, replay file};
+\node[plan, minimum width=2.8cm, minimum height=1.1cm] (LR) at (13.2,7.3)
+  {\nm{logsim}\\batch runner};
+\node[plan, minimum width=2.8cm, minimum height=1.1cm] (LZ) at (16.2,7.3)
+  {\nm{logsimviz}\\map viewer};
+\draw[uses] (13.2,6.75) -- (13.2,6.15);
+\draw[uses] (16.2,6.75) -- (16.2,6.15);
+\draw[uses] (16.2,5.05) -- (16.2,4.45);
+\draw[later] (13.2,5.05) -- (13.2,4.45);
+\draw[uses] (11.8,5.6) -- (10.2,5.6) -- (10.2,4.45);
+\draw[uses] (11.8,3.5) -- (11.0,3.5);
+\draw[uses] (16.6,2.55) -- (16.6,0.55);
+\draw[uses] (15.6,2.55) -- (15.6,1.6) -- (9.8,1.6);
+\draw[uses] (12.6,2.55) -- (12.6,1.6);
+\draw[uses] (11.8,0.0) -- (11.0,0.0);
+
+% ---- legend ----
+\node[java, minimum width=0.7cm, minimum height=0.35cm] at (0.1,-1.25) {};
+\node[anchor=west] at (0.5,-1.25) {Java module};
+\node[have, minimum width=0.7cm, minimum height=0.35cm] at (3.0,-1.25) {};
+\node[anchor=west] at (3.4,-1.25) {\texttt{abzar} library};
+\node[demo, minimum width=0.7cm, minimum height=0.35cm] at (6.2,-1.25) {};
+\node[anchor=west] at (6.6,-1.25) {demo sources, no library};
+\node[plan, minimum width=0.7cm, minimum height=0.35cm] at (10.6,-1.25) {};
+\node[anchor=west] at (11.0,-1.25) {planned};
+\draw[uses] (12.7,-1.25) -- (13.4,-1.25);
+\node[anchor=west] at (13.45,-1.25) {uses};
+\draw[later] (14.6,-1.25) -- (15.3,-1.25);
+\node[anchor=west] at (15.35,-1.25) {uses, Stage 7};
+\end{tikzpicture}
+\end{document}

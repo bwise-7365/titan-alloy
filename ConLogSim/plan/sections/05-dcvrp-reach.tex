@@ -1,0 +1,138 @@
+% =====================================================================
+\clearpage
+\section{DCVRP: Staffed Reachability}
+\label{sec:reach}
+
+\subsection{The idea}
+
+A serial often travels in relays: one transport drops the serial at an intermediate port and
+a transport based there carries the serial onward. A drop at an intermediate port is safe
+only when some transport based at that port, or further on, can continue the journey.
+\emph{Staffed reachability} states this as a distance. A \emph{staffed hop} from node $u$ to
+node $v$ for a serial exists when a live transport is based at $u$ whose type holds the
+serial, is admitted at both $u$ and $v$, and can use an arc from $u$ to $v$. The
+\emph{staffed distance} $S(u)$ of a serial is the length of the shortest chain of staffed
+hops from $u$ to the destination of the serial, and is infinite when no chain exists. A drop
+is admitted only where $S$ decreases, so that a serial always approaches its destination and
+cannot circulate.
+
+All tables of this section depend on the access lists, the home bases, and the set of live
+transports, and are discarded when the planning epoch changes (Section~\ref{sec:data-types}).
+\jv{StaffedReach}
+
+\subsection{Usable arcs and one staffed hop}
+
+\purpose To decide whether a type can use an arc as part of a round trip, and the length of
+the shortest staffed hop between two nodes.
+
+\usage Called by the tables below and by the itinerary builder.
+
+\flow An arc from $u$ to $v$ in one of the domains of the type is usable when a return arc
+exists and the type can fly out and back. Without refuelling, out and back together must fit
+in one tank; when long itineraries refuel (Section~\ref{sec:refuel}), each direction alone
+must fit in one tank.
+
+\begin{algorithm}[H]
+\caption{\code{usableArcs} and \code{hopLength}.}
+\label{alg:hop}
+\begin{algorithmic}[1]
+\Function{usableArcs}{$u, v$, range $R$, domains $M$, \emph{refuel}}
+  \State $O \gets$ arcs $u \to v$ with domain in $M$;\quad $I \gets$ arcs $v \to u$ with domain in $M$
+  \If{\emph{refuel}} \Return $\{ o \in O : \exists\, i \in I,\ \max(|o|, |i|) \le R \}$
+  \Else\ \Return $\{ o \in O : \exists\, i \in I,\ |o| + |i| \le R \}$
+  \EndIf
+\EndFunction
+\Function{hopLength}{$u, v$, type $t$, area $a$, weight $w$}
+  \If{$t$ does not hold $(a, w)$ \textbf{or} $u$ does not admit $t$ \textbf{or} $v$ does not admit $t$}
+    \State \Return $\infty$
+  \EndIf
+  \State \Return the least length in \fcall{usableArcs}{$u, v, R_t, M_t$, \emph{refuel}}, or $\infty$ when the set is empty
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Staffed distance}
+
+\purpose To give $S(u)$ for a serial and any node $u$.
+
+\usage \code{distance(node, serial)} is called by drop admission
+(Algorithm~\ref{alg:droprej}), by the estimate of remaining distance, and by the scan for
+undeliverable serials. \code{reachableP} is \code{distance} $< \infty$.
+
+\flow The staffed hops depend on the serial only through its area and weight, so one hop
+graph is built for each distinct size (Algorithm~\ref{alg:hopsinto}). For each size and
+destination, a Dijkstra search runs backward from the destination over the hops into each
+node (Algorithm~\ref{alg:stafftable}). Both results are kept until the epoch changes.
+
+\begin{algorithm}[H]
+\caption{\code{hopsInto}: the staffed-hop graph for one serial size.}
+\label{alg:hopsinto}
+\begin{algorithmic}[1]
+\Require area $a$, weight $w$
+\Ensure for each node $v$, a map from predecessor $u$ to the length of the staffed hop $u \to v$
+\State \emph{based} $\gets$ for each node, the set of types of the live transports whose home base is the node
+\For{each node $u$ with a nonempty set \emph{based}$[u]$}
+  \For{each distinct node $v \ne u$ at the head of an arc out of $u$}
+    \State $h \gets \min_{t \in \text{\emph{based}}[u]}$ \fcall{hopLength}{$u, v, t, a, w$}
+    \If{$h < \infty$} \State \emph{into}$[v][u] \gets h$ \EndIf
+  \EndFor
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{\code{table}: staffed distances to one destination for one serial size.}
+\label{alg:stafftable}
+\begin{algorithmic}[1]
+\Require area $a$, weight $w$, destination $d$
+\Ensure $S[u]$ for every node from which $d$ is reachable
+\State \emph{into} $\gets$ \fcall{hopsInto}{$a, w$};\quad $S[d] \gets 0$;\quad push $(d, 0)$ on a priority queue ordered by distance, then name
+\While{the queue is not empty}
+  \State pop $(v, s)$; \textbf{continue} when $v$ is already done; mark $v$ done
+  \For{each $(u, h)$ in \emph{into}$[v]$}
+    \If{$S[u]$ is undefined \textbf{or} $s + h < S[u]$}
+      \State $S[u] \gets s + h$;\quad push $(u, S[u])$
+    \EndIf
+  \EndFor
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Reachability with one group of transports removed}
+
+\purpose To answer a hypothetical question: would a serial at a node still have a staffed
+path to its destination when the transports of one type based at one node were gone?
+
+\usage The relocation planner asks it before the planner moves the transports of a type away
+from a node (Section~\ref{sec:relocation}). \code{relocationWouldStrand(node, serial, type)}
+is true when the serial is reachable now and is not reachable with that group removed.
+
+\flow A breadth-first search over the same hop relation, which skips the excluded pair of
+node and type.
+
+\begin{algorithm}[H]
+\caption{\code{reachableWithout}: breadth-first search with one group excluded.}
+\label{alg:reachwithout}
+\begin{algorithmic}[1]
+\Require serial $s$, start node, excluded node $x$ and type $y$, \emph{based} as in Algorithm~\ref{alg:hopsinto}
+\State \Return true when the start is the destination of $s$
+\State \emph{visited} $\gets \{\text{start}\}$;\quad \emph{frontier} $\gets [\text{start}]$
+\While{\emph{frontier} is not empty}
+  \State \emph{next} $\gets [\,]$
+  \For{each $u$ in \emph{frontier}, each type $t \in$ \emph{based}$[u]$ with $(u, t) \ne (x, y)$}
+    \For{each arc $u \to v$ with $v \notin$ \emph{visited} and \fcall{hopLength}{$u, v, t, a_s, w_s$} $< \infty$}
+      \State \Return true when $v$ is the destination of $s$
+      \State add $v$ to \emph{visited} and to \emph{next}
+    \EndFor
+  \EndFor
+  \State \emph{frontier} $\gets$ \emph{next}
+\EndWhile
+\State \Return false
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Undeliverable serials}
+
+\code{undeliverableSerials} lists, in order of name, each live serial that is not in transit,
+is not at its destination, and has an infinite staffed distance from its current node. The
+executor reports the list at the end of a run. \jv{StaffedReach.undeliverableSerials}

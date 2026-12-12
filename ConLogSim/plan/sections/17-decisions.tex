@@ -1,0 +1,124 @@
+% =====================================================================
+\clearpage
+\section{Decisions Needed}
+\label{sec:decisions}
+
+Each decision is stated with its alternatives, what speaks for and against each, and a
+recommendation. The plan as written follows the recommendations.
+
+\subsection*{D1. The viewer}
+
+The three designs and their trade-offs are in Section~\ref{sec:vizdesigns}.
+\begin{itemize}[nosep]
+\item \emph{A, Qt 6 Widgets.} The working pattern of the Java viewer, C++ throughout; the
+      largest dependency, and the rendering of the Arctic basemap is not yet verified.
+\item \emph{B, a replay page for a browser.} The least work and exact rendering of any
+      SVG; a second language, and no run can be started from the page.
+\item \emph{C, FLTK.} A small dependency that is already wrapped; labels of the basemaps
+      are lost, and more code for lists and charts.
+\end{itemize}
+\emph{Recommendation:} A. The decision can wait until the end of Stage~3.
+
+\subsection*{D2. Whether transports become radar targets}
+
+The Java logistical simulation has no missiles or radars; a contested run uses random
+attrition. The air defense code exists apart from it, in Java and in C++.
+\begin{itemize}[nosep]
+\item \emph{Port only.} ConLogSim has the attrition entity, and the air defense vignettes
+      stay in \code{abzar} as they are. \emph{For:} the least work, and the same behavior
+      as Java. \emph{Against:} ConLogSim then has no missiles or radars.
+\item \emph{Library and binding} (the plan, Stage~7). The vignettes become the library
+      \code{ads}, and a moving transport is a target. \emph{For:} losses then depend on
+      where transports fly and what they are, which is the purpose of a contested
+      scenario. \emph{Against:} new behavior with no Java counterpart to compare with, and
+      new input data (radar cross sections, air defense units).
+\item \emph{Library only.} \code{ads} is made a library with a demonstration of its own,
+      and the binding waits. \emph{For:} the entities exist in ConLogSim at small cost.
+      \emph{Against:} they do nothing in a logistical run.
+\end{itemize}
+\emph{Recommendation:} library and binding, as Stage~7, after the logistical simulation
+runs. The ground units and boats that the Java plan foresees for DESim are not in this
+plan.
+
+\subsection*{D3. Whether new general code may enter \code{abzar}}
+
+Great-circle functions, all-pairs shortest paths, and a tour improver on a matrix are of
+general use, and the air defense vignettes are already in \code{abzar}.
+\begin{itemize}[nosep]
+\item \emph{ConLogSim only} (the plan). \emph{For:} \code{abzar} is not changed, and ConLogSim
+      can be built against any copy of it. \emph{Against:} general code sits in a
+      project-specific library, and the vignettes are copied.
+\item \emph{Into \code{abzar}.} The three pieces join \code{dgraph} or a new library, and
+      the vignettes become an \code{abzar} library. \emph{For:} one home for general code,
+      and no copy. \emph{Against:} two repositories change together.
+\item \emph{ConLogSim first, \code{abzar} later.} Written in \code{lsbase} and moved when
+      stable. \emph{For:} no delay now. \emph{Against:} a later move of files and
+      includes.
+\end{itemize}
+\emph{Recommendation:} ConLogSim first, \code{abzar} later.
+
+\subsection*{D4. Whether the scenario generator is ported}
+
+\begin{itemize}[nosep]
+\item \emph{Not ported.} ConLogSim reads the folders that the Java generator writes.
+      \emph{For:} about 2,000 lines are not rewritten. \emph{Against:} a new synthetic
+      scenario needs the Java system.
+\item \emph{Ported last} (the plan, Stage~8). \emph{For:} ConLogSim is then independent of
+      the Java system. \emph{Against:} work that no logistical run needs.
+\item \emph{Ported early,} beside Stage~1. \emph{For:} synthetic scenarios are available
+      to every later stage. \emph{Against:} it delays the first running simulation.
+\end{itemize}
+\emph{Recommendation:} ported last, and only on a separate instruction.
+
+\subsection*{D5. The unit of time when the air defense code is bound}
+
+The logistical code counts hours and nautical miles; the vignettes count seconds and
+meters. One scheduler has one unit of time.
+\begin{itemize}[nosep]
+\item \emph{Hours.} The copied vignette code is edited to convert its constants and its
+      scheduling. \emph{For:} the logistical code is untouched. \emph{Against:} edits
+      throughout the copied files.
+\item \emph{Seconds.} The logistical entities convert at the three places where they
+      schedule, and when they pass the time to a planner. \emph{For:} the vignette code is
+      copied nearly unchanged. \emph{Against:} every time printed by the logistical side
+      is converted back to hours.
+\item \emph{A time type.} Both sides state durations with \code{std::chrono}, and the
+      scheduler is given one conversion. \emph{For:} errors of unit become compile errors.
+      \emph{Against:} the most change, in both bodies of code.
+\end{itemize}
+\emph{Recommendation:} seconds in the scheduler from Stage~7 on, with the conversion in
+one function of the transport entity and one of the controller entity. Until Stage~7 the
+scheduler counts hours, as the Java LogAdj does.
+
+\subsection*{D6. How a stage is judged complete}
+
+The plan adds no tests. Each stage ends with a named run (Table~\ref{tab:stages}).
+\begin{itemize}[nosep]
+\item \emph{The named run only} (the plan). \emph{For:} no test code. \emph{Against:} an
+      error in a planner that still delivers every serial, e.g., a worse choice of first
+      stop, would not be seen.
+\item \emph{Comparison with Java in aggregate.} The summary of a C++ run (delivered,
+      destroyed, mean and last delivery time, relocations, missions) is set beside the
+      Java figures for the same scenario and conditions over several seeds. \emph{For:} it
+      catches a planner that is plausible and wrong, at the cost of a table and no code.
+      \emph{Against:} the two will differ in detail, and judgment is needed on how much.
+\item \emph{Unit tests of the planners.} \emph{For:} the strongest check. \emph{Against:}
+      excluded from this plan.
+\end{itemize}
+\emph{Recommendation:} comparison with Java in aggregate at the end of Stages 3, 5, and 6.
+It requires that the Java figures be recorded; the runs exist in the Java test suites.
+
+\subsection*{Points that rest on inference}
+
+\begin{itemize}[nosep]
+\item That the SVG module of Qt renders the Arctic basemap as a browser does was not
+      checked (Section~\ref{sec:vizdesigns}).
+\item That \code{abzar} builds as a subfolder of another CMake project was inferred from
+      its \code{CMakeLists.txt} and not tried.
+\item No scenario folder with Arctic coordinates was found in the Java repository at the
+      time of writing; the Arctic test cases are written by the generator scripts of the
+      plugin plan. The Arctic run of Stage~4 uses one of those file sets.
+\item The Java code with no caller (Table~\ref{tab:omitted}) was found by a
+      search for call sites in the source folders of DCVRP and LogAdj, and not by a tool
+      that resolves calls.
+\end{itemize}

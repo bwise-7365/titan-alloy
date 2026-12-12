@@ -1,0 +1,121 @@
+% =====================================================================
+\clearpage
+\section{The Viewer}
+\label{sec:viewer}
+
+\subsection{What the Java viewer does}
+
+The Java viewer runs the adjudicator in process and shows the result on a map. Its parts
+are: a map with a basemap drawn from an SVG file, which pans and zooms; marks for nodes,
+transports at nodes, transports under way, serials waiting and aboard, routes, ports with a
+reduced access list, and caches; a list of the events of the run, in which the selected
+line sets the time shown, and a play control; a pane that lists what is at a node or
+aboard a transport when either is selected; controls for the conditions of a run
+(congested, contested, hindered, relocation, long itineraries), the run length, and the
+seed; a menu to load a scenario, to generate one, and to enter changes of port access; and
+a window of charts of the capability delivered over time. It has three regions: the
+Caribbean, the Arctic, and a plain sheet with no basemap.
+\jv{<java>/LogAdj/src/groupw/LogAdj/viz, map}
+
+\subsection{A map is data}
+\label{sec:mapdata}
+
+The Java code holds the projection of each region as constants in a class of its own. In
+ConLogSim a region is two files in the folder \code{maps}: the SVG basemap and a
+\emph{descriptor}, a short file of pairs (key, value). Adding a region adds two files and
+no code. The viewer chooses for a scenario the first region whose bounds contain every
+node, and the plain sheet when none does; the user may choose another.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{The descriptors of the two present basemaps, from the constants of the Java classes.}
+\label{tab:maps}
+\begin{tabular}{p{4.2cm} p{5.5cm} p{5.5cm}}
+\toprule
+Key & Caribbean & Arctic \\
+\midrule
+\code{projection} & \code{equirectangular} & \code{polarStereographicNorth} \\
+\code{lonMin}, \code{lonMax} & $-88.1$, $-56.4$ & $-126$, $-44$ \\
+\code{latMin}, \code{latMax} & $9.1$, $26.2$ & $58$, $84$ \\
+\code{centralMeridian} & & $-85$ \\
+\code{widthPx}, \code{heightPx} & $1000$, $583.4$ & $1600$, $1150$ \\
+\code{originPx} & $20$, $20$ & fitted \\
+\code{contentPx} & $960$, $543.44$ & fitted \\
+\code{background} & \code{\#A9D6E5} & \code{\#CFE2F0} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A projection is a pair of functions: from latitude and longitude to a point of the SVG
+sheet, and back. The equirectangular projection is linear in both coordinates. The polar
+stereographic projection maps a position to
+$\rho = 2\tan\bigl((90^\circ - \varphi)/2\bigr)$ at the angle of its longitude from the
+central meridian, and then scales and centers the projected frame of the bounds to the
+sheet, as the Java class does. The plain sheet fits the bounds of the nodes with a margin.
+A further projection, e.g., Mercator, is one more pair of functions and one more value of
+the key.
+
+\subsection{Three designs}
+\label{sec:vizdesigns}
+
+The replay file (Section~\ref{sec:replay}) is the only link between a run and the viewer
+in every design, so the choice does not affect Stages 1 to 3.
+
+\paragraph{Design B, the simplest: a replay page for a web browser.}
+The runner writes the replay file; a single HTML page with a script loads the file, the
+basemap, and the descriptor, and draws the marks over the map with a time slider.
+\emph{For:} the least code, and none of it in the build; a browser renders every SVG
+feature, including the style sheet and the label halos of the Arctic basemap; pan and zoom
+are provided by the browser. \emph{Against:} the page is JavaScript, a second language in
+a C++ project; the page replays a finished run and cannot start one, so the conditions and
+the seed are given to the runner on the command line; a browser reads local files only
+through a file dialog or a local server.
+
+\paragraph{Design A, recommended: a desktop program with Qt 6 Widgets.}
+A \code{QGraphicsView} holds the basemap as a \code{QGraphicsSvgItem} and the marks as
+items above it; the event list, the selection pane, and the run controls are standard
+widgets; the simulation runs in a worker thread of the same program. \emph{For:} the same
+working pattern as the Java viewer, including a run started from the window; C++
+throughout; Qt 6 with CMake is already used in the same repository (\code{fpwdman-qt}).
+\emph{Against:} the largest dependency; the SVG module of Qt implements SVG Tiny, and it
+has not been verified here that it renders the style block and the \code{paint-order}
+property that the Arctic basemap uses for its 103 labels. The first task of Stage~4 renders
+both basemaps and compares them with a browser. Should Qt fail on those features, the
+basemap is converted once to plain presentation attributes, or drawn once to a large
+image.
+
+\paragraph{Design C: a desktop program with FLTK.}
+The wrapper \code{flcpp} of \code{<panj>} already exists, and FLTK 1.4 draws SVG through
+NanoSVG. \emph{For:} a small dependency, already wrapped. \emph{Against:} NanoSVG ignores
+style sheets and text, so the labels of both basemaps are lost unless they are drawn by
+the viewer; lists, panes, and charts need more code than in Qt.
+
+\paragraph{Recommendation.}
+Design A, when the viewer is to start runs as the Java viewer does. Design B, when
+replaying finished runs is enough; it is perhaps a quarter of the work of Design A. The
+decision (D1) can wait until Stage~3 is complete, since both read the same file.
+
+\subsection{Parts of the viewer in Design A}
+
+\begin{itemize}[nosep]
+\item \emph{Map registry.} Reads the descriptors of the folder \code{maps} and gives the
+      projection of each region.
+\item \emph{Replay model.} Reads a replay file and gives the state at an index of the
+      event list: where each transport is and in which state, what is aboard, which
+      serials wait at each node, the access list of each port, the level of each cache,
+      and the routes and missions in force. A transport under way is drawn at the flown
+      fraction of its leg.
+\item \emph{Map view.} The basemap and the marks, with pan, zoom, and selection.
+\item \emph{Event list and play control.} The selected line sets the time; play advances
+      the selection at a chosen number of hours for each second.
+\item \emph{Selection pane.} Lists what is at the selected node or aboard the selected
+      transport.
+\item \emph{Run controls.} Scenario, conditions, run length, seed, and a button that runs
+      the simulation in a worker thread and loads the result.
+\item \emph{Capability chart.} For each time, the sum over delivered serials of the share
+      of capability, by unit and in total, drawn as a line chart. The same series is
+      written as a CSV file for use in other tools.
+\end{itemize}
+The generator dialog of the Java viewer belongs to Stage~8, and the charts of several runs
+(percentiles over seeds) are left to tools that read the CSV files.

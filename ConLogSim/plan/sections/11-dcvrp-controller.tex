@@ -1,0 +1,420 @@
+% =====================================================================
+\clearpage
+\section{DCVRP: The Transport Controller}
+\label{sec:controller}
+
+A transport controller plans for a set of assigned transports and a set of assigned nodes.
+It does three things, each as a binding of the service deconflictor: it books waiting
+serials on transports, it plans supply missions for caches, and it relocates idle
+transports (Section~\ref{sec:relocation}). The controller changes no state of the
+simulation: each planning call returns decisions, and the executor carries them out and
+reports back. \jv{control/TransportController}
+
+\subsection{The deconflictor}
+\label{sec:sd}
+
+The service deconflictor matches requests to servicers greedily. One \emph{scan} takes the
+requests that need service and hold no commitment, in descending order of urgency with ties
+by identifier. For each request, the scan chooses among the servicers that are available,
+not reserved by a live commitment, and feasible for the request, the one with the least
+preference key in lexicographic order; the scan commits that servicer to the request with a
+lease of $\max(h_{\min},\ \phi\,\hat{T})$, where $\hat{T}$ is the estimated completion
+time. A committed servicer is reserved until the commitment is released or its lease
+expires. \code{scanOne} does the same for a single request.
+
+The C++ library \code{svcdecon} of \code{abzar} provides this class, and ConLogSim uses it
+unchanged. The Java class differs in one respect that DCVRP uses: the Java policy receives
+a notice, \code{committed}, immediately after each commitment inside a scan, so that the
+scores of the later requests of the same scan see the effect of the commitment. The C++
+class has no such notice. ConLogSim obtains the same behavior without a change to
+\code{abzar}: each round sorts its requests by urgency and identifier, calls
+\code{scanOne} for each in turn, and applies the effect of the commitment itself before the
+next call. The commitments stay in the ledger until the round releases them, so a servicer
+that was chosen stays reserved for the rest of the round, as in a full scan.
+
+\subsection{Settings and the supply web}
+
+The settings of a controller are listed in Table~\ref{tab:tcsettings}. The \emph{supply
+web} gives each controller three lists of caches: the caches from which it draws
+(\code{drawFrom}), the caches that it keeps filled (\code{refill}), and \code{internal}
+caches, which it both fills and draws from. A controller with empty lists plans no supply
+missions.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Settings of a transport controller, with the Java defaults.}
+\label{tab:tcsettings}
+\begin{tabular}{p{6.1cm} p{2.3cm} p{7.4cm}}
+\toprule
+Setting & Default & Meaning \\
+\midrule
+\code{minWqlReduction} & 0 & least net gain for which a relocation is made \\
+\code{noServiceHorizon} & 500 h & arrival assumed for a serial that no transport can carry \\
+\code{simulatedQueueUrgencyP} & true & urgency of a node by simulated booking (Algorithm~\ref{alg:poolwql}) \\
+\code{resupplyLeadTimeHours} & 8 h & margin added to the lead time of a cache \\
+\code{resupplyRateWindowHours} & 12 h & window of the consumption rate \\
+\code{resupplyPriority} & 1 & priority of resupply drops in the urgency objective \\
+\code{resupplyMultiStopP} & true & a mission may serve several caches \\
+\code{resupplyObjective} & weight-distance & cost of a mission (Section~\ref{sec:evaluate}) \\
+\code{resupplyLeaseFactor} & 1.5 & lease of a mission as a multiple of the work that remains \\
+\code{resupplyDeadheadFactor} & 0 & charge on the empty legs of a new mission \\
+\code{resupplyNetworkDistancesP} & false & network distance in place of great-circle distance \\
+\code{resupplyRefuelAwareP} & false & missions may refuel on the way \\
+\code{resupplyExpectedPortStopHours} & 0 h & hours added at each stop \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Idle transports}
+\label{sec:idle}
+
+\purpose Relocation and resupply may use only a transport that has nothing else to do.
+
+\usage \code{isIdle} is asked for each assigned transport at the start of each round of
+relocation or resupply. The index of waiting serials is rebuilt at the start of each
+planning call.
+
+\flow A serial \emph{waits} at a node when the serial is alive, not in an itinerary, not in
+transit, and not at its destination; the serial is \emph{unreserved} when, in addition, no
+backlog holds it. \jv{control/FleetAvailability.isIdle, buildWaitingIndex}
+
+\begin{algorithm}[H]
+\caption{\code{isIdle}: may relocation or resupply use this transport?}
+\label{alg:isidle}
+\begin{algorithmic}[1]
+\Require transport $t$ of type $v$
+\State \Return false when $t$ is dead or out of service
+\State \Return false when the executor has marked $t$ as committed \Comment{on a ferry or a mission}
+\State \Return false when a relocation of $t$ is recorded as pending
+\State \Return false when $t$ has an itinerary \textbf{or} its backlog is not empty
+\State \Return false when an unreserved waiting serial at the home base of $t$ fits the hold of $t$
+\State \Return true
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Booking serials}
+\label{sec:booking}
+
+\purpose To reserve each waiting serial on a transport based where the serial stands.
+
+\usage The executor calls \code{planDeliveries} at each planning interval for all nodes,
+and for one node when something changes there. The call returns reservations; the executor
+appends each to the backlog of its transport.
+
+\flow Booking considers every transport of the scenario, not only the assigned ones. At
+each node the serials are requests with urgency $p_s c_s$, and the transports based there
+are servicers, available while alive and in service. The serials are booked one at a time
+in order of urgency. The score of a transport for a serial (Algorithm~\ref{alg:delscore})
+treats the reservations of the transport as a queue of round trips, including those made
+earlier in the same call. The preference key is
+\[
+\bigl( \lfloor \hat{a} / 0.1 \rfloor,\ -\lambda \bigr)
+\]
+where $\hat{a}$ is the estimated arrival in hours from now and $\lambda$ the load factor,
+so that within a band of a tenth of an hour the fuller transport is preferred. After each
+booking the commitment is released at once and the kept scores of that transport are
+discarded.
+
+\begin{algorithm}[H]
+\caption{\code{computeScore}: score of transport $t$ for serial $s$ in booking.}
+\label{alg:delscore}
+\begin{algorithmic}[1]
+\Require transport $t$ of type $v$ with home $H$; serial $s$ with destination $d$; time $\tau$
+\Ensure (estimated arrival $\hat{a}$, load factor $\lambda$, round-trip time, reservation), or infeasible
+\State infeasible unless $s$ stands at $H$ and fits the hold of $t$
+\State $E \gets$ candidate first stops of $s$ on $t$ (Algorithm~\ref{alg:candidates}; Algorithm~\ref{alg:longedges} when empty and long itineraries are enabled)
+\State infeasible when $E$ is empty;\quad $M \gets$ head of the first arc of $E$
+\State \emph{on} $\gets$ remaining distance of $s$ from $M$ to $d$ / mean speed (Section~\ref{sec:qwl})
+\State \emph{rtt} $\gets 2 \cdot \text{greatCircle}(H, d) / \text{speed}_v$
+\State $B \gets$ the backlog of $t$ followed by the reservations made for $t$ in this call
+\State $\hat{a} \gets B.$\code{hypoArrivalTime}$(a_s, w_s, \text{\emph{rtt}}) +$ \emph{on}
+\State $\lambda \gets \max\bigl( (a_s + \sum_B a)/A_v,\ (w_s + \sum_B w)/W_v \bigr)$
+\State reservation $\gets (t, s, d, M, a_s, w_s, \text{\emph{rtt}})$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{\code{planDeliveries}: one booking cycle.}
+\label{alg:plandel}
+\begin{algorithmic}[1]
+\Require time $\tau$; optional node to which the cycle is limited
+\Ensure list of reservations
+\State group the transports by home base; group the unreserved waiting serials by node
+\For{each node $n$ with waiting serials and at least one transport based there}
+  \State sort the serials of $n$ by $p_s c_s$, largest first, ties by identifier
+  \For{each serial $s$ in that order}
+    \State $t^* \gets$ the available transport based at $n$ that is feasible for $s$ with the least key
+    \If{$t^*$ exists}
+      \State append the reservation of $(t^*, s)$ to the output and to the pending list of $t^*$
+      \State discard the kept scores of $t^*$
+    \EndIf
+  \EndFor
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{The resupply cycle}
+\label{sec:resupply}
+
+\purpose To decide which transport carries what from which source to which caches.
+
+\usage The executor calls \code{observe} every hour, so that the rates of
+Section~\ref{sec:forecast} are current, and \code{planResupply} at each planning interval of
+the controller. The call returns the missions decided; the executor starts each.
+
+\flow The cycle has four parts: forecast, assignment in rounds, improvement of the order of
+stops, and publication.
+
+\begin{algorithm}[H]
+\caption{\code{planResupply}: one resupply planning cycle.}
+\label{alg:planresupply}
+\begin{algorithmic}[1]
+\Require time $\tau$
+\Ensure list of published missions
+\State drop pending missions whose transport is dead or whose lease has expired; drop pending relocations that have ended
+\State rebuild the index of waiting serials; begin a new cycle workspace
+\State \fcall{buildResupplyWork}{$\tau$} \Comment{Algorithm~\ref{alg:work}: parcels, urgencies, due times}
+\State \emph{sources} $\gets$ caches of \code{drawFrom} $\cup$ \code{internal} that hold stock; an internal cache that has a parcel is excluded
+\Repeat \Comment{rounds}
+  \State \emph{idle} $\gets$ assigned transports that pass \fcall{isIdle}{}; \textbf{stop} when empty
+  \State \emph{requests} $\gets$ caches that still have a parcel; \textbf{stop} when empty
+  \State \emph{assigned} $\gets$ \fcall{resupplyRound}{\emph{requests}, \emph{idle}} \Comment{Algorithm~\ref{alg:round}}
+\Until{\emph{assigned} is empty}
+\For{each mission under construction, in order of transport name}
+  \State replace it by \fcall{improveStopOrder}{mission} when that exists (three or more stops, multi-stop enabled)
+  \State give the mission a number; record it as pending with planned end $\tau + T$ and lease end $\tau + 1.5\,T$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Forecast: the work of a cycle}
+
+\purpose To decide which caches ask for service, how urgently, and for what.
+
+\usage Step 3 of Algorithm~\ref{alg:planresupply}.
+
+\flow The stock of a cache is counted as its level plus what pending missions will still
+bring (Section~\ref{sec:reports}), so that a cache is not served twice. The lead time of a
+cache is the distance from the nearest source divided by the mean speed of the assigned
+transports whose type the port of the cache admits, plus the margin. A cache asks for
+service when its nearest breach falls within its lead time.
+\jv{TransportController.buildResupplyWork, resupplyLeadTime}
+
+\begin{algorithm}[H]
+\caption{\code{buildResupplyWork}: parcels, urgencies, and due times of a cycle.}
+\label{alg:work}
+\begin{algorithmic}[1]
+\Require time $\tau$; rates from the observer; \emph{incoming} by cache from pending missions
+\For{each cache $c$ of \code{refill} $\cup$ \code{internal}}
+  \State \emph{stock} $\gets$ levels of $c$ $+$ \emph{incoming}$[c]$
+  \State $\bar{v} \gets$ mean speed over the assigned transports whose type the node of $c$ admits
+  \State $\ell \gets$ margin, when no such transport or no source exists; else (least distance from a source to $c$)$/\bar{v}$ $+$ margin
+  \State \emph{defs} $\gets$ \fcall{deficits}{\emph{stock}, minimum, maximum, rate of $c$, $\ell$};\quad $b \gets$ the least time to breach in \emph{defs}
+  \State \textbf{continue} when \emph{defs} is empty \textbf{or} $b > \ell$
+  \State parcel of $c \gets$ the refill quantities of \emph{defs}, each rounded up to its grain; \textbf{continue} when empty
+  \State urgency of $c \gets -b$;\quad due time of $c \gets \tau + \max(0, b)$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Cutting a portion}
+
+\purpose A transport that is offered a cache takes the largest piece of the parcel that
+fits the hold that its mission has left, with the mix of items unchanged. The Java code
+names the piece with the class \code{BiteCutter}; this plan calls the piece a
+\emph{portion}.
+
+\usage Called when a splice is scored (Algorithm~\ref{alg:trysplice}).
+
+\flow The scale $\beta$ is the largest fraction of the residual parcel that fits in both
+area and weight. A portion smaller than $10^{-6}$ in both area and weight is refused. A
+residual with an item that has a grain is divided by Algorithm~\ref{alg:splitgrain}.
+\jv{control/BiteCutter.cut, rebook}
+
+\begin{algorithm}[H]
+\caption{\code{cut}: the portion of a residual parcel that a transport can add.}
+\label{alg:cut}
+\begin{algorithmic}[1]
+\Require type $v$; drops already planned for the transport; \emph{residual} manifest of the cache
+\Ensure (\emph{piece}, \emph{remainder}), or none
+\State $(a_u, w_u) \gets$ area and weight of the planned drops;\quad $(a_r, w_r) \gets$ area and weight of \emph{residual}
+\State $\beta \gets \min\bigl(1,\ \max(0, A_v - a_u)/a_r,\ \max(0, W_v - w_u)/w_r \bigr)$ \Comment{a term with a zero divisor is omitted}
+\State \Return none when $\beta a_r < 10^{-6}$ \textbf{and} $\beta w_r < 10^{-6}$
+\State \Return (\emph{residual}, empty) when $\beta \ge 1$
+\If{some item of \emph{residual} has a grain}
+  \State (\emph{piece}, \emph{remainder}) $\gets$ \fcall{splitByGrain}{\emph{residual}, $\beta$};\quad \Return none when \emph{piece} is negligible
+\Else
+  \State \emph{piece} $\gets \beta\,\cdot$ \emph{residual};\quad \emph{remainder} $\gets (1-\beta)\,\cdot$ \emph{residual}
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+After a portion is assigned, the remainder becomes the parcel of the cache again, under the
+same name and due time. Quantities below one grain are removed first, and a remainder that
+is negligible removes the cache from the requests of the cycle.
+
+\subsection{Scoring a splice}
+\label{sec:splice}
+
+\purpose To find the best way for one transport to serve one more cache, and its cost.
+
+\usage This is the policy of the resupply binding: a transport is feasible for a cache when
+a splice exists, the preference key is the cost per unit of weight delivered, and the completion time
+is that of the resulting mission. Scores are kept by (transport, cache) within a cycle.
+
+\flow A transport with no mission chooses a source, i.e., the nearest candidate that holds
+the whole load, or else the nearest that holds any item of it
+(Algorithm~\ref{alg:selsource}), and plans home, source, cache, home. A
+transport with a mission keeps its source, and the cache is tried at every position among
+its stops. A mission books only what its source holds: the residual is capped by the stock
+of the source before the portion is cut, and the part that the source lacks returns to the
+parcel. The cost of an insertion is the increase of the objective; a new mission is charged
+its whole objective plus, when the factor $\kappa$ is positive, a charge
+$\kappa\, W_v\, (\text{first leg} + \text{last leg})$ for its empty legs.
+\jv{TransportController.trySplice, selectSource, sourcedBite, newRun, bestInsertion}
+
+\begin{algorithm}[H]
+\caption{\code{trySplice}: add a portion of the parcel of cache $c$ to the mission of transport $t$.}
+\label{alg:trysplice}
+\begin{algorithmic}[1]
+\Require transport $t$ of type $v$; its mission under construction $m$ (or none); cache $c$; time $\tau$
+\Ensure (cost per unit of weight, completion time, piece, remainder, new mission), or infeasible
+\State infeasible when $m$ already drops at $c$, or $c$ has no parcel, or ($m$ exists and multi-stop is disabled)
+\State $(P, \cdot) \gets$ \fcall{cut}{$v$, drops of $m$, parcel of $c$}; infeasible when none
+\State \emph{src} $\gets$ source of $m$ when $m$ exists, else \fcall{selectSource}{$v, c, P$}; infeasible when none
+\State \emph{held} $\gets$ parcel of $c$ capped item by item at the stock of \emph{src}, rounded down to the grain
+\If{\emph{held} is less than the parcel}
+  \State $(P, \text{\emph{rem}}) \gets$ \fcall{cut}{$v$, drops of $m$, \emph{held}}; infeasible when none;\quad \emph{rem} $\gets$ \emph{rem} $+$ (parcel $-$ \emph{held})
+\EndIf
+\If{$m$ is none}
+  \State $(J, m') \gets$ \fcall{evaluate}{$t$, \emph{src}, $[c]$, $\{c: P\}$}; infeasible when none;\quad $J \gets J +$ charge for the empty legs
+\Else
+  \State $J_0 \gets$ objective of \fcall{evaluate}{$t$, \emph{src}, stops of $m$, drops of $m$}
+  \State $(J', m') \gets$ the least-objective \fcall{evaluate}{} over every position of $c$ among the stops of $m$; infeasible when none
+  \State $J \gets J' - J_0$
+\EndIf
+\State cost per unit weight $\gets J /$ weight of $P$ (area when the weight is negligible)
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{\code{selectSource}: the source cache for a new mission.}
+\label{alg:selsource}
+\begin{algorithmic}[1]
+\Require type $v$; requesting cache $c$; load $P$; the source candidates of the cycle
+\For{each candidate $k \ne c$, in order of name}
+  \State \textbf{continue} when $k$ holds none of the items of $P$
+  \State $\delta \gets$ distance from $k$ to $c$ for $v$; when unreachable and the controller is refuel-aware, the length of the fuel chain
+  \State \textbf{continue} when $\delta$ is \code{NET\_INF}
+  \State keep $k$ as \emph{bestFull} when $k$ holds all of $P$ and $\delta$ is the least such so far
+  \State keep $k$ as \emph{bestAny} when $\delta$ is the least so far
+\EndFor
+\State \Return \emph{bestFull} when it exists, else \emph{bestAny}, else none
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{One round}
+
+\purpose To let missions grow by one cache at a time, with every decision made against the
+fuel that earlier decisions of the cycle have reserved.
+
+\usage The loop of Algorithm~\ref{alg:planresupply}. The relocation planner runs its rounds
+by the same loop with its own requests and policy.
+
+\flow Within a round each transport is committed to at most one cache. When a transport is
+committed, its new mission is installed at once, so that the fuel that the mission reserves
+is deducted from the stock that later scores of the round may plan on; kept scores of other
+transports that burn the same fuel and draw at a node where the reservation grew are
+discarded. At the end of the round the commitments are released, each remainder is booked
+back, and the kept scores that name the transport or the cache are discarded.
+
+\begin{algorithm}[H]
+\caption{\code{resupplyRound}: one round of assignment.}
+\label{alg:round}
+\begin{algorithmic}[1]
+\Require requests (caches with urgency), idle transports
+\Ensure the list of (transport, cache) pairs assigned in this round
+\For{each cache $c$ in order of urgency, largest first, ties by identifier}
+  \State $t^* \gets$ the idle transport, not yet committed in this round, with a feasible \fcall{trySplice}{} and the least cost per unit of weight
+  \If{$t^*$ exists}
+    \State commit $t^*$ to $c$;\quad install the mission of the splice as the mission under construction of $t^*$
+    \State discard the kept scores of other transports that draw the same fuel at a node where the draw of $t^*$ grew
+  \EndIf
+\EndFor
+\For{each pair $(t, c)$ committed}
+  \State release the commitment;\quad book the remainder of the splice back as the parcel of $c$
+  \State discard the kept scores that name $t$ or $c$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Improving the order of stops}
+
+\purpose To shorten a mission with three or more stops.
+
+\usage Applied to each mission after the rounds.
+
+\flow The closed tour through the source and the caches is improved by alternating 2-opt and
+3-opt exchanges on the matrix of distances between the stops (network distances, or
+fuel-chain lengths where a pair is not directly reachable). The new order replaces the old
+when the mission evaluated in the new order exists and its objective is not greater. The
+Java code uses \code{ApproxTSP23.improve23} with 11 iterations; the C++ version uses the
+tour improver of \code{lsbase}, which takes a distance matrix (Section~\ref{sec:gaps}).
+\jv{control/StopOrderImprover.improve}
+
+\begin{algorithm}[H]
+\caption{\code{improveStopOrder}: reorder the caches of a mission.}
+\label{alg:improve}
+\begin{algorithmic}[1]
+\Require mission $m$ with source and caches $c_1 \ldots c_n$; time $\tau$; cycle
+\State $d[i][j] \gets$ distance between stops $i$ and $j$, with the source as stop 0;\quad \Return none when a pair is unreachable
+\State \emph{tour} $\gets$ 2-opt and 3-opt improvement of the tour $0, 1, \ldots, n, 0$ over $d$
+\State \emph{order} $\gets$ the caches in the order of \emph{tour}, starting after stop 0;\quad \Return none when unchanged
+\State $(J_0, \cdot) \gets$ \fcall{evaluate}{$m$ in the old order};\quad $(J_1, m_1) \gets$ \fcall{evaluate}{$m$ in \emph{order}}
+\State \Return $m_1$ when both exist and $J_1 \le J_0$, else none
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Reports from the executor}
+\label{sec:reports}
+
+\purpose A published mission is recorded as \emph{pending} until it ends, so that its
+transport is not planned again and its drops count as incoming stock.
+
+\usage The executor calls these functions as a mission proceeds. A report that names a
+mission that is not pending is ignored.
+
+\flow The record of a pending mission holds the planned end, the end of the lease, the
+number of drop visits reported, and, once loaded, what each visit still has to deliver.
+\jv{TransportController.missionLoaded, missionDelivered, missionEnded,
+FleetAvailability.incomingByCache}
+
+\begin{algorithm}[H]
+\caption{Reports about a pending mission, and the stock that it will still bring.}
+\label{alg:reports}
+\begin{algorithmic}[1]
+\Function{missionLoaded}{id, allocation} \Comment{allocation from Algorithm~\ref{alg:allocate}}
+  \State outstanding$[k] \gets$ allocation$[k]$ for each drop visit $k$
+\EndFunction
+\Function{missionDelivered}{id, visit $k$, accepted manifest or \emph{all}, time $\tau$}
+  \State outstanding$[k] \gets$ outstanding$[k]$ $-$ accepted (empty when all was accepted)
+  \State visits reported $\gets \max(\text{visits reported},\ k + 1)$
+  \State lease end $\gets \tau + 1.5 \cdot \max(0,\ \text{planned end} - \text{planned arrival at visit } k)$
+\EndFunction
+\Function{missionEnded}{id}
+  \State remove the pending record \Comment{the transport may be planned again}
+\EndFunction
+\Function{incomingByCache}{}
+  \For{each pending mission, each drop visit $k$ at cache $c$}
+    \State add to incoming$[c]$: outstanding$[k]$ when loaded; else the planned drop when visit $k$ is not yet reported
+  \EndFor
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Change of port access}
+
+\code{notifyPortAccess(port)} returns the assigned transports whose itinerary has a
+destination stop at a port that no longer admits their type. The executor replans each
+(Section~\ref{sec:openjaw}). \jv{TransportController.notifyPortAccess}

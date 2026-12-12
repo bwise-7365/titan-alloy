@@ -1,0 +1,100 @@
+% =====================================================================
+\clearpage
+\section{Layering: Present and Planned}
+\label{sec:layering}
+
+Figure~\ref{fig:layers} shows three bodies of code side by side. The rows give the role of
+a layer, and a box in one row has the same role as the boxes beside it. An arrow means
+that the upper box uses the lower one; a box may also use any box below those to which its
+arrows point.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{logsim-layers}
+\caption[The layering of the Java system, of \code{abzar}, and of ConLogSim as planned]{The
+layering of the Java system (left), of the C++ libraries of \code{abzar} (middle), and of
+ConLogSim as planned (right). ConLogSim adds four libraries and two programs, and uses the
+scheduler and the deconflictor of \code{abzar} unchanged. The library \code{dcvrp} does
+not use the scheduler, as the Java DCVRP does not use DESim.}
+\label{fig:layers}
+\end{figure}
+
+\subsection{The Java system}
+
+The Java system has five modules in four layers.
+\begin{itemize}[nosep]
+\item \emph{NWUtilities} is the base: shortest paths (A*, Floyd--Warshall), an approximate
+      solver for the traveling salesman problem, units and great-circle distance, and
+      logging.
+\item \emph{ServiceDecon} holds the service deconflictor and depends on nothing else.
+\item \emph{DESim} is the discrete event simulation. Its packages are layered in turn:
+      \code{BaseSim} (scheduler, events, entities, queue server), \code{BasicADS}
+      (airframes, missiles, radar, routes, damage), and \code{IADS} (air defense units and
+      their command nodes).
+\item \emph{DCVRP} is the planning library. It uses NWUtilities and ServiceDecon and must
+      not use DESim, so that hosts other than DESim can use it.
+\item \emph{LogAdj} is the middleware between DCVRP and DESim, with a viewer and charts.
+      Of DESim it uses only the scheduler, the entity classes, and the queue server.
+\end{itemize}
+
+\subsection{The \code{abzar} libraries}
+
+The folder \code{<panj>/abzar} builds static libraries with CMake. Those that ConLogSim uses
+are: \code{abzar} (random numbers, numbered objects, exceptions, a CSV reader);
+\code{dgraph} (Dijkstra, A*, tour improvement); \code{svcdecon} (the deconflictor, which by
+its include path cannot see the scheduler); \code{desim} (scheduler, events, entities, the
+queue server, vectors and intercept geometry, and the entity that runs a deconflictor
+periodically); \code{indexing} (typed indices); and \code{logx} (logging, available and not
+required). The air defense vignettes, \code{iadsworld} and \code{iadshier}, are sources of
+the demonstration program and are in no library.
+
+\subsection{ConLogSim as planned}
+
+ConLogSim has four libraries and two programs, with these rules of dependence.
+\begin{itemize}[nosep]
+\item \code{lsbase} holds what the Java system takes from NWUtilities and \code{abzar}
+      lacks. It uses \code{abzar} and \code{dgraph}.
+\item \code{dcvrp} holds the planners of Sections~\ref{sec:data} to \ref{sec:scenario}.
+      It uses \code{lsbase} and \code{svcdecon}. It does not use \code{desim}, and its
+      include path does not contain the folder of \code{desim}, so that the rule is
+      checked by the compiler, as \code{abzar} does for \code{svcdecon}.
+\item \code{ads} holds the air defense entities (Stage~7). It uses \code{desim} and
+      \code{svcdecon} and does not use \code{dcvrp}.
+\item \code{logadj} holds the entities that execute plans, the adjudicator, and the writer
+      of the replay file. It uses \code{dcvrp} and \code{desim}, and, from Stage~7,
+      \code{ads}.
+\item \code{logsim} is the batch runner: it reads a scenario folder and settings, runs one
+      or more seeds, and writes the replay file and a summary of each run.
+\item \code{logsimviz} is the viewer (Section~\ref{sec:viewer}).
+\end{itemize}
+
+\subsection{Folders and build}
+
+\begin{verbatim}
+<logsim>/
+  CMakeLists.txt
+  plan/                   this plan, its sections and figures
+  libsrc/lsbase/          geodesy, all-pairs paths, tour improver, reader
+  libsrc/dcvrp/           data, reach, itinerary, builder, mission, controller
+  libsrc/ads/             air defense entities (Stage 7)
+  libsrc/logadj/          entities, adjudicator, settings, replay writer
+  src/logsim.cpp          batch runner
+  src/viz/                viewer (Stage 4)
+  maps/                   for each region: an SVG basemap and a descriptor
+\end{verbatim}
+
+The build is one CMake project in C++20. The project takes the path of \code{abzar} as a
+cache variable and adds that folder with \code{add\_subdirectory}, with a binary folder of
+its own and \code{EXCLUDE\_FROM\_ALL}, so that only the libraries that ConLogSim links are
+built and the demonstration programs are not. ConLogSim does not link the library \code{mb2}
+of \code{abzar}, which replaces the global allocation operators. Scenario folders are read
+where they are; the runner takes the path of a configuration file as an argument.
+
+\subsection{Names in place of strings}
+
+The Java code keys every table by name and sorts the names whenever a fixed order matters.
+The C++ version gives each node, arc, type, vehicle, serial, item, and cache an index when
+the scenario is loaded, in ascending order of name, with the typed indices of the
+\code{abzar} library \code{indexing}. A loop in order of index is then a loop in order of
+name, the tables are vectors, and the arc between two nodes in a domain is found by a
+lookup where the Java code scans every arc. Names remain in the files and in the output.

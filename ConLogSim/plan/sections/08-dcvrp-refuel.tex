@@ -1,0 +1,187 @@
+% =====================================================================
+\clearpage
+\section{DCVRP: Itineraries That Refuel}
+\label{sec:refuel}
+
+When the setting \code{longItineraryFactor} $f$ is positive, a round trip may be as long as
+$f$ tanks and the transport refuels on the way. The builder then works in two layers. The
+\emph{cargo route} holds only the stops that pick up or drop cargo. \emph{Materialization}
+turns a cargo route into a route that can be flown, by inserting refuel stops into each leg
+that the tank cannot cover. A candidate cargo route is accepted only when a materialized
+copy of it is valid. \jv{routing/ItineraryBuilder (the methods named Long, fuelChain,
+materializeRefuels), routing/FuelChainRouter.detourAcceptable}
+
+\subsection{Table of fuel chains}
+
+\purpose To give, for one type and one domain, the shortest way between any two fuel ports
+by hops of at most one tank.
+
+\usage Read by the chain search of Algorithm~\ref{alg:fuelchain}. The table is rebuilt when
+the set of usable fuel ports differs from the set with which the table was built.
+
+\flow The usable fuel ports are the fuel ports of the type (Algorithm~\ref{alg:fuelprims})
+that admit the type. A direct hop between two of them counts when an arc of the domain
+joins them and is no longer than one tank. The Floyd--Warshall closure gives the length and
+the next port for each pair.
+
+\begin{algorithm}[H]
+\caption{\code{fuelChainTable}: shortest paths between the fuel ports of a type.}
+\label{alg:fueltable}
+\begin{algorithmic}[1]
+\Require type $v$, domain $m$
+\Ensure ports $F$, matrices \emph{len} and \emph{next}
+\State $F \gets \{ n : n \text{ is a fuel port of } v \text{ and admits } v \}$, in order of name
+\State \Return the kept table when it was built for the same $F$
+\For{each ordered pair of distinct ports $(i, j)$ of $F$}
+  \State $d[i][j] \gets |\text{arc}_m(i, j)|$ when the arc exists and its length $\le R_v$, else $\infty$
+\EndFor
+\State $(\text{\emph{len}}, \text{\emph{next}}) \gets$ Floyd--Warshall closure of $d$;\quad keep the table with $F$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Detour bound}
+
+A chain of length $L$ with $k$ refuel stops between nodes $a$ and $b$ is acceptable when
+\[
+L \le \max\bigl( 2\, d_{\mathrm{dir}},\ \ \text{greatCircle}(a,b) + 0.5\, R_v\, k \bigr)
+\]
+where $d_{\mathrm{dir}}$ is the length of the direct route. When no direct route exists the
+first term is absent. The fraction 0.5 is the setting \code{maxRefuelDiversionFraction}.
+
+\subsection{Fuel chain for one leg}
+
+\purpose To find the shortest way to fly from $a$ to $b$ with the reach $x_0$ now in the
+tank, refuelling where needed.
+
+\usage Called by materialization for a leg that is longer than the reach, and by the
+candidate search of Algorithm~\ref{alg:longedges}.
+
+\flow The direct arc is the first candidate when the reach covers it. Every other candidate
+has the form $a \to f_1 \leadsto f_2 \to b$: a first port within the present reach, the
+tabulated path to a second port, and a last hop of at most one tank. A candidate is kept
+when it is shorter than the best so far, every refuel stop on it can fill the tank
+(\code{canFill} of Algorithm~\ref{alg:fuelprims}: the first stop is reached on $x_0$, each
+later stop on a full tank), and the candidate passes the detour bound.
+
+\begin{algorithm}[H]
+\caption{\code{fuelChain}: refuel chain for one leg of a serial itinerary.}
+\label{alg:fuelchain}
+\begin{algorithmic}[1]
+\Require nodes $a$, $b$; reach $x_0$; type $v$; domain $m$; planned draws $D$
+\Ensure list of nodes from $a$ to $b$, or none
+\State \emph{best} $\gets [a, b]$ when $\text{arc}_m(a,b)$ exists with length $\le x_0$, else none
+\State $(F, \text{\emph{len}}, \text{\emph{next}}) \gets$ \fcall{fuelChainTable}{$v, m$}
+\For{each $f_1 \in F$, $f_1 \ne a$, with $\text{arc}_m(a, f_1)$ of length $\le x_0$}
+  \For{each $f_2 \in F$ with $\text{\emph{len}}[f_1][f_2] < \infty$}
+    \State \emph{tail} $\gets 0$ when $f_2 = b$, else $|\text{arc}_m(f_2, b)|$; \textbf{continue} when the arc is missing or longer than $R_v$
+    \State $L \gets |\text{arc}_m(a, f_1)| + \text{\emph{len}}[f_1][f_2] + \text{\emph{tail}}$; \textbf{continue} when $L \ge |\text{\emph{best}}|$
+    \State \emph{chain} $\gets a$, the path $f_1 \ldots f_2$ read from \emph{next}, $b$
+    \If{each stop of \emph{chain} satisfies \fcall{canFill}{} \textbf{and} \emph{chain} passes the detour bound}
+      \State \emph{best} $\gets$ \emph{chain}
+    \EndIf
+  \EndFor
+\EndFor
+\State \Return \emph{best}
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Materialization}
+
+\purpose To insert the refuel stops that a cargo route needs, and to record the fuel that
+each stop plans to take.
+
+\usage Called on a copy of each candidate cargo route, and on the final route.
+
+\flow The route is walked with the reach of the tank. A leg within the reach is flown; when
+its destination is a fuel port the tank is topped off there and the stop is marked, with
+the planned quantity for a type with fuel accounting. A leg beyond the reach is replaced by
+its fuel chain: each intermediate port of the chain is spliced into the leg, and the walk
+resumes at the same index, so that the new shorter legs are flown and marked by the first
+case. The walk fails when a leg has no chain.
+
+\begin{algorithm}[H]
+\caption{\code{materializeRefuels}: insert and mark refuel stops.}
+\label{alg:materialize}
+\begin{algorithmic}[1]
+\Require itinerary, type $v$, departure reach $x$
+\Ensure true when the route can be flown; the itinerary is changed in place
+\State $D \gets$ empty map of planned draws;\quad $i \gets 0$
+\While{$i <$ number of legs}
+  \If{$|\text{leg}_i| \le x$}
+    \State $x \gets x - |\text{leg}_i|$;\quad $n \gets$ node of leg$_i$.dst;\quad $i \gets i + 1$
+    \If{$n$ is a fuel port of $v$}
+      \State without fuel accounting: $x \gets R_v$; mark the stop at $n$ as a refuel stop
+      \State with it: $\tau \gets$ \fcall{planTopOff}{$v, n, x, D$};\ $x \gets$ \code{tankAfter}$(x, \tau)$; mark the stop with quantity $\tau$, or clear its mark when $\tau = 0$
+    \EndIf
+  \Else
+    \State \emph{chain} $\gets$ \fcall{fuelChain}{leg$_i$.src, leg$_i$.dst, $x, v$, domain of leg$_i$, $D$}
+    \State \Return false when \emph{chain} is none or has no intermediate port
+    \State splice each intermediate port of \emph{chain}, in order, into the leg (Algorithm~\ref{alg:splice})
+  \EndIf
+\EndWhile
+\State \Return true
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Candidate first stops with refuelling}
+
+\purpose To list the first stops of a serial that a transport can reach and return from
+only by refuelling.
+
+\usage Called for a serial that has no candidate under Algorithm~\ref{alg:candidates}.
+
+\flow Drop admission is the same as before, with the length limit in place of one tank. An
+admitted neighbor is kept when a fuel chain leads out to it from the departure reach, a
+fuel chain leads back from the reach on arrival, and the two together are within the length
+limit. The arcs are ranked as in Algorithm~\ref{alg:candidates}.
+
+\begin{algorithm}[H]
+\caption{\code{computeLongEdgeSet}: candidate first stops reached by refuelling.}
+\label{alg:longedges}
+\begin{algorithmic}[1]
+\Require transport of type $v$ at home $H$, serial $s$, length limit $\Lambda$
+\Ensure set of arcs out of $H$
+\State $x_0 \gets$ \fcall{departReach}{transport}
+\For{each neighbor $M$ of $H$ that \fcall{dropRejection}{$v, M_v, H, M, s, \Lambda$} admits, each domain $m \in M_v$}
+  \State $e \gets \text{arc}_m(H, M)$; \textbf{continue} when it does not exist
+  \State $D \gets$ empty map;\quad \emph{out} $\gets$ \fcall{fuelChain}{$H, M, x_0, v, m, D$}; \textbf{continue} when none
+  \State $x \gets$ ($R_v$ when \emph{out} has an intermediate port, else $x_0$) $-$ the length of the last hop of \emph{out}
+  \State $x \gets$ reach after a top-off at $M$ when $M$ is a fuel port of $v$
+  \State \emph{back} $\gets$ \fcall{fuelChain}{$M, H, x, v, m, D$}; \textbf{continue} when none
+  \State add $e$ when $|\text{\emph{out}}| + |\text{\emph{back}}| \le \Lambda$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Building the route}
+
+\purpose The refuel-aware counterpart of Algorithms~\ref{alg:fromsorted} and
+\ref{alg:bestsplice}.
+
+\usage \code{planFromBacklog} calls \code{buildLongItinerary} when
+\code{longItineraryFactor} is positive.
+
+\flow The construction is that of Section~\ref{sec:fromsorted} with three differences. The
+candidates of a serial are those of Algorithm~\ref{alg:candidates} and, when that list is
+empty, those of Algorithm~\ref{alg:longedges}. The limit on the length of a detour is the
+length limit $\Lambda$ in place of one tank. A candidate route, including the first round
+trip, is accepted by \code{longCandidateOK} in place of the plain feasibility check. When
+all serials have been tried, the final cargo route is materialized and timed.
+
+\begin{algorithm}[H]
+\caption{\code{longCandidateOK}: accept a cargo route when a materialized copy is valid.}
+\label{alg:longok}
+\begin{algorithmic}[1]
+\Require candidate itinerary $c$, transport of type $v$, time $t$
+\State $p \gets$ copy of $c$
+\State \Return false when \fcall{materializeRefuels}{$p, v$, \fcall{departReach}{transport}} fails
+\State \fcall{setLoadsAndTimes}{$p$, transport, $t$}
+\State \Return $p$ is well formed \textbf{and} $p$ is feasible
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Simplification for C++.}
+The Java code holds the two builders as separate methods that differ only in the three
+points above. The C++ version writes the construction once, with the length limit and the
+acceptance test as parameters: for a route on one tank the limit is $R_v$ and the test is
+the plain validity check.
