@@ -8,16 +8,22 @@ aji is written in Java 17 and uses only the JDK. It reads Java 17 or C++ source,
 
 The published M-score has three ingredients: a file dependency graph, a division of the files into **layers** and **modules**, and the formula. aji reproduces the formula exactly; the self-test confirms every worked example in the paper that the text allows to be rebuilt. The other two ingredients differ from the authors' setup.
 
-1. **Dependencies.** The authors extracted dependencies with Understand, a commercial tool. aji finds type references and imports in Java, and `#include` lines in C++ (Section 5).
+1. **Dependencies.** The authors extracted dependencies with Understand, a commercial tool. aji finds type references and imports in Java, and `#include` lines in C++ (Section 6).
 2. **Layers and modules.** The authors built layers with the Design Rule Hierarchy (DRH) clustering in their DV8 tool. That clustering method is the subject of a Drexel University patent application (US 2013/0219362), so aji does **not** implement it. aji takes the layers instead from one of two sources:
    - **Declared layers** (the main use): you state which folders form which layer, following your own architecture.
-   - **Derived layers** (a fallback): a textbook longest-path layering of the dependency graph (Section 6).
+   - **Derived layers** (a fallback): a textbook longest-path layering of the dependency graph (Section 7).
 
    In both cases the modules of a layer are its *weakly connected components*: files of one layer that are linked, in either direction, by dependencies within that layer.
 
 Scores from aji are therefore comparable with one another, for one project over time or between projects measured the same way. They are not directly comparable with the paper's published scores.
 
-## 2. Building
+## 2. Intellectual Property
+
+The M-score formula itself belongs to no one. Under United States law an abstract idea, an algorithm or a mathematical formula cannot be patented: the Supreme Court held so for an algorithm in [*Gottschalk v. Benson*, 409 U.S. 63 (1972)](https://www.law.cornell.edu/supremecourt/text/409/63), and set the present test in [*Alice Corp. v. CLS Bank International*, 573 U.S. 208 (2014)](https://www.law.cornell.edu/supremecourt/text/13-298). Copyright protects the text of a paper or a program, not the method it describes: [*Baker v. Selden*, 101 U.S. 99 (1879)](https://www.law.cornell.edu/supremecourt/text/101/99), now written into [17 U.S.C. § 102(b)](https://www.law.cornell.edu/uscode/text/17/102). An algorithm can be protected as a trade secret, but only while it is kept secret. The owner must take reasonable measures to keep it so; perfect secrecy is not required ([18 U.S.C. § 1839(3)](https://www.law.cornell.edu/uscode/text/18/1839)). The protection does not reach someone who finds the method by fair means, such as independent derivation or reverse engineering ([*Kewanee Oil Co. v. Bicron Corp.*, 416 U.S. 470 (1974)](https://www.law.cornell.edu/supremecourt/text/416/470)), and an owner who discloses the secret publicly loses it ([*Ruckelshaus v. Monsanto Co.*, 467 U.S. 986 (1984)](https://www.law.cornell.edu/supremecourt/text/467/986)). None of this applies to a published method such as the M-score. This is why aji may reproduce the published formula. The limit is that a concrete process that applies a formula can be patented as a whole ([*Diamond v. Diehr*, 450 U.S. 175 (1981)](https://www.law.cornell.edu/supremecourt/text/450/175)); a patent application may claim such a process, and since DRH clustering is the subject of one, aji leaves it out. 
+
+A secret that someone else takes and publishes is a harder case, and what follows is not verified. The general rule appears to be that information that has become generally known ceases to be a trade secret, even when a wrongdoer made it known. The owner keeps a claim for damages against the person who took and published it. Courts weigh how widely the information spread: a posting removed quickly and seen by few may leave the protection in place, while wide copying on the Internet usually ends it. The case usually cited is *DVD Copy Control Ass'n v. Bunner* (California Court of Appeal, 2004), on the DeCSS program; its text could not be retrieved for this note, and the summary above has not been checked against it.
+
+## 3. Building
 
 **IntelliJ.** Open the `aji` folder as a project. The project expects a JDK named `corretto-17`. If yours has another name, choose it under *File > Project Structure > Project > SDK*. Six run configurations are included:
 
@@ -27,7 +33,7 @@ Scores from aji are therefore comparable with one another, for one project over 
 | `aji on aji` | scores aji's own source |
 | `aji on hexkrieg` | scores `..\..\..\..\HexKrieg` |
 | `aji on expert-goggles` | scores `..\..\..\..\expert-goggles` |
-| `aji test hexkrieg` | scores HexKrieg, then checks the outputs and the rules of HexKrieg's architecture (Section 7) |
+| `aji test hexkrieg` | scores HexKrieg, then checks the outputs and the rules of HexKrieg's architecture (Section 8) |
 | `aji test expert-goggles` | the same for expert-goggles |
 
 Each runs with the `aji` folder as the working directory. Reports go to `aji-out\<name>\`.
@@ -43,7 +49,7 @@ java -cp out\cli aji.app.HexKriegTest
 java -cp out\cli aji.app.ExpertGogglesTest
 ```
 
-## 3. Running
+## 4. Running
 
 ```text
 aji INPUT.xml [options]
@@ -58,37 +64,37 @@ aji INPUT.xml [options]
   --out DIR              output folder (default: aji-out/NAME)
   --top K                modules listed in the report (default 25)
   --explain K            modules for which the report explains the loss
-                         (default 3; 0 for none; Section 8)
+                         (default 3; 0 for none; Section 9)
   --measures all|mscore  report the four measures beside the M-score and the moves
-                         tried (default), or the M-score alone (Section 11)
+                         tried (default), or the M-score alone (Section 12)
   --group folder|component|top|layer   how files are grouped for the direction and
                          partition-fit measures (default: folder for Java, component
-                         for C++; Section 11)
+                         for C++; Section 12)
   --findings off|report|fixes   read the text of the project as well (default off;
-                         Section 12)
-  --rule ID[,ID]         run these rules alone (Section 12)
-  --provenance none|git|FILE    who wrote each line (default none; Section 12)
+                         Section 13)
+  --rule ID[,ID]         run these rules alone (Section 13)
+  --provenance none|git|FILE    who wrote each line (default none; Section 13)
   --adopted DATE         the date before which every line counts as a person's
   --calibration FILE     weigh the rules as another run's calibration.csv states
   --profile DATE|now     also write the style profile of the files as they stood before
-                         DATE, or as they stand (Section 13)
-  --baseline FILE[,FILE] the style profiles to compare with (Section 13)
-  --ai-profile FILE[,FILE]  profiles of lines recorded as AI-written (Section 14)
+                         DATE, or as they stand (Section 14)
+  --baseline FILE[,FILE] the style profiles to compare with (Section 14)
+  --ai-profile FILE[,FILE]  profiles of lines recorded as AI-written (Section 15)
   --threshold X          the evidence at which a function is judged (default 4)
   --quiet                do not print the report on the console
 ```
 
-The main class is `aji.app.Main`. It writes five files in the output folder, and more with `--findings` (Section 12):
+The main class is `aji.app.Main`. It writes five files in the output folder, and more with `--findings` (Section 13):
 
-- `report.txt`: the report, also printed on the console (Sections 8 and 11);
+- `report.txt`: the report, also printed on the console (Sections 9 and 12);
 - `modules.csv`: one row per module with every term of the formula, at full precision;
 - `measures.csv`: one row per grade (the M-score and the four measures), for trend tracking;
-- `moves.csv`: every move tried, in rank order, with the grades after it (Section 11);
+- `moves.csv`: every move tried, in rank order, with the grades after it (Section 12);
 - `model.xml`: the files, layers and dependencies that were scored, and the tests with their dependencies, in the `<system>` format. You can edit it and score it again, or compare it between runs.
 
 Exit status: 0 on success, 1 for a usage or input error, 2 when `--upward FAIL` finds a layering violation.
 
-## 4. Input formats
+## 5. Input formats
 
 ### Project file
 
@@ -111,13 +117,13 @@ Exit status: 0 on success, 1 for a usage or input error, 2 when `--upward FAIL` 
 | `language` | `java` or `cpp`. C++ covers `.h .hh .hpp .hxx .ipp .tpp .inl .ixx .c .cc .cpp .cxx .cppm`. |
 | `name` | Used in the report and as the output folder's name. |
 | `<source dir="..."/>` | Folders to search (optional, repeatable). By default aji searches the whole root. |
-| `<include dir="..."/>` | C++ include folders to try first (optional, repeatable; Section 5). |
+| `<include dir="..."/>` | C++ include folders to try first (optional, repeatable; Section 6). |
 | `<exclude glob="..."/>` | Files to leave out (optional, repeatable). |
-| `<tests glob="..."/>` | The test files (optional, repeatable). They stay out of the score, but aji reads their dependencies for the test-reach measure (Section 11). The patterns are matched before the exclusions, so a project may exclude its test folder and still name it here; the three project files do. |
+| `<tests glob="..."/>` | The test files (optional, repeatable). They stay out of the score, but aji reads their dependencies for the test-reach measure (Section 12). The patterns are matched before the exclusions, so a project may exclude its test folder and still name it here; the three project files do. |
 | `default-excludes="false"` | Turns off the built-in exclusions: `.git`, `.idea`, `.vs`, `.vscode`, `build`, `cmake-build-*`, `out`, `target` and `node_modules` folders. |
 | `<layer number="N" name="...">` | A declared layer, with one or more `<path glob="..."/>`. Layer 1 is the **top**, the layer most depended upon; larger numbers are lower layers. Several `<layer>` elements may share a number. A file belongs to the first layer whose pattern it matches. |
 
-| `<generated>`, `<vendored>`, `<entry>`, `<provenance>`, `<rule>` | Read with `--findings` and `--provenance` (Section 12). They take no part in the dependency model. |
+| `<generated>`, `<vendored>`, `<entry>`, `<provenance>`, `<rule>` | Read with `--findings` and `--provenance` (Section 13). They take no part in the dependency model. |
 
 When a project declares layers, files that match no layer are left out and listed at the end of the report. When it declares none, aji derives layers for all files.
 
@@ -139,7 +145,7 @@ This is the format of the session notes (Section 6.2), with optional layer names
 
 `<dep from="A" to="B"/>` means that file A depends on file B. Each ordered pair counts once. The `fixtures` folder holds the paper's examples in this format. A model may also list tests, `<test id="..."/>`, and their dependencies on files, `<dep from="test" to="file" test="true"/>`; `model.xml` carries them, so a saved model gives the same test reach when measured again.
 
-## 5. How dependencies are found
+## 6. How dependencies are found
 
 **Java.** File A depends on file B when A imports a type declared in B, or when A's code names such a type. A simple name is resolved as the Java language resolves it: single-type imports first, then A's own package, then on-demand (`.*`) imports. Qualified names (`HexRules.Abc`, `java.util.List`) are matched against the project's types. Nested types count as part of the file that declares them. Comments, string literals and text blocks are ignored, so a type mentioned only in Javadoc is not a dependency. The package comes from the `package` statement, not the folder, so flat source roots such as HexKrieg's `src/` work.
 
@@ -149,7 +155,7 @@ This is the format of the session notes (Section 6.2), with optional layer names
 
 *Limits.* This is the physical include graph. A file that uses a declaration reached only through another header is linked to that header, not to the declaring one, so aji finds fewer dependencies than a symbol-level tool such as Understand. Includes inside `#if 0` blocks are counted; includes inside comments are not.
 
-## 6. Layers, modules and the formula
+## 7. Layers, modules and the formula
 
 **Declared layers.** Each file takes the first layer whose pattern it matches. Empty layers are dropped and the rest are ranked 1 (top) to n (bottom), so `--lower ADJACENT` always means the next non-empty layer.
 
@@ -174,7 +180,7 @@ The published definition leaves two choices open. aji makes each one a switch an
 
 **Propagation cost** is also reported. It is the share of ordered file pairs (a, b), counting a = b, such that b can be reached from a by following dependencies (MacCormack, Rusnak and Baldwin). It depends on the number of files, so it is useful for following one project over time but not for comparing projects of different sizes.
 
-## 7. Self-test
+## 8. Self-test
 
 `aji.selftest.SelfTest` needs no test library. It checks:
 
@@ -182,18 +188,18 @@ The published definition leaves two choices open. aji makes each one a switch an
 - that Fig. 2B with all lower layers gives the expected 73.81 % (the known discrepancy);
 - Fig. 3, printed for information only;
 - the lexer, Java and C++ dependency resolution, derived layering, propagation cost and upward-dependency handling, on small hand-made inputs;
-- the search for joining files against a small graph with known answers and against taking each node out in turn, and the explanation of a five-file module whose answers can be worked out by hand (Section 8);
+- the search for joining files against a small graph with known answers and against taking each node out in turn, and the explanation of a five-file module whose answers can be worked out by hand (Section 9);
 - the cycles, the finest layering and the dependencies from a lower layer of a second small module, also worked out by hand;
-- the four measures of Section 11 on graphs worked by hand: CCD of a chain, a star, a balanced tree and a cycle, with the cuts that lower it; Martin's Ca, Ce and I of three groups in a line with one back-edge; Q of two triangles, of one group, of two separate cliques, and of a file that belongs with the other group; the dependency profiles; test reach on a chain and on a C++ pair; the grouping rules; and the combined trials against direct recomputation.
+- the four measures of Section 12 on graphs worked by hand: CCD of a chain, a star, a balanced tree and a cycle, with the cuts that lower it; Martin's Ca, Ce and I of three groups in a line with one back-edge; Q of two triangles, of one group, of two separate cliques, and of a file that belongs with the other group; the dependency profiles; test reach on a chain and on a C++ pair; the grouping rules; and the combined trials against direct recomputation.
 
-- the infrastructure of Section 12, from the fixture files in `fixtures/slop` and from small texts, with every expected value worked by hand: the lexer with comments; the functions of six Java and six C++ files with their complexity, nesting, statements and parameters; the comment blocks and line counts; edits and unified diffs, which are also applied again; the engine with suppressions and the switch for the style of the house; the trial of patches (proved safe, passed, turned into advice); the moves that carry a delta, with nine grades; the three text grades and an extraction; the reading of a git log and a blame; the calibration and the origin; the output files; and the new lines of a project file. The test of these parts brings four small rules of its own.
-- the rules of Section 12 that are written, rules 1 to 6: the word lists; for each rule a fixture file with the findings worked out by hand, the text that its patches must leave, a fixture file in which it must find nothing, and its options; and two C++ files read by all of them.
+- the infrastructure of Section 13, from the fixture files in `fixtures/slop` and from small texts, with every expected value worked by hand: the lexer with comments; the functions of six Java and six C++ files with their complexity, nesting, statements and parameters; the comment blocks and line counts; edits and unified diffs, which are also applied again; the engine with suppressions and the switch for the style of the house; the trial of patches (proved safe, passed, turned into advice); the moves that carry a delta, with nine grades; the three text grades and an extraction; the reading of a git log and a blame; the calibration and the origin; the output files; and the new lines of a project file. The test of these parts brings four small rules of its own.
+- the rules of Section 13 that are written, rules 1 to 6: the word lists; for each rule a fixture file with the findings worked out by hand, the text that its patches must leave, a fixture file in which it must find nothing, and its options; and two C++ files read by all of them.
 
-The self-test makes 292 checks: the 55 of 8 November, 79 for the infrastructure of Section 12, 40 for its rules, 16 for the style profile of Section 13, 4 for the estimate of Section 14 and 8 for that of Section 20, 9 for the additions of Section 21, 9 for the two rules of Section 15, 9 for the rules of Section 16, 15 for the rules of Section 17, 23 for the rules of Section 18, 12 for the rules of Section 22, and 13 for the rule of Section 23.
+The self-test makes 292 checks: the 55 of 8 November, 79 for the infrastructure of Section 13, 40 for its rules, 16 for the style profile of Section 14, 4 for the estimate of Section 15 and 9 for that of Section 21, 9 for the additions of Section 22, 9 for the two rules of Section 16, 9 for the rules of Section 17, 15 for the rules of Section 18, 23 for the rules of Section 19, 12 for the rules of Section 23, and 13 for the rule of Section 24.
 
 ### Tests on HexKrieg and expert-goggles
 
-`aji.app.HexKriegTest` and `aji.app.ExpertGogglesTest` run the command line on `projects/hexkrieg.aji.xml` and `projects/expert-goggles.aji.xml` with the default options, and then read the three files it wrote to `aji-out\<name>\`. They are in the package `aji.app` because they call `Main` directly. Both projects change from day to day, so the tests fix no file count and no score. They print the figures, the points lost to each of the three penalties, and the explanation of the modules that lose the most (Section 8). Then they check the following.
+`aji.app.HexKriegTest` and `aji.app.ExpertGogglesTest` run the command line on `projects/hexkrieg.aji.xml` and `projects/expert-goggles.aji.xml` with the default options, and then read the three files it wrote to `aji-out\<name>\`. They are in the package `aji.app` because they call `Main` directly. Both projects change from day to day, so the tests fix no file count and no score. They print the figures, the points lost to each of the three penalties, and the explanation of the modules that lose the most (Section 9). Then they check the following.
 
 For every project:
 
@@ -207,8 +213,8 @@ For every project:
 - the M-score lies between 0 and 1 under all four readings, and `--cross FILES` never scores below `--cross PAIRS`;
 - the propagation cost lies between 1/N and 1;
 - derived layers leave no upward dependency;
-- for the text (Section 12): a second run with `--findings fixes --provenance git` has the report of the first with the new sections put before the combined list of moves, the same `modules.csv` and `model.xml`, and the same six grades for every move; in every file the tokens with comments, less the comments, are the tokens without; the code, comment and blank lines add up; the functions follow one another, each with a body and its statements inside it; the grades lie in their bounds; the kinds of line in `origin.csv` add up; every finding names a rule of the table and lines of its file; every patch offered was tried, and every patch file applies to the text as read and, where it says that it changes comments alone, leaves the code tokens as they were; and a third run that reads `provenance.csv` gives the same origin;
-- for the measures of Section 11: CCD lies between N and N squared and agrees with the propagation cost; every cut offered lowers CCD by the amount stated; the dependencies that break the Stable Dependencies Principle add up by group and by pair; every instability lies in [0, 1]; the profile counts of every group add up to its files; every move offered raises Q by the amount stated; the reached and unreached files add up; the tests in `model.xml` depend on files only; every triable move is tried once and ranked by the measures it improves; and `report.txt` holds the sections that `model.xml` gives when measured again.
+- for the text (Section 13): a second run with `--findings fixes --provenance git` has the report of the first with the new sections put before the combined list of moves, the same `modules.csv` and `model.xml`, and the same six grades for every move; in every file the tokens with comments, less the comments, are the tokens without; the code, comment and blank lines add up; the functions follow one another, each with a body and its statements inside it; the grades lie in their bounds; the kinds of line in `origin.csv` add up; every finding names a rule of the table and lines of its file; every patch offered was tried, and every patch file applies to the text as read and, where it says that it changes comments alone, leaves the code tokens as they were; and a third run that reads `provenance.csv` gives the same origin;
+- for the measures of Section 12: CCD lies between N and N squared and agrees with the propagation cost; every cut offered lowers CCD by the amount stated; the dependencies that break the Stable Dependencies Principle add up by group and by pair; every instability lies in [0, 1]; the profile counts of every group add up to its files; every move offered raises Q by the amount stated; the reached and unreached files add up; the tests in `model.xml` depend on files only; every triable move is tried once and ranked by the measures it improves; and `report.txt` holds the sections that `model.xml` gives when measured again.
 
 For HexKrieg: every declared layer but the tests holds files, the tests are left out, there is no layering violation (no package of the engine uses a later one, the engine uses no game and no front end, and no layer of the front ends uses a later one), no game uses another game's files except the game whose rules and counters it plays (Panzergruppe Kleist plays Panzergruppe Guderian's, so `src-pgk/` may use `src-pgg/`; the map `RULES_PLAYED` in the test names such pairs), each game uses the engine directly or through that game, both games of each such pair are in the tree, each front end uses the engine, of the Swing front end the simulation uses the widgets alone, and its vehicle and its tank use none of it. A game is a source root `src-NAME` other than `src-gui` and `src-hksim`.
 
@@ -216,16 +222,16 @@ For expert-goggles: every declared layer holds files, the tests are left out, no
 
 A test ends with exit status 0 when every check passes and 1 otherwise. A failed architecture check names up to five of the dependencies that break the rule.
 
-On 4 December 2026, with the seventeen checks on the text (two of them on the style profile of Section 13, one on the estimate of Section 14, one on that of Section 20 and one on the brief of Section 21), `ExpertGogglesTest` passed its 52 checks and `HexKriegTest` its 54. On 8 November 2026 `ExpertGogglesTest` passed its 35 checks on both project files, and `HexKriegTest` its 37. Two of HexKrieg's rules were revised that day, after HexKrieg's own changes broke them: a game may now use the game whose rules and counters it plays (PGK uses PGG and reaches the engine through it), where before no game used another.
+On 4 December 2026, with the seventeen checks on the text (two of them on the style profile of Section 14, one on the estimate of Section 15, one on that of Section 21 and one on the brief of Section 22), `ExpertGogglesTest` passed its 52 checks and `HexKriegTest` its 54. On 8 November 2026 `ExpertGogglesTest` passed its 35 checks on both project files, and `HexKriegTest` its 37. Two of HexKrieg's rules were revised that day, after HexKrieg's own changes broke them: a game may now use the game whose rules and counters it plays (PGK uses PGG and reaches the engine through it), where before no game used another.
 
-## 8. Reading the report
+## 9. Reading the report
 
 - **RESULT** gives the M-score at six decimals, the four readings of the open choices, and, for a project with declared layers, the score with derived layers.
 - **WHERE THE SCORE IS LOST** splits 100 % minus the M-score into three parts that add up exactly: module size (SP), dependencies from lower layers (CLDDP), and dependencies inside modules (IMCP). Each module's loss is split in that order: size first, then the cross-layer penalty on what remains, then the inner penalty.
 - **LAYERS** shows each layer's files, modules and largest module.
 - **MODULES THAT LOSE THE MOST** ranks modules by the percentage points they cost. Under this metric, these are the places to look first.
 - **WHY THE COSTLIEST MODULES LOSE POINTS** explains the modules that lose the most (three of them, or the number given with `--explain`). It is described below.
-- **REACH**, **DIRECTION**, **PARTITION FIT**, **TEST REACH** and **MOVES THAT HELP MORE THAN ONE MEASURE** are the four measures beside the M-score and the combined list of their moves (Section 11). `--measures mscore` leaves them out.
+- **REACH**, **DIRECTION**, **PARTITION FIT**, **TEST REACH** and **MOVES THAT HELP MORE THAN ONE MEASURE** are the four measures beside the M-score and the combined list of their moves (Section 12). `--measures mscore` leaves them out.
 - **LAYERING VIOLATIONS** lists upward dependencies.
 
 ### Why a module loses points
@@ -245,13 +251,13 @@ When a module has no folders, few joining files and no what-if, no one folder or
 
 **Cycles.** A cycle is a group of two or more files of the module, each of which depends on every other, directly or through the others (a strongly connected component of the dependencies inside the module). The files of a cycle cannot be put in different layers: whatever the order of the layers, one dependency of the cycle would point upward. The report lists each cycle's files and the number of dependencies among them. When some of the files depend on each other directly, it names those pairs. Otherwise it gives one of the shortest cycles as an example. A cycle that passes through several layers is not listed here; it contains an upward dependency, which appears under LAYERING VIOLATIONS.
 
-For a module of five or more files, one more line gives the score with the module's files in layers derived from the dependencies among them (Section 6) and everything else unchanged. Each cycle is then one module and every other file is a module of its own, so layers inside the module cannot divide it further. The figure shows how much of the module's loss finer layers could remove. Like the derived score of the whole system, it is lenient.
+For a module of five or more files, one more line gives the score with the module's files in layers derived from the dependencies among them (Section 7) and everything else unchanged. Each cycle is then one module and every other file is a module of its own, so layers inside the module cannot divide it further. The figure shows how much of the module's loss finer layers could remove. Like the derived score of the whole system, it is lenient.
 
 **From lower layers.** The report counts the dependencies on the module from the files of lower layers (all of them, or the next layer only under `--lower ADJACENT`), and gives the cross-layer penalty they produce. It also gives what each one costs: the module's contribution falls by the same amount for every dependency added, or for every lower file added under `--cross FILES`. Two lists follow: the module's files that the most lower files depend on, and the lower files that depend on the most of the module's files. For a module of one file only the second list is given.
 
 Following the session notes, the M-score is more useful for following trends and for choosing what a person should review first than as a pass/fail threshold.
 
-## 9. Results on the test cases (5 November 2026)
+## 10. Results on the test cases (5 November 2026)
 
 | Project | Files | Deps | Layers | M-score | Derived | PC |
 |---|---|---|---|---|---|---|
@@ -266,7 +272,7 @@ What the reports show:
 
   On 6 November expert-goggles was restructured on that finding and on two more. `apps/shared` became `appsupport/`, a folder of its own between the facilities and the applications, and the headers of each application moved to `apps/NAME/include/NAME/`. The project file (`projects/expert-goggles.aji.xml`) now declares 15 layers: in each library and in the applications the headers are a layer above the sources, and `appsupport/` is a layer of its own. The score rose from 45.719 % to 85.691 %, with the same 677 dependencies and no layering violation. Taken alone from 45.719 %, the headers of the applications give +20.9 points, the headers of the libraries +16.8, and `appsupport/` +9.0; the gains overlap, because the first and the third both divide the module of 124 files.
 
-  Two cautions apply to that figure. The header layers change no code. They also rest on aji reading only `#include` lines, so that no source file appears to use another (Section 5). Of the 14.3 points still lost, 12.7 are in six groups of headers that include one another, the largest being the 20 public headers of logistics (3.0 points). `projects/expert-goggles-shared-layer.aji.xml` now declares the six folders as six layers; it gives the 54.673 % of 5 November, for comparison with the earlier figures.
+  Two cautions apply to that figure. The header layers change no code. They also rest on aji reading only `#include` lines, so that no source file appears to use another (Section 6). Of the 14.3 points still lost, 12.7 are in six groups of headers that include one another, the largest being the 20 public headers of logistics (3.0 points). `projects/expert-goggles-shared-layer.aji.xml` now declares the six folders as six layers; it gives the 54.673 % of 5 November, for comparison with the earlier figures.
 - **HexKrieg.** `src/` is one declared layer of 63 files, and its dependencies connect all of them into one module. That module costs 49.9 points, almost all of it size. The two front ends form a second module because `HKSimFrame` uses `SwingControls` and `HKSimPanel` uses `HexPanel`. Declaring finer layers inside `src/` would give a more informative score.
 
   On 6 November HexKrieg was restructured on that finding. The engine in `src/` became six packages, one for each layer cut by depth of dependency, and Panzergruppe Guderian moved to a source root of its own, `src-pgg/`, with a package for what the game is and one for how it is played. With those layers declared (`projects/hexkrieg.aji.xml`), the score rose from 37.809 % to 73.976 %. The 394 dependencies between files are the same before and after. The two front ends were then still one module of 20 files, which cost 12.2 points.
@@ -284,7 +290,7 @@ What the reports show:
 
   The 24.7 points still lost all come from dependencies from lower layers. In a program of 31 files, a few dependencies fill a large share of the possible pairs.
 
-## 10. Code layout
+## 11. Code layout
 
 The packages are aji's own layers, declared in `projects/aji.aji.xml`:
 
@@ -302,7 +308,7 @@ The packages are aji's own layers, declared in `projects/aji.aji.xml`:
 | 3 | `aji.style` | the style profile: `Feature`, `Style` (the counts of a file), `Tally`, `Profile`, `Difference` |
 | 4 | `aji.slop` (records) | `Finding`, `Fix`, `Rule`, `Rules` (the rule table), `Words` (the word lists), `Findings`, `Edits`, `Comments` (a comment line by line), `Blocks` (braces, statements, catch clauses, and what a run of tokens names, assigns and leaves), `Extract` (the trial of an extracted function), `JavaNames` (what a Java file imports and declares, and what a bare name stands for), `CppNames` (the namespaces of a C++ project and the scopes that declare each name) |
 | 5 | `aji.slop.rules` | the rules, one class each: `ProcessComment`, `RestatingComment`, `NarrationComment`, `SectionDecoration`, `DocRestatesName`, `PlaceholderRemark`, `EmptyCatch`, `CatchWithoutCause`, `CatchReturnsDefault`, `CatchOnlyRethrows`, `BroadThrowsOrCatch`, `RedundantGuard`, `ThinWrapper`, `LocalReturnedAtOnce`, `DuplicateAcrossFiles`, `DuplicateBlock`, `LiteralOnlyRepetition`, `DispatchLadder`, `WrappingCondition`, `ErodedFunction`, `Stub`, `UnusedFunctionOrImport`, `OrphanFile`, `ConsoleOutput`, `IneffectiveTest`, `NoBlankLines`, `BareOperands`, `UnbracedBody` |
-| 6 | `aji.slop` (engine and grades) | `Rulebook` (the list of the rules), `Engine`, `Slop` (the three text grades), `Calibration`, `Evidence` (the estimate of Section 14), `Origin` |
+| 6 | `aji.slop` (engine and grades) | `Rulebook` (the list of the rules), `Engine`, `Slop` (the three text grades), `Calibration`, `Evidence` (the estimate of Section 15), `Origin` |
 | 7 | `aji.diagnose` | why the modules that lose the most lose points: folders, joining files, what-if scores, cycles, dependencies from lower layers |
 | 7 | `aji.moves` | `Trials`: every triable move tried on the model, with the change to every measure; `FixTrials`: every patch tried on the text |
 | 8 | `aji.io` | XML input and output, the text report (`ReportWriter`, `MeasureWriter`, `SlopWriter`, `StyleWriter`, `EstimateWriter`), unified diffs, the provenance table, the calibration table, the style profile as a file, and the CSV tables |
@@ -310,11 +316,11 @@ The packages are aji's own layers, declared in `projects/aji.aji.xml`:
 | 10 | `aji.testing` (in `test/`) | `Checks`, which the tests share |
 | 11 | `aji.selftest`, `aji.app` (in `test/`) | the self-test; the tests on HexKrieg and expert-goggles |
 
-`aji.slop` is one package declared in two layers, file by file (Section 12 gives the two scores), with the rules in a layer between them. No rule depends on another, so each rule is a module of one file, and `Rulebook`, in the layer below, is the one class that names them all. All functions are pure except reading source and XML files (`Extractor`, `XmlFiles`), running git (`GitHistory`), reading a provenance table (`ProvenanceFiles`) and writing the outputs (`Main`, `TextRun`, `XmlFiles.writeSystem`).
+`aji.slop` is one package declared in two layers, file by file (Section 13 gives the two scores), with the rules in a layer between them. No rule depends on another, so each rule is a module of one file, and `Rulebook`, in the layer below, is the one class that names them all. All functions are pure except reading source and XML files (`Extractor`, `XmlFiles`), running git (`GitHistory`), reading a provenance table (`ProvenanceFiles`) and writing the outputs (`Main`, `TextRun`, `XmlFiles.writeSystem`).
 
-## 11. Four more measures, each with its moves (8 November 2026)
+## 12. Four more measures, each with its moves (8 November 2026)
 
-The M-score asks whether the modules are small and layered. Four measures added on 8 November 2026 ask different questions of the same dependency graph. Each is reported in the form of the M-score's own sections: the grade (six decimals where it is a fraction of 1), the source, the parts (three decimals), and MOVES, a ranked list of single changes with their gains. The formulas are taken from the papers named, never from another tool's code; the clustering of Decoupling Level is still not used (Section 1). All four read the include or import graph alone, so they share the M-score's blind spot (Section 5). `PLAN.md` records the design.
+The M-score asks whether the modules are small and layered. Four measures added on 8 November 2026 ask different questions of the same dependency graph. Each is reported in the form of the M-score's own sections: the grade (six decimals where it is a fraction of 1), the source, the parts (three decimals), and MOVES, a ranked list of single changes with their gains. The formulas are taken from the papers named, never from another tool's code; the clustering of Decoupling Level is still not used (Section 1). All four read the include or import graph alone, so they share the M-score's blind spot (Section 6). `PLAN.md` records the design.
 
 **Groups.** Direction and partition fit work on groups of files. `--group folder` is the parent directory, which for Java is the package; `--group component` is the path above the first folder named `include`, `src`, `source`, `test` or `tests`, or failing those `gui`, which is the unit a C++ tree is laid out in (`apps/fleet/include/fleet/gui/w.hpp` and `apps/fleet/gui/w.cpp` are both `apps/fleet`; `facilities/gui/src/v.cpp` is `facilities/gui`); `top` is the first segment of the path; `layer` the declared layer. The default is the folder for Java and the component for C++, where the folder would make every source a stray from its own headers.
 
@@ -348,7 +354,7 @@ The moves are single-file moves: for each file and each group that holds a neigh
 
 ### Test reach
 
-A folk measure; the SIG test-quality model has a version. A project file names its tests with `<tests glob="..."/>` (Section 4). They stay out of the score, and aji reads their dependencies, resolving them together with the production files so that a reference resolves as it would in the build; the production dependencies themselves are the ones found without the tests, so a test file never changes them.
+A folk measure; the SIG test-quality model has a version. A project file names its tests with `<tests glob="..."/>` (Section 5). They stay out of the score, and aji reads their dependencies, resolving them together with the production files so that a reference resolves as it would in the build; the production dependencies themselves are the ones found without the tests, so a test file never changes them.
 
 A production file is reached when a test depends on it directly or on a file that reaches it through production dependencies. In C++ a test includes headers and sources are linked, so the share is taken over the headers alone (by extension: `.h .hpp .hh .hxx .inl .ipp`) and the section says so; in Java every file counts. The parts are the share per layer, the unreached files by folder, and the unreached files that the most other files depend on, where a test would reach the most. The moves are `TEST folder` for every folder none of whose countable files is reached.
 
@@ -366,11 +372,11 @@ A grade counts as improved or worsened when it changes by at least 0.001 (0.1 po
 | HexKrieg (package groups) | 102 | 557 | 84.136 % | 2.750935 | 1614 | 99.163 % | 0.031110 | 1.961 % | 96.078 % of 102 files, 68 tests |
 | aji (package groups) | 39 | 179 | 71.526 % | 2.110686 | 367 | 89.677 % | 0.039949 | 0.000 % | not declared |
 
-What the reports show, in brief. On expert-goggles the heaviest dependencies are the foundation headers (`types.hpp` is reached by 304 of 335 files), and the one cut that lowers CCD the most is `plan.hpp -> request.hpp` in the orchestration headers (CCD 4880 to 4198), which the M-score also rewards (+0.500 points); Martin's reading finds the orchestration headers depending on the less stable engines headers; Q is 0.556 over the components, with `solver_contract.hpp` the one foundation header whose neighbours are mostly in engines; 94.5 % of the headers are in some test's reach, and the headers kept in `src/` folders are the ones that are not. HexKrieg's packages are many and small, so Q is near 0 and almost nothing is hidden; its one weak point by these measures is NCCD 2.75, from a deep engine. aji's own figures moved with the new packages: 39 files, 179 dependencies, M-score 71.526 % (75.155 % before them, Section 9), with no layering violation.
+What the reports show, in brief. On expert-goggles the heaviest dependencies are the foundation headers (`types.hpp` is reached by 304 of 335 files), and the one cut that lowers CCD the most is `plan.hpp -> request.hpp` in the orchestration headers (CCD 4880 to 4198), which the M-score also rewards (+0.500 points); Martin's reading finds the orchestration headers depending on the less stable engines headers; Q is 0.556 over the components, with `solver_contract.hpp` the one foundation header whose neighbours are mostly in engines; 94.5 % of the headers are in some test's reach, and the headers kept in `src/` folders are the ones that are not. HexKrieg's packages are many and small, so Q is near 0 and almost nothing is hidden; its one weak point by these measures is NCCD 2.75, from a deep engine. aji's own figures moved with the new packages: 39 files, 179 dependencies, M-score 71.526 % (75.155 % before them, Section 10), with no layering violation.
 
-## 12. The text of a project: units, findings, fixes and origin (4 December 2026)
+## 13. The text of a project: units, findings, fixes and origin (4 December 2026)
 
-Sections 1 to 11 read the dependency graph alone. `--findings report` makes aji read the text of the project as well. This section describes what is built: the infrastructure of `PLAN-slop.md`, Sections 1 and 2, and the first six of its 25 rules, which are the rules on comments. A run reports what those six rules find, the three grades of the text, of which erosion needs no rule, and, with `--provenance`, the share of the code that was written with an AI tool. The default is `--findings off`, and with it every output is what it was before (see "No change to what was there" below).
+Sections 1 to 12 read the dependency graph alone. `--findings report` makes aji read the text of the project as well. This section describes what is built: the infrastructure of `PLAN-slop.md`, Sections 1 and 2, and the first six of its 25 rules, which are the rules on comments. A run reports what those six rules find, the three grades of the text, of which erosion needs no rule, and, with `--provenance`, the share of the code that was written with an AI tool. The default is `--findings off`, and with it every output is what it was before (see "No change to what was there" below).
 
 The ideas come from the sources named in `PLAN-slop.md`. No code of another tool is used.
 
@@ -391,7 +397,7 @@ A rule reports a finding (rule, file, lines, strength from 0 to 1, reason) toget
 | Class | What it is | How it is tried |
 |---|---|---|
 | Patch | Edits to the text of the file | Applied in memory and lexed again. The finding must be gone and no new finding may appear. If the code tokens are the same before and after, the patch changed comments or spacing alone and is **proved safe**. Otherwise the braces must still match and the dependencies of the file must be as they were (unless the fix says that it changes them); the patch **passed**, which means checked on tokens and not compiled. A patch that fails becomes advice, with the reason. |
-| Move | A change to the model: `INLINE`, `MERGE`, `DELETE`, or `EXTRACT` | The rule states what the change does as a delta (files and dependencies added and removed, and the change to the counts behind the text grades). The move joins the combined list of Section 11 and is tried there. |
+| Move | A change to the model: `INLINE`, `MERGE`, `DELETE`, or `EXTRACT` | The rule states what the change does as a delta (files and dependencies added and removed, and the change to the counts behind the text grades). The move joins the combined list of Section 12 and is tried there. |
 | Advice | Text for a person, with a sketch where one can be generated | Not tried. |
 
 aji never applies a fix. With `--findings fixes` it writes `fixes/RULE.patch`, a unified diff for each rule that `git apply` accepts, and `brief.md`, the findings that have no patch, each with its lines of context and the advice, for a person or a coding agent.
@@ -402,7 +408,7 @@ The table of the rules, the 25 of the plan and the three of the author's style, 
 
 ### The rules that are written (4 December 2026)
 
-This section describes the first six rules, those on comments; Sections 15 to 18 describe the others. Their word lists are in `aji.slop.Words` and are aji's own; the ideas come from aislop and code-provenance. Every patch of the six changes comment text alone and is proved safe: the code tokens are the same before and after. When a deleted comment stood between two blank lines, the patch takes one of them as well. A licence notice is exempt from rules 1, 3, 4 and 6 wherever it stands.
+This section describes the first six rules, those on comments; Sections 16 to 19 describe the others. Their word lists are in `aji.slop.Words` and are aji's own; the ideas come from aislop and code-provenance. Every patch of the six changes comment text alone and is proved safe: the code tokens are the same before and after. When a deleted comment stood between two blank lines, the patch takes one of them as well. A licence notice is exempt from rules 1, 3, 4 and 6 wherever it stands.
 
 **Rule 1, `process-comment`.** A comment about the process that produced the code. It refers to a prompt, a plan of work or a review ("as per the requirements", "step 2 of the plan"), or it tells the history of a change ("previously this used a loop", "was renamed from", "no longer needed"). A reader of the code as it stands has no use for either, and the history belongs in the commit message.
 
@@ -502,7 +508,7 @@ Each is lower when better and covers the production files (tests, generated file
 
 With six rules written, the finding density is 0.033 for expert-goggles (0.981 before rule 4 was switched off there), 0.429 for HexKrieg, 0.088 and 2.249 for the two parts of clever-monkey, and 0 for aji.
 
-With `--findings` the combined list of moves has nine columns: the six of Section 11 and these three.
+With `--findings` the combined list of moves has nine columns: the six of Section 12 and these three.
 
 ### Provenance and origin
 
@@ -516,7 +522,7 @@ Where a commit is marked and also precedes the adoption date, the mark decides: 
 
 Section ORIGIN gives the share of AI-written code lines as an interval. The lower end counts the lines recorded as AI-written and those estimated so; the upper end adds the unknown lines. The estimate weighs the findings in the function that holds a line by the weight of each rule, which `calibration.csv` takes from the rule's rate in the two kinds of labelled lines. Until rules exist no rule has a weight, and every line without a record is unknown. The section also gives the share by layer and for the modules that lose the most M-score points. It describes the code and suggests no move.
 
-`provenance.csv` holds the labels, and `--provenance FILE` reads such a table in place of the git history, so that a run can be repeated without git. Since Section 20 the table also names the commit of each run of lines.
+`provenance.csv` holds the labels, and `--provenance FILE` reads such a table in place of the git history, so that a run can be repeated without git. Since Section 21 the table also names the commit of each run of lines.
 
 ### The estimate tried on lines whose author is known (4 December 2026)
 
@@ -539,7 +545,7 @@ The only weights that exist so far are those of the NWUtilities and DESim part o
 - The estimate finds almost none of the AI-written code: between 0 % and 1.6 % of the lines outside the project it was calibrated on. On HexKrieg it calls a larger share of a person's lines AI-written than of the AI-written lines.
 - The estimate therefore tells nearly nothing yet, and the share of AI-written code rests on the record alone. The reason is that one rule carries the whole estimate, and that rule fires about once in 300 AI-written lines.
 - The 5.4 % in the last row comes from old functions into which an AI-written change put a comment: the comment's line is AI-written, and the estimate gives its verdict to the whole function.
-- The style profile of Section 13 separates the two kinds of code far better than the six rules do. Section 14 describes the estimate built on its features and on the rules together, which replaces this one where a project names both sides. The figures of this subsection are those of the estimate by weights, with a function counted by its lines one by one; ORIGIN now counts a function by the greater part of its lines.
+- The style profile of Section 14 separates the two kinds of code far better than the six rules do. Section 15 describes the estimate built on its features and on the rules together, which replaces this one where a project names both sides. The figures of this subsection are those of the estimate by weights, with a function counted by its lines one by one; ORIGIN now counts a function by the greater part of its lines.
 
 To repeat the trial on pershing, with `$C` for the folder of aji's classes:
 
@@ -590,21 +596,21 @@ Before this work the outputs of aji were recorded for 14 runs: expert-goggles un
 | HexKrieg | 112, 84 | 1414 | 48.433 % | 9887 | 1926 | 62.081 % to 87.907 % of 15,926 |
 | clever-monkey, `dcvrp-logadj` | 112, 71 | 1172 | 47.517 % | 3240 | 4387 | 19.072 % to 74.176 % of 16,988 |
 | clever-monkey, `nwu-desim` | 67, 38 | 589 | 31.325 % | 1447 | 3488 | 21.314 % to 48.834 % of 6817 |
-| aji | 89 | 728 | 69.877 % | 25 | 0 | 29.029 % to 98.551 % of 13,249, with the estimate of Section 14 |
+| aji | 89 | 728 | 69.877 % | 25 | 0 | 29.029 % to 98.551 % of 13,249, with the estimate of Section 15 |
 
 The functions of every file were found in all five. The adoption date is 2026-07-01 for all Java and C++ in ghub-per, which Ben set on 4 December 2026; clever-monkey's two project files carry the same line. The first commits marked as AI-written in HexKrieg and in clever-monkey are dated 6 July 2026, so no marked commit precedes the date. The date was first set to 2026-08-01, and 6395 lines of HexKrieg and 3616 and 1612 of the two parts of clever-monkey then came from a marked commit before it; Ben decided the same day that in such a case the mark decides. With the later date the unmarked commits of July 2026 counted as a person's, and the upper ends were 83.499 %, 65.511 % and 45.196 %.
 
 The lower end for `nwu-desim` includes 6 lines that the estimate counts as AI-written, by the weight of rule 1; in every other row the estimate adds nothing yet.
 
-aji on aji, on 6 December 2026 with the rules of Sections 22 and 23: 121 files, 897 dependencies, 11 layers, M-score 77.239 %, NCCD 4.192948, direction 91.604 %, Q -0.014120, no layering violation; erosion 76.991 % (218 of 1079 functions above complexity 10), duplication 0.092 %. With the rules of Section 22 alone it had 119 files, 878 dependencies and 77.335 %. On 4 December it had 116 files, 852 dependencies, M-score 77.296 %, NCCD 4.139088, direction 91.546 %, Q -0.007172, erosion 76.213 % (186 of 977 functions) and duplication 0.102 %. Before the estimate by commit of Section 20 it had 112 files, 803 dependencies and 79.007 %; after it, 113 files, 823 dependencies and 78.311 %. Before Stage 3 it had 99 files, 649 dependencies and 78.161 %; after it, 104 files, 709 dependencies and 77.817 %. With its Java baseline, rule 26 finds 350 of aji's own functions without a blank line between their phases. (77 files and 76.847 % before the style profile of Section 13; 68 files, 378 dependencies, 10 layers and 75.973 % before the rules; 72 files and 76.438 % with two rules).
+aji on aji, on 6 December 2026 with the rules of Sections 23 and 24: 121 files, 897 dependencies, 11 layers, M-score 77.239 %, NCCD 4.192948, direction 91.604 %, Q -0.014120, no layering violation; erosion 76.991 % (218 of 1079 functions above complexity 10), duplication 0.092 %. With the rules of Section 23 alone it had 119 files, 878 dependencies and 77.335 %. On 4 December it had 116 files, 852 dependencies, M-score 77.296 %, NCCD 4.139088, direction 91.546 %, Q -0.007172, erosion 76.213 % (186 of 977 functions) and duplication 0.102 %. Before the estimate by commit of Section 21 it had 112 files, 803 dependencies and 79.007 %; after it, 113 files, 823 dependencies and 78.311 %. Before Stage 3 it had 99 files, 649 dependencies and 78.161 %; after it, 104 files, 709 dependencies and 77.817 %. With its Java baseline, rule 26 finds 350 of aji's own functions without a blank line between their phases. (77 files and 76.847 % before the style profile of Section 14; 68 files, 378 dependencies, 10 layers and 75.973 % before the rules; 72 files and 76.438 % with two rules).
 
-## 13. The style profile: how the code is written, against a baseline (4 December 2026)
+## 14. The style profile: how the code is written, against a baseline (4 December 2026)
 
-Section 12 looks for particular faults. This section measures how code is written, trait by trait, so that the code of a project can be compared with code that its owner calls his own style. It was built at Ben's request, outside the plan of 25 rules. With `--findings report` or `fixes` the report gains the section STYLE, after ORIGIN, and the output folder gains `style.csv`.
+Section 13 looks for particular faults. This section measures how code is written, trait by trait, so that the code of a project can be compared with code that its owner calls his own style. It was built at Ben's request, outside the plan of 25 rules. With `--findings report` or `fixes` the report gains the section STYLE, after ORIGIN, and the output folder gains `style.csv`.
 
 ### Features
 
-A feature is a quotient of two counts, hits over base. Counts add, so the feature of several files, or of several repositories, is read from the sums. There are 34, of three kinds (33 until erosion was added, Section 20): a *share* (the part of the base that has the trait), a *rate* (occurrences in 100 or 1000 lines), and a *mean*.
+A feature is a quotient of two counts, hits over base. Counts add, so the feature of several files, or of several repositories, is read from the sums. There are 34, of three kinds (33 until erosion was added, Section 21): a *share* (the part of the base that has the trait), a *rate* (occurrences in 100 or 1000 lines), and a *mean*.
 
 | Group | Features |
 |---|---|
@@ -613,7 +619,7 @@ A feature is a quotient of two counts, hits over base. Counts add, so the featur
 | Names | `name-length`; `short-names` (3 letters or fewer); `underscore-names`; `camel-names` |
 | Expressions | `parenthesized-operands` (`&&` and `||` with a parenthesis on both sides); `return-parenthesized`; `ternaries` (in 1000 code lines) |
 | Structure | `complex-functions` (complexity above 10); `decisions` (in 100 code lines of functions); `long-functions` (over 50 code lines); `deep-functions` (nesting of 4 or more); `function-length`; `early-exits` (an `if` whose body begins with `return`, `continue`, `break` or `throw`); `null-checks`; `catch-blocks` (the last three in 1000 code lines) |
-| Namespaces and imports | `qualified-names` (a name written with its namespace or package, in 1000 code lines); `repeated-qualifier` (namespaces or packages written out more than 5 times in one file, of those written out at all); `repeated-outer-names` (Java names written with their outer class that belong to a name written so more than 5 times in one file, of all the names written with their outer class; Section 22); `wildcard-imports` (Java) |
+| Namespaces and imports | `qualified-names` (a name written with its namespace or package, in 1000 code lines); `repeated-qualifier` (namespaces or packages written out more than 5 times in one file, of those written out at all); `repeated-outer-names` (Java names written with their outer class that belong to a name written so more than 5 times in one file, of all the names written with their outer class; Section 23); `wildcard-imports` (Java) |
 
 `style.csv` names each feature in full and gives both counts for every set of lines.
 
@@ -621,7 +627,7 @@ The counts come from the tokens, the comment blocks, the functions and the lines
 
 ### A project's lines, counted apart
 
-The production files of the project are counted three times over: the lines recorded as AI-written, the lines that are a person's by the date, and the rest (Section 12, "Provenance and origin"). Without `--provenance` every line is in the rest.
+The production files of the project are counted three times over: the lines recorded as AI-written, the lines that are a person's by the date, and the rest (Section 13, "Provenance and origin"). Without `--provenance` every line is in the rest.
 
 ### A baseline from another repository
 
@@ -684,7 +690,7 @@ In each row the older lines of HexKrieg lie nearer the baseline than its AI-writ
 
 ### Not built
 
-The profile now feeds the estimate of Section 14. It does not yet set the thresholds of the rules of Section 12, and no fix is offered or withheld on its evidence; those are C5 to C8 of `PLAN-slop.md`, Section 12.
+The profile now feeds the estimate of Section 15. It does not yet set the thresholds of the rules of Section 13, and no fix is offered or withheld on its evidence; those are C5 to C8 of `PLAN-slop.md`, Section 12.
 
 ### Options, project file and outputs
 
@@ -704,18 +710,18 @@ The profile now feeds the estimate of Section 14. It does not yet set the thresh
 
 The self-test checks the 35 counts of a Java file and of a C++ file against values worked out by hand, the counts kept apart by who wrote the lines, the distances, the profile as a file, and the section. The project tests check that the counts of the three kinds of line add up to the profile of the files as they stand, and that a run which reads that profile as its baseline finds every feature the same.
 
-## 14. The estimate: each function judged by style and by rules (4 December 2026)
+## 15. The estimate: each function judged by style and by rules (4 December 2026)
 
-The estimate of Section 12 added the weights of the rules' findings in a function. Tried on known authors it found almost nothing. This section describes its replacement, `PLAN-slop.md` Section 12, C1 to C4, which judges a function by how it is written (the features of Section 13) and by what the rules find in it, together.
+The estimate of Section 13 added the weights of the rules' findings in a function. Tried on known authors it found almost nothing. This section describes its replacement, `PLAN-slop.md` Section 12, C1 to C4, which judges a function by how it is written (the features of Section 14) and by what the rules find in it, together.
 
 ### Two sides
 
 The estimate needs two bodies of reference, each a profile:
 
-- the **author's own code**: the baseline of Section 13, named with `<baseline file="..."/>` or `--baseline`;
+- the **author's own code**: the baseline of Section 14, named with `<baseline file="..."/>` or `--baseline`;
 - **lines recorded as AI-written**: a run with `--provenance git` writes `profile-ai.csv`, the counts over the lines that git records as AI-written, when there are 300 or more. Other runs name it with `<ai-profile file="..."/>` or `--ai-profile`.
 
-A profile now also holds, for each rule that ran, the number of its findings and the lines they were found in. When a project names both sides, the estimate of this section replaces the weights of Section 12. Without them the old weights are used.
+A profile now also holds, for each rule that ran, the number of its findings and the lines they were found in. When a project names both sides, the estimate of this section replaces the weights of Section 13. Without them the old weights are used.
 
 ### The evidence of a function
 
@@ -736,7 +742,7 @@ The section ESTIMATE lists the functions judged AI-written, the surest first, ea
 
 ORIGIN tries the estimate on the functions whose author is recorded. A function counts as AI-written, or as a person's, when the greater part of its code lines is recorded so. In every row below, neither side of the estimate was taken from the code it is tried on.
 
-The figures of this section and the next were measured again later on 4 December 2026, with the profiles written anew and a rule that gave way left out of the evidence (Section 20). The C++ figures did not move; those for Java moved by a little, and the tables hold the new ones.
+The figures of this section and the next were measured again later on 4 December 2026, with the profiles written anew and a rule that gave way left out of the evidence (Section 21). The C++ figures did not move; those for Java moved by a little, and the tables hold the new ones.
 
 C++, at the threshold 4.0:
 
@@ -767,7 +773,7 @@ Java, at 4.0, with fluffy-robot as the author's side:
 What the trial shows:
 
 - **C++.** With the threshold at 4.0, the estimate calls 0.7 % of the functions of pershing AI-written, and finds 39 % of the AI-written functions of expert-goggles, which hold 68 % of their code lines. The old estimate found 0 % there. The larger functions are found more often than the small ones, so the share of lines is the better figure for an estimate of lines.
-- **Java.** (Section 20 gives the remedy that was built: a commit judged as one unit.) The estimate finds 4 % to 8 % of the AI-written functions. Two things work against it. The author's side is small, 9849 lines against 323,952 for C++. And the AI-written code of the Java projects is not written alike: its braces and its names follow each project, so the profile of one project's AI-written lines describes another's poorly. The Java figures are not good enough to rest an estimate on.
+- **Java.** (Section 21 gives the remedy that was built: a commit judged as one unit.) The estimate finds 4 % to 8 % of the AI-written functions. Two things work against it. The author's side is small, 9849 lines against 323,952 for C++. And the AI-written code of the Java projects is not written alike: its braces and its names follow each project, so the profile of one project's AI-written lines describes another's poorly. The Java figures are not good enough to rest an estimate on.
 - **panj.** Only 14 % of its 78 AI-written functions are found. They were written into a body of the author's own code, and a tool that changes old code follows much of the style around it.
 - **What the estimate measures.** It measures style, not authorship. Code by another person, or by the author in a new style, will look AI-written, and AI-written code that follows the author's style will not. It should be used only with a baseline from the project's own authors.
 
@@ -781,7 +787,7 @@ A threshold of 3.0 finds more in C++ (47.7 % of the AI-written functions of expe
 
 The lower end for expert-goggles cannot reach 90 % by the threshold alone. About a fifth of its code lines lie outside any function that can be judged: declarations, and functions of fewer than 5 lines. A step that gave such lines the verdict of their file was begun and taken out again when the wish was withdrawn.
 
-With the estimate, the share for expert-goggles is 50.2 % to 97.4 %, where the record alone gave 11.8 % to 100 %: 6318 code lines are recorded as AI-written, and 20,680 more lie in functions judged so. For HexKrieg it is 62.9 % to 86.1 %; the record alone gave 62.1 % to 87.9 %. These are the shares by functions alone; Section 20 gives them with the commits judged as well.
+With the estimate, the share for expert-goggles is 50.2 % to 97.4 %, where the record alone gave 11.8 % to 100 %: 6318 code lines are recorded as AI-written, and 20,680 more lie in functions judged so. For HexKrieg it is 62.9 % to 86.1 %; the record alone gave 62.1 % to 87.9 %. These are the shares by functions alone; Section 21 gives them with the commits judged as well.
 
 `projects/expert-goggles.aji.xml` names `baselines/panj.ai.profile.csv` as the AI-written side, and `projects/hexkrieg.aji.xml` the two profiles of clever-monkey, so that each project's own trial stays a fair one. The folder `baselines/` holds five such profiles, each written by a run with `--provenance git` on 4 December 2026:
 
@@ -813,9 +819,9 @@ With the estimate, the share for expert-goggles is 50.2 % to 97.4 %, where the r
 
 The self-test works the parts of the evidence by hand for a share, a rate and a rule, and judges three small functions. The project tests check that every verdict of `judged.csv` follows from its evidence.
 
-## 15. Two rules of the author's style (4 December 2026)
+## 16. Two rules of the author's style (4 December 2026)
 
-Rules 26 and 27 (`PLAN-slop.md` Section 12, C5 and C6) are matters of one author's style and not faults in general. Each runs only where the baseline of Section 13 shows the habit: the feature named below holds in at least half of at least 30 cases of the baseline. A project file can make one run without a baseline with `<rule id="..." always="true"/>`, and switch one off with `enabled="false"`.
+Rules 26 and 27 (`PLAN-slop.md` Section 12, C5 and C6) are matters of one author's style and not faults in general. Each runs only where the baseline of Section 14 shows the habit: the feature named below holds in at least half of at least 30 cases of the baseline. A project file can make one run without a baseline with `<rule id="..." always="true"/>`, and switch one off with `enabled="false"`.
 
 **Rule 26, `no-blank-lines`.** A function of 8 or more code lines with no blank line inside. It runs where `functions-with-blank` is a habit of the baseline (70.7 % in Ben's C++, 58.0 % in his Java).
 
@@ -840,7 +846,7 @@ On the real projects, 4 December 2026:
 
 The patch file of each rule is written against the files as read. After applying one, run aji again before applying another that touches the same files.
 
-## 16. Rules 7 to 12 and 14: failures discarded, and two redundancies (4 December 2026)
+## 17. Rules 7 to 12 and 14: failures discarded, and two redundancies (4 December 2026)
 
 Stage 2 of `PLAN-slop.md`. `aji.slop.Blocks` reads what these rules share: the partner of every brace, the statements of a block, and each catch clause with the try it belongs to.
 
@@ -880,14 +886,14 @@ On the five projects, 4 December 2026 (counts with tests):
 - Rule 14: all 55 are in clever-monkey, most in lines that are a person's by the date; `git apply --check` accepts the patch file.
 - Rules 10 and 12 find nothing in these projects after the corrections above; before them rule 12 gave five findings, all wrong.
 
-## 17. Rules 13, 15, 16, 17 and 20: wrappers, copies and eroded functions (4 December 2026)
+## 18. Rules 13, 15, 16, 17 and 20: wrappers, copies and eroded functions (4 December 2026)
 
 Stage 3 of `PLAN-slop.md`. These are the first rules whose fix is a move: a change that aji tries and does not write as a patch. Their moves stand in MOVES THAT HELP MORE THAN ONE MEASURE with the others, and rules 15 and 16 give the duplication grade its first lines. `Blocks` gained what these rules share: the variables that a run of tokens names and assigns, whether a jump leaves it, and a token with its literal set aside.
 
 | Rule | Finds | Fix |
 |---|---|---|
 | 13, `thin-wrapper` | A function with at least one parameter whose body is one call that passes exactly its parameters, in order and unchanged. The call is unqualified, or qualified by a type, a namespace or `this`. Exempt: overrides, constructors, operators, tests, `main`, a call on a part of the object (`items.add(item)`), and a call of a name with a capital, which makes an object. | A move, `INLINE`: the callers call the inner function and the wrapper goes. Where the inner function is declared in one other file, each file that calls the wrapper gains a dependency on it, and the move is tried on the model. A wrapper whose removal would make a file depend on a lower layer is an interface and is not reported. |
-| 15, `duplicate-across-files` | Two function bodies of at least 50 tokens, in two files, that are equal once each string, each number, and each parameter and local variable is replaced by a placeholder. Tests are not read. | A move, `MERGE`, with the place named. The file with the later copy uses the first copy, where it may depend on that file without an upward dependency or a cycle; else the other way round; else the function goes to a file both depend on, or to a new file in a layer at or above both. The advice counts the literals at which the copies differ, lists the names the copy uses and does not declare, and names those it assigns (Section 19). |
+| 15, `duplicate-across-files` | Two function bodies of at least 50 tokens, in two files, that are equal once each string, each number, and each parameter and local variable is replaced by a placeholder. Tests are not read. | A move, `MERGE`, with the place named. The file with the later copy uses the first copy, where it may depend on that file without an upward dependency or a cycle; else the other way round; else the function goes to a file both depend on, or to a new file in a layer at or above both. The advice counts the literals at which the copies differ, lists the names the copy uses and does not declare, and names those it assigns (Section 20). |
 | 16, `duplicate-block` | Ten code lines, with at least seven different lines among them, that stand twice in one file without overlap, compared with strings and numbers set aside. Matches that follow one another are one block. Tests are not read. | Advice with a sketch: one function, with a parameter for each literal at which the copies differ. No sketch when a jump leaves the block or it assigns more than one variable that is used after it. |
 | 17, `literal-only-repetition` | Five or more statements in a row that are equal once their literals are replaced and differ in at least one. Each has at least five tokens. Tests and the branches of a `switch` are not read. | Advice with a sketch: the table of the literals and the one statement of the loop. |
 | 20, `eroded-function` | A function of cyclomatic complexity above 10, or above the option `complexity` of the project file. These are the functions of the erosion grade. | A move, `EXTRACT`, with up to three places to cut, the best first. Each is a run of statements in one block of the function, at any depth, with its lines, its complexity, what it leaves, and the names it takes. The first is tried on the erosion grade. A function with no such run gets advice that names its heaviest statement. |
@@ -895,7 +901,7 @@ Stage 3 of `PLAN-slop.md`. These are the first rules whose fix is a move: a chan
 The places to cut are found and ranked as in Silva, Terra and Valente, "Recommending Automated Extract Method Refactorings" (ICPC 2014), the method of their tool JExtract. The rule was first written from the idea alone and was rewritten on 4 December 2026 after the paper had been read.
 
 - From the paper: a candidate is a run of statements that follow one another in one block, at any depth; it has at least 3 statements, counted with those of its own blocks, and leaves the function at least 3; it assigns at most one variable that other statements use. The candidates are ranked by the Kulczynski distance between what the candidate and the rest of the function depend on, `1 - (a/(a+b) + a/(a+c)) / 2`, where a dependencies are common, b the candidate's alone and c the rest's alone; the largest distance is best, and three are given.
-- Where aji differs: it reads tokens, so it compares variables (names that begin with a small letter) and types (names with a capital and small letters) and not packages, and the score is the mean of those two distances. The paper leaves the remaining preconditions to Eclipse; aji asks that the run hold no `return` or `goto` and no `break` or `continue` that leaves it, which is rule A1 of Tsantalis and Chatzigeorgiou (CSMR 2009; Section 19).
+- Where aji differs: it reads tokens, so it compares variables (names that begin with a small letter) and types (names with a capital and small letters) and not packages, and the score is the mean of those two distances. The paper leaves the remaining preconditions to Eclipse; aji asks that the run hold no `return` or `goto` and no `break` or `continue` that leaves it, which is rule A1 of Tsantalis and Chatzigeorgiou (CSMR 2009; Section 20).
 - aji's own: the run holds a decision and is not itself above the limit; runs that bring the rest of the function to the limit or under it come first; a step header of rule 3 above a run counts for it; no two of the three overlap.
 
 The first version read the top level of the body alone and ranked by the share of a run's names that the rest also uses. Reading every block is what the paper does, and it more than half again as often finds a place to cut.
@@ -923,7 +929,7 @@ On the five projects, 4 December 2026 (counts with tests):
 - Rule 20: in production code the functions above 10 are 12.9 % in expert-goggles (262 of 2038), 6.2 % in HexKrieg, 5.6 % and 2.7 % in the two parts of clever-monkey, and 17.0 % in aji, against 4.2 % to 4.7 % in Ben's own code. A place to cut is offered for 259 of the 280 in expert-goggles and 106 of the 114 in HexKrieg (150 and 67 before the rule read every block; 244 and 104 while a `throw` still barred a run).
 - Duplication: 1.633 % of the code lines of expert-goggles (878 of 53,752), 0.515 % of HexKrieg, 1.095 % and 1.174 % of clever-monkey, 0.128 % of aji.
 
-## 18. Rules 18, 19, 21 to 25 and 28: ladders, nesting, unfinished code, tests and braces (4 December 2026)
+## 19. Rules 18, 19, 21 to 25 and 28: ladders, nesting, unfinished code, tests and braces (4 December 2026)
 
 Stage 4 of `PLAN-slop.md`, and item C7. With these, every rule of the plan is written. `Blocks` gained the end of a statement (an `if` with its `else`, a `do` with its `while`, a `try` with its clauses) and the blocks of a function; `Edits` gained the deletion of a function with the comment above it.
 
@@ -997,13 +1003,13 @@ Rule 28 was checked in two ways that do not use aji's lexer. Neither project was
 
 The two tools, `AstSame.java` and `onlybraces.py`, are kept with `astcheck.sh` in `aji-out/regression-2026-12-04/`, which git ignores.
 
-## 19. The rules against their sources, and the limit on complexity (4 December 2026)
+## 20. The rules against their sources, and the limit on complexity (4 December 2026)
 
-`PLAN-slop.md` asks that a rule which follows a paper be written from the paper. The rules of Sections 16 to 18 were first written from the idea alone. On Ben's word the four papers of the plan's reading list were then looked for and the rules checked against them. Two were read in full. The site that holds the other two refused every connection from this machine, and no other open copy was found; those two were checked against what other papers say of them.
+`PLAN-slop.md` asks that a rule which follows a paper be written from the paper. The rules of Sections 17 to 19 were first written from the idea alone. On Ben's word the four papers of the plan's reading list were then looked for and the rules checked against them. Two were read in full. The site that holds the other two refused every connection from this machine, and no other open copy was found; those two were checked against what other papers say of them.
 
 | Paper | Read | What changed in aji |
 |---|---|---|
-| Silva, Terra and Valente, "Recommending Automated Extract Method Refactorings" (ICPC 2014), and the paper on the tool JExtract (arXiv 1506.06086) | In full | Rule 20 was rewritten (Section 17): candidates from every block, at least 3 statements in the candidate and in what is left, and the Kulczynski distance. |
+| Silva, Terra and Valente, "Recommending Automated Extract Method Refactorings" (ICPC 2014), and the paper on the tool JExtract (arXiv 1506.06086) | In full | Rule 20 was rewritten (Section 18): candidates from every block, at least 3 statements in the candidate and in what is left, and the Kulczynski distance. |
 | Orlanski et al., "SlopCodeBench" (arXiv 2603.24755v2, 2026) | In full | Nothing in the measures: erosion is as aji has it (mass = complexity times the root of the code lines; the share of mass in functions above 10; the limit taken from the tool Radon; the paper tried 8, 10 and 12 and found the result stable). The comments of rules 12, 14, 17, 18 and 19 were corrected: the paper has no list of patterns. It names "extra defensive checks", "casts to get around type checking", "variables that are only used a single time", "trivial wrappers", "heavy nesting" and "if/else ladders" in the prompts it gives an agent (Appendix C.4); the patterns are rules of its tool, scb-check. Rule 17 has no source there and is aji's own. |
 | Tsantalis, Mazinanian and Krishnan, "Assessing the Refactorability of Software Clones" (IEEE TSE, 2015) | Not opened. Read instead: its eight preconditions as the thesis of AlWaqfi (Concordia, 2017, Section 2.8) restates them, and Krishnan's thesis of 2014. | Rule 16 already withheld its sketch on three of the eight (at most one variable returned, no return, a `break` or `continue` only with its loop). Rule 15 now counts the literals at which the copies differ, which become parameters, and names a field that the copy assigns, which cannot become one. |
 | Tsantalis and Chatzigeorgiou, "Identification of Move Method Refactoring Opportunities" (IEEE TSE, 2009) | Not opened. Read instead: its abstract, and what Bavota et al. (Methodbook) and Terra et al. (JMove) say of it. | Nothing. By those accounts a move is suggested when it improves a measure of the whole system and passes preconditions of three kinds; aji's trials do the first for its own measures and check only the layering of the second. |
@@ -1041,7 +1047,7 @@ The two code bases that are AI-written throughout stand where the paper puts age
 | 6 / 5 | 27.0 % | 7.1 % | 3.2 % | 2.7 % | 0.5 % | 2.7 %, 2.3 % |
 | 5 / 4 | 28.7 % | 8.9 % | 4.2 % | 3.7 % | 0.9 % | 4.0 %, 4.6 % |
 
-Ben's own code holds more duplication than the AI-written code at every window: a quarter of pershing's lines stand in a function that another file has too. Duplication therefore stays out of the estimate of Section 14, and the window stays at 10.
+Ben's own code holds more duplication than the AI-written code at every window: a quarter of pershing's lines stand in a function that another file has too. Duplication therefore stays out of the estimate of Section 15, and the window stays at 10.
 
 ### The limit on complexity (item C8)
 
@@ -1055,9 +1061,9 @@ The plan would take the limit of rule 20 from the baseline: the value that 90 % 
 
 By the plan the limit would be 6 for C++ and 5 for Java. A tenth of the author's own functions would then be findings, by the construction of the number, and the rule would no longer mark the functions of the erosion grade, whose limit of 10 the paper takes from Radon. As built, the limit stays 10, the option `complexity` of the project file sets another, and the rule gives way where more than a tenth of the author's functions are above the limit. Ben chose on 4 December 2026: the limit stays 10.
 
-## 20. The estimate by commit, and erosion beside the share (4 December 2026)
+## 21. The estimate by commit, and erosion beside the share (4 December 2026)
 
-Section 14 ends with an estimate for Java that finds 4 % to 10 % of the AI-written functions. This section records what was tried to mend it, what was built, and two additions on erosion. Ben asked for the three on 4 December 2026.
+Section 15 ends with an estimate for Java that finds 4 % to 10 % of the AI-written functions. This section records what was tried to mend it, what was built, and two additions on erosion. Ben asked for the three on 4 December 2026.
 
 ### What was tried first, and refused
 
@@ -1070,20 +1076,20 @@ Two more were measured and dropped. Leaving out the features in which the AI-wri
 The record of who wrote a line is a record of commits: a mark names a commit, and the adoption date divides commits. As far as the record can say, the lines of one commit have one author. A commit also holds far more than a function: its lines are counted in hundreds. `aji.slop.CommitEvidence` therefore judges all the lines that one commit last changed as one unit, in whatever files and functions they stand.
 
 - **The record keeps the commit of each line.** `--provenance git` already ran `git blame`; the commit of each line is now kept, with its time and its label. `provenance.csv` gains two columns, `commit` and `time`, and rows with the label `none` for the lines of a commit with no record, so that a run from the table judges the same commits. A table in the old form, without the two columns, is still read; no commit is judged from it.
-- **Two pairs of references.** The evidence of a commit is counted as that of a function is (Section 14), twice. *Outside*: under the baseline and the AI-written profile that the project names, which come from other code. *Own*: under the lines of this project that the record gives to a person and those it gives to an AI tool, with the lines of the commit that is judged left out; this pair is used when each side then still has 300 code lines. The two sums are added. The first pair knows much code and not this project's habits; the second knows the project's habits from few lines.
+- **Two pairs of references.** The evidence of a commit is counted as that of a function is (Section 15), twice. *Outside*: under the baseline and the AI-written profile that the project names, which come from other code. *Own*: under the lines of this project that the record gives to a person and those it gives to an AI tool, with the lines of the commit that is judged left out; this pair is used when each side then still has 300 code lines. The two sums are added. The first pair knows much code and not this project's habits; the second knows the project's habits from few lines.
 - **The threshold.** A commit is judged at twice the threshold of a function, 8.0 by default: with both pairs their mean must reach the threshold, and one pair alone must reach twice as much. Outside references alone, at the threshold of a function, called 10.5 % of a person's lines in `dcvrp-logadj` AI-written in the replay; at twice the threshold, none.
 - **The verdict of a commit goes before that of a function**, and it reaches the lines outside every function. A function decides only where the commit of a line is not judged.
 - **The two sides are never mixed.** A person's side from the project with an AI-written side from outside called 79 % of a person's lines in `nwu-desim` AI-written in the replay.
-- **Smoothing.** For a function, one hit and one miss are added to a share and half an occurrence to a rate (Section 14). Two sides of different sizes then get slightly different values where neither has a single case. Over the lines of a function that comes to nothing; over the 2313 lines of one commit of `dcvrp-logadj` it came to +0.2 for each of several rules that neither side had a finding of, and to more for a feature without a case; the commit, a person's, was judged AI-written. For a commit the cases are therefore added at the value of the two sides taken together. Two sides that show the same then give no evidence whatever their sizes, and a feature or rule that neither side has a case of is no evidence.
+- **Smoothing.** For a function, one hit and one miss are added to a share and half an occurrence to a rate (Section 15). Two sides of different sizes then get slightly different values where neither has a single case. Over the lines of a function that comes to nothing; over the 2313 lines of one commit of `dcvrp-logadj` it came to +0.2 for each of several rules that neither side had a finding of, and to more for a feature without a case; the commit, a person's, was judged AI-written. For a commit the cases are therefore added at the value of the two sides taken together. Two sides that show the same then give no evidence whatever their sizes, and a feature or rule that neither side has a case of is no evidence.
 - **The order of the commits.** A function goes to the commit that holds the greater part of its lines, and of equal parts to the commit with the lower number. The commits are therefore numbered by their time, then their hash, so that a run from git and a run from its table count alike.
 
 With hundreds of lines most features reach their limit of 2.0 one way or the other, so the evidence of a commit is close to a vote of the features.
 
 ### The trial
 
-Each project was run with references from other code, as in Section 14, at the default threshold. A recorded commit is judged with its own lines left out of the project's own sides, so the trial is a fair one. The first two columns are the code lines whose author is recorded, under the verdicts of commits and functions together.
+Each project was run with references from other code, as in Section 15, at the default threshold. A recorded commit is judged with its own lines left out of the project's own sides, so the trial is a fair one. The first two columns are the code lines whose author is recorded, under the verdicts of commits and functions together.
 
-| Project | A person's lines judged AI-written | AI-written lines found | Found by functions alone (Section 14) | Share, by functions alone | Share now |
+| Project | A person's lines judged AI-written | AI-written lines found | Found by functions alone (Section 15) | Share, by functions alone | Share now |
 |---|---|---|---|---|---|
 | HexKrieg | 0.67 % of 1926 | 62.5 % of 9887 | 10.4 % | 62.9 % to 86.1 % | 79.5 % to 84.8 % |
 | clever-monkey, `dcvrp-logadj` | 2.28 % of 4387 | 40.3 % of 3240 | 18.3 % | 24.2 % to 69.8 % | 46.1 % to 69.6 % |
@@ -1099,25 +1105,25 @@ What the trial shows:
 - **Java.** The estimate now finds 63 % and 40 % of the AI-written lines in two of the three Java cases, where it found 10 % and 18 %. In `nwu-desim` it finds less than before: no AI-written commit there reaches the threshold, and two small ones are judged a person's.
 - **expert-goggles.** Its 26 commits with no record hold 47,434 code lines; 18 of them, with 45,598 lines, are judged AI-written. The lower end of the share is 97.5 %. Ben knows this code to be AI-written almost throughout.
 - **The figures move in steps.** A project has tens of commits, and a few of them hold most of the lines. One commit judged otherwise moves a share by several points: in `nwu-desim` one AI-written commit holds 782 of the 1447 recorded lines. Read the list of judged commits in ESTIMATE; a person who knows the history can check a verdict against it.
-- **What it rests on.** A commit that mixes a person's lines and an AI tool's gets one verdict. A history that was squashed into one commit gives one unit. And as in Section 14 the estimate measures style, not authorship.
+- **What it rests on.** A commit that mixes a person's lines and an AI tool's gets one verdict. A history that was squashed into one commit gives one unit. And as in Section 15 the estimate measures style, not authorship.
 
 Without a baseline and an AI-written profile, the project's own record is the only pair of references, and no function is judged. In the replay that pair alone, at twice the threshold, misjudged no commit of a person and found 66 %, 32 %, 0 % and 14 % of the AI-written lines of the four projects that have both kinds of record.
 
 ### A profile must not record a rule that did not run
 
-Writing the profiles again for the erosion row below showed a fault. A profile listed every rule with its findings, also a rule that had given way to the style of the house, and also the three rules of style, which do not run without a baseline. Such a rule stood in the profile with zero findings, as if it had looked and found nothing. The profiles in `baselines/` were written before most of the rules existed and hold the six rules on comments alone, so the trials of Section 14 did not meet the fault. Tried with profiles written today, the estimate by function called 17.8 % of a person's code lines in HexKrieg AI-written.
+Writing the profiles again for the erosion row below showed a fault. A profile listed every rule with its findings, also a rule that had given way to the style of the house, and also the three rules of style, which do not run without a baseline. Such a rule stood in the profile with zero findings, as if it had looked and found nothing. The profiles in `baselines/` were written before most of the rules existed and hold the six rules on comments alone, so the trials of Section 15 did not meet the fault. Tried with profiles written today, the estimate by function called 17.8 % of a person's code lines in HexKrieg AI-written.
 
 - A rule that gave way now has no row in a profile.
-- Only the rules on comments are evidence, in `Evidence` and so for functions and commits alike. Tried with the rules of Sections 16 to 18 as well (the three of style left out), the estimate by function called 6.9 % of a person's lines in HexKrieg AI-written, over the limit.
+- Only the rules on comments are evidence, in `Evidence` and so for functions and commits alike. Tried with the rules of Sections 17 to 19 as well (the three of style left out), the estimate by function called 6.9 % of a person's lines in HexKrieg AI-written, over the limit.
 - The rules of the author's style have no row either: they run only against a baseline, and what they find is counted as a feature already.
 - A rule that gave way in the project that is judged is no evidence there. Its findings were taken out, so no function has one, and that had counted for the side with fewer: in the Java trials a function without a rule of dashes had gained up to 0.3 toward AI-written for it.
-- The eight profiles in `baselines/` were written again on 4 December 2026 with the mended writer, each from the same commit as before. Their features are the same to the digit. Six of them had held a row of zero for `section-decoration`, which had given way in those projects; that row is gone. The trials of Section 14 and of this section were then run again, each from the provenance table of one run from git, and the tables hold the new figures. C++ did not move. For Java the estimate by function finds a little less and misjudges less (HexKrieg 1.70 % of a person's lines where it was 2.58 %, `nwu-desim` none where it was 0.49 %), since the gain for having no rule of dashes is gone.
+- The eight profiles in `baselines/` were written again on 4 December 2026 with the mended writer, each from the same commit as before. Their features are the same to the digit. Six of them had held a row of zero for `section-decoration`, which had given way in those projects; that row is gone. The trials of Section 15 and of this section were then run again, each from the provenance table of one run from git, and the tables hold the new figures. C++ did not move. For Java the estimate by function finds a little less and misjudges less (HexKrieg 1.70 % of a person's lines where it was 2.58 %, `nwu-desim` none where it was 0.49 %), since the gain for having no rule of dashes is gone.
 
-One more case belongs here as a warning. fluffy-robot as it stands was judged with the C++ profiles as the author's side, as in the last row of the Java table of Section 14. Its one commit with no record, of 19 November 2026 with 9171 code lines, is then judged AI-written, at +17.1 from the outside references alone. That is the first idea of this section failing again, now on one unit that is most of a repository: do not judge code against a baseline of another language.
+One more case belongs here as a warning. fluffy-robot as it stands was judged with the C++ profiles as the author's side, as in the last row of the Java table of Section 15. Its one commit with no record, of 19 November 2026 with 9171 code lines, is then judged AI-written, at +17.1 from the outside references alone. That is the first idea of this section failing again, now on one unit that is most of a repository: do not judge code against a baseline of another language.
 
 ### Erosion beside the share
 
-Erosion (Section 12) is now also one of the features of Section 13, `erosion`: the mass of the functions of complexity above 10 over the mass of all functions. That makes 34 features. Like every feature it is counted apart by who wrote the lines, it is in every profile, and the profiles of several repositories add. The eight profiles of `baselines/` have the row. It is no evidence in the estimate: it says something of a body of code and nothing of one function.
+Erosion (Section 13) is now also one of the features of Section 14, `erosion`: the mass of the functions of complexity above 10 over the mass of all functions. That makes 34 features. Like every feature it is counted apart by who wrote the lines, it is in every profile, and the profiles of several repositories add. The eight profiles of `baselines/` have the row. It is no evidence in the estimate: it says something of a body of code and nothing of one function.
 
 STYLE sets it out by itself, under "Erosion beside the share of ORIGIN": the project as it stands; the project as it stood in the last commit before the adoption date, which a run with `--provenance git` reads from git; the lines recorded as AI-written, those that are a person's, and those with no record; and the baseline. A function counts with the lines that are the greater part of it. `measures.csv` gains `erosion_before_adoption`.
 
@@ -1150,15 +1156,15 @@ No option is new. The estimate by commit runs with `--findings` and `--provenanc
 
 The self-test works the evidence of a commit by hand: the smoothing, a project of seven commits judged by its own record and by outside references, the only commit of a person, which cannot be judged, and the share that results. The project tests check that every verdict of `judged-commits.csv` follows from the two sums, that the code lines of the recorded commits are the recorded lines of `origin.csv`, and that a run from the provenance table judges the commits as the run from git does.
 
-## 21. Three additions: a brief of the author's style, the whole computation of a variable, and a function in the wrong file (4 December 2026)
+## 22. Three additions: a brief of the author's style, the whole computation of a variable, and a function in the wrong file (4 December 2026)
 
 Ben asked for these three on 4 December 2026. Each was run on the five projects and its findings read before its tests were written.
 
 ### A brief of the author's style
 
-A run with `--findings` whose project names a baseline writes `style-brief.md`: the habits of the author, as the baseline shows them, worded as instructions for a tool that writes code. It is meant to be copied into the instructions that such a tool reads, for Claude Code the file `CLAUDE.md` of the repository, so that new code begins closer to the author's style and needs fewer of the fixes of Sections 15 and 18.
+A run with `--findings` whose project names a baseline writes `style-brief.md`: the habits of the author, as the baseline shows them, worded as instructions for a tool that writes code. It is meant to be copied into the instructions that such a tool reads, for Claude Code the file `CLAUDE.md` of the repository, so that new code begins closer to the author's style and needs fewer of the fixes of Sections 16 and 19.
 
-- The brief is made from the comparison of STYLE (Section 13): the lines recorded as AI-written, or all the lines where too few are recorded, against the baseline. A feature that differs becomes one line, worded for the direction in which the code departs, with the figure of the baseline, the figure of the code, and the name of the feature.
+- The brief is made from the comparison of STYLE (Section 14): the lines recorded as AI-written, or all the lines where too few are recorded, against the baseline. A feature that differs becomes one line, worded for the direction in which the code departs, with the figure of the baseline, the figure of the code, and the name of the feature.
 - Features that differ clearly or strongly come first; those that differ slightly follow under a heading of their own.
 - A share gives an instruction only where the code leaves what the author does in most cases. Where the author indents 8 % of his lines with tabs and the code none, the code is on the author's side already, and nothing is asked.
 - Nothing is asked in a direction that would ask for worse code: more complex functions, deeper nesting, more comparisons with null, more catch blocks.
@@ -1167,7 +1173,7 @@ For expert-goggles the brief has 12 clear lines and 4 slight ones. The first are
 
 ### The whole computation of a variable (rule 20)
 
-Rule 20 proposed runs of statements to cut out of a function above the limit (Section 17). It now also proposes the whole computation of one variable, whose statements need not stand in a row: the method of Tsantalis and Chatzigeorgiou, "Identification of Extract Method Refactoring Opportunities" (CSMR 2009, Section 5), which is in `references/`. `aji.slop.Slice` holds it.
+Rule 20 proposed runs of statements to cut out of a function above the limit (Section 18). It now also proposes the whole computation of one variable, whose statements need not stand in a row: the method of Tsantalis and Chatzigeorgiou, "Identification of Extract Method Refactoring Opportunities" (CSMR 2009, Section 5), which is in `references/`. `aji.slop.Slice` holds it.
 
 The paper takes each statement that assigns the variable, computes its backward slice in the program dependence graph, and unites the slices. Some statements of the union can leave the method; the others are needed by what remains and stay in both. Six rules refuse a suggestion: the union holds no `break`, `continue` or `return` (A1); a statement that stays in both calls nothing that changes an object (A2); no statement that remains uses a variable before a removed statement, which now runs earlier, has changed it (A3); the variable is not the one the method returns (B1); the union holds more statements than assign the variable (B2); and not every statement that assigns it stays in both (B3).
 
@@ -1211,7 +1217,7 @@ On the five projects it reports 9 functions: HexKrieg 5, expert-goggles 2, aji 1
 
 There are now 29 rules. The self-test adds nine checks: five for the whole computation of a variable (the paper's example, a result read too early, a loop that computes two things, four refusals, and the wording of the finding), one for the brief, and three for rule 29, with the similarities worked by hand. The project tests check that a brief is written when the project names a baseline and that each of its lines names a feature.
 
-## 22. Two rules on qualified names: the outer class and the package (6 December 2026)
+## 23. Two rules on qualified names: the outer class and the package (6 December 2026)
 
 Ben asked for these on 6 December 2026. His habit, as he stated it: a name that is used more than four or five times is imported (Java) or declared with `using` (C++), to shorten the code, and where two names would clash, the one used more is imported. The two rules read Java. Nothing is written for C++ yet: a `using` declaration in a header reaches every file that includes the header, so the fix there needs conditions of its own.
 
@@ -1237,7 +1243,7 @@ Ben asked for these on 6 December 2026. His habit, as he stated it: a name that 
 | `<rule id="repeated-outer-name" limit="4"/>` | Reports a name written more than 4 times. The default is 5. |
 | `<rule id="package-qualified-name" always="true"/>` | Runs rule 31 without a baseline. |
 
-**The measure.** The feature `repeated-outer-names` of Section 13 is the share that rule 30 reads from the baseline: of the names written with their outer class, those that belong to a name written so more than five times in its file. It is counted from the tokens alone, as two names that begin with a capital, the second not written as a constant is. That makes 35 features. It is no evidence in the estimate of Section 14. `baselines/fluffy-robot.profile.csv` has its row; the other profiles lack it, which reads as nothing counted. `qualified-names`, the measure beside rule 31, is as it was.
+**The measure.** The feature `repeated-outer-names` of Section 14 is the share that rule 30 reads from the baseline: of the names written with their outer class, those that belong to a name written so more than five times in its file. It is counted from the tokens alone, as two names that begin with a capital, the second not written as a constant is. That makes 35 features. It is no evidence in the estimate of Section 15. `baselines/fluffy-robot.profile.csv` has its row; the other profiles lack it, which reads as nothing counted. `qualified-names`, the measure beside rule 31, is as it was.
 
 **The patches.** One finding covers all the names of a file, so that its patch can also delete an import that the shortened names leave unused; rule 22 would otherwise report that import after the patch. A new import goes behind the last import of its kind. The helper `aji.slop.JavaNames` reads what a file imports and declares and resolves a bare name in the order of the language. It asks the JDK that runs aji whether it has a class, without loading the class for use, so a finding on a type of the JDK can differ from one JDK to another.
 
@@ -1256,7 +1262,7 @@ To compare the bytecode of a Java project before and after such a patch, compile
 
 There are now 31 rules. The self-test adds twelve checks: one for the feature, the two fixtures with the text their patches leave (four checks), the wording of the two findings, the two gates, and four on projects of several files worked by hand: a constant and an enum of another class, the names that are not reported, a clash with an import left unused, and a package with a capital in its name.
 
-## 23. A rule on C++ names written with their namespace (6 December 2026)
+## 24. A rule on C++ names written with their namespace (6 December 2026)
 
 Ben asked for this on 6 December 2026, after a measurement of pershing and panj. His first form of the idea had two steps: declare a name with `using` in a function that writes it with its namespace more than five times, and declare it for a source file when more than five of its functions do so. Measured on his own C++, the first step found 7 functions in pershing and 13 in panj, and the second found nothing: no file has more than five functions that each write one name more than five times. A name seldom repeats inside one function (of 728 pairs of a function and a name in pershing, 535 are one use), and the names Ben uses often are already declared with `using` at the top of his source files (1257 such declarations in pershing, 548 in panj). The rule is therefore the form he chose after the measurement.
 
@@ -1282,7 +1288,7 @@ The first version of the second test refused a name whenever the project declare
 
 **How the declarations are read.** `aji.slop.CppNames` reads them from their form and compiles nothing: a class, struct, union or enum with its name; the enumerators of an enum that is not scoped; an alias; a function with a body; and, outside the bodies of functions, a name that a type precedes and that `=`, `;`, `[` or a parenthesis follows, which is the form of a typedef, a variable, a data member and a prototype. A constructor, a destructor, an operator and a friend declaration declare no name. An include is followed to every file of the project with that file name, whatever its folder, so that the include folders need not be declared. What a library outside the project declares is not seen; the patch says so among what it leaves to the reader.
 
-**When it runs.** The rule is one of the author's style. It runs where at most half of the namespaces that a file of the baseline writes out are written out more than five times in it, which is the feature `repeated-qualifier` of Section 13. pershing has 28 % and panj 23 %, so the rule runs for Ben's C++.
+**When it runs.** The rule is one of the author's style. It runs where at most half of the namespaces that a file of the baseline writes out are written out more than five times in it, which is the feature `repeated-qualifier` of Section 14. pershing has 28 % and panj 23 %, so the rule runs for Ben's C++.
 
 | Project file line | Meaning |
 |---|---|
