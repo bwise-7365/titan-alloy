@@ -10,7 +10,7 @@ arrows point.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=\textwidth]{logsim-layers}
+\includegraphics[width=\textwidth]{conlogsim-layers}
 \caption[The layering of the Java system, of \code{abzar}, and of ConLogSim as planned]{The
 layering of the Java system (left), of the C++ libraries of \code{abzar} (middle), and of
 ConLogSim as planned (right). ConLogSim adds four libraries and two programs, and uses the
@@ -63,22 +63,22 @@ ConLogSim has four libraries and two programs, with these rules of dependence.
 \item \code{logadj} holds the entities that execute plans, the adjudicator, and the writer
       of the replay file. It uses \code{dcvrp} and \code{desim}, and, from Stage~7,
       \code{ads}.
-\item \code{logsim} is the batch runner: it reads a scenario folder and settings, runs one
+\item \code{conlogsim} is the batch runner: it reads a scenario folder and settings, runs one
       or more seeds, and writes the replay file and a summary of each run.
-\item \code{logsimviz} is the viewer (Section~\ref{sec:viewer}).
+\item \code{conlogsimviz} is the viewer (Section~\ref{sec:viewer}).
 \end{itemize}
 
 \subsection{Folders and build}
 
 \begin{verbatim}
-<logsim>/
+<conlogsim>/
   CMakeLists.txt
   plan/                   this plan, its sections and figures
   libsrc/lsbase/          geodesy, all-pairs paths, tour improver, reader
   libsrc/dcvrp/           data, reach, itinerary, builder, mission, controller
   libsrc/ads/             air defense entities (Stage 7)
   libsrc/logadj/          entities, adjudicator, settings, replay writer
-  src/logsim.cpp          batch runner
+  src/conlogsim.cpp       batch runner
   src/viz/                viewer (Stage 4)
   maps/                   for each region: an SVG basemap and a descriptor
 \end{verbatim}
