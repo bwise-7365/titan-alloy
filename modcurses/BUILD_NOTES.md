@@ -117,7 +117,7 @@ backend's header may appear in public headers or in more than one `.cpp`.
 | `ESCDELAY` | global variable / `set_escdelay()` | **does not exist** | ESC disambiguation done manually in the backend (poll ~25 ms after ESC) |
 | `sys/ioctl.h`, `TIOCGWINSZ` | available | **does not exist** | never use; `resize_term(0,0)` + `getmaxx/getmaxy` cover it |
 | `setenv`/`unsetenv` | available | **does not exist**; use `_putenv_s(name, "")` | wrap in one helper in the backend TU |
-| `LINES`/`COLS` env vars | respected by ncurses | respected by PDCurses **over the real console size** | clear them pre-`initscr()` when value < 2 (IDE consoles export `LINES=1`) |
+| `LINES`/`COLS` env vars | respected by ncurses | respected by PDCurses **over the real console size** | clear them pre-`initscr()` when value < 2 (IDE consoles export `LINES=1`); PDCurses then uses the real console size, which must also be at least 2 × 2 |
 | `getmaxx(nullptr)` | returns `ERR` (−1) | returns `ERR` (−1) | check before assigning; **never** into an unsigned |
 | `wchar_t` | 32-bit | 16-bit (Windows); PDCurses char field is 16-bit | store `char32_t`; narrow with check on Windows (BMP only, substitute `U'�'`) |
 | `COLOR_PAIRS` | often 256–65536 | 256 | lazy pair cache, never a fixed 16×16 grid |
@@ -248,12 +248,19 @@ backend's header may appear in public headers or in more than one `.cpp`.
   are MAX_PATH, not a broken port. vcpkg's per-port scratch paths
   (`vcpkg_installed/vcpkg/blds/<port>/x64-windows-rel/CMakeFiles/CMakeScratch/TryCompile-xxxxxx/`)
   are long, so keep the build directory shallow.
-- **Running TUI apps from CLion is unreliable**: its emulated output console
-  has exported `LINES=1` (the backend's env sanitization handles that case) and
-  its debugger runs the process with **piped stdin**, which PDCurses rejects
-  outright ("Redirection is not supported"). Use *Run → Edit Configurations →
-  Run in external console*, or just run the exe from **Windows Terminal** —
-  that is the environment everything was verified in.
+- **Do not run TUI apps in CLion's own output console.** Three things go wrong
+  there:
+  - It has exported `LINES=1`. The backend clears that variable.
+  - The console itself can be only 1 row high. Clearing `LINES` does not help,
+    because PDCurses then reads the height from the console. The backend checks
+    for this before `initscr()` and throws a `TerminalError` that says what to
+    do. The same check catches a stdout that is not a console.
+  - The debugger runs the process with **piped stdin**, which PDCurses rejects
+    outright ("Redirection is not supported").
+
+  Use *Run → Edit Configurations → Run in external console* (a separate setting
+  for each program), or run the exe from **Windows Terminal** — that is the
+  environment everything was verified in.
 - Ctrl-C: the library uses `raw()` mode, so Ctrl-C arrives as a key, not a
   signal. `App` must install a default quit shortcut (design §7) or testers
   will have to kill the window — this was observed, not theoretical.
@@ -276,7 +283,9 @@ backend's header may appear in public headers or in more than one `.cpp`.
 1. UI paints but is invisible → a raw pair number was OR'd instead of
    `COLOR_PAIR(n)`, or pair 0's colors are fg==bg.
 2. `initscr()` fails with `LINES value must be >= 2 ... got 1` → env-var
-   sanitization not running before `initscr()`.
+   sanitization or `require_usable_console()` not running before `initscr()`.
+   A `TerminalError` about a console that is too small is the check working:
+   change the console, not the code.
 3. Resize garbles or freezes on Windows → missing `resize_term(0, 0)` on
    `KEY_RESIZE`.
 4. Box-drawing renders as garbage on Windows only → `/utf-8` missing, or a

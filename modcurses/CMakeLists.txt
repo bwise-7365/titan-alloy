@@ -124,6 +124,7 @@ add_library(modcurses STATIC
     src/args.cpp
     src/app.cpp
     src/backend/mock_terminal.cpp
+    src/backend/console_size.cpp
     src/backend/curses_terminal.cpp
 )
 add_library(modcurses::modcurses ALIAS modcurses)

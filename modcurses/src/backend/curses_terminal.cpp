@@ -29,6 +29,8 @@
 #include "modcurses/render.hpp"
 #include "modcurses/terminal.hpp"
 
+#include "console_size.hpp"
+
 #define MODCURSES_CURSES_SHIM_OWNER 1
 #include "curses_shim.hpp"
 
@@ -89,6 +91,31 @@ void sanitize_size_env(const char* name) {
     if (res.ec != std::errc{} || (res.ptr != end) || (n < 2)) {
         unset_env(name);
     }
+}
+
+// PDCurses exits the process when the console is under 2 rows or columns, so
+// the only chance to explain the problem is before initscr(). A size variable
+// that survived sanitize_size_env() outranks the console, as in PDCurses.
+void require_usable_console() {
+#if defined(_WIN32)
+    const std::string advice =
+        " Run the program from Windows Terminal, or in CLion turn on 'Run in "
+        "external console' in its run configuration.";
+    const optional<Size> size = console_window_size();
+
+    if (!size) {
+        throw TerminalError{"standard output is not a console." + advice};
+    }
+
+    const bool rows_ok = (size->height >= 2) || get_env("LINES").has_value();
+    const bool columns_ok = (size->width >= 2) || get_env("COLS").has_value();
+
+    if (!rows_ok || !columns_ok) {
+        throw TerminalError{"the console window is too small (" + std::to_string(size->height) +
+                            " rows by " + std::to_string(size->width) +
+                            " columns); at least 2 by 2 is needed." + advice};
+    }
+#endif
 }
 
 // ------------------------------------------------------------ colour tables
@@ -178,6 +205,7 @@ public:
         sanitize_size_env("LINES");
         sanitize_size_env("COLUMNS");
         sanitize_size_env("COLS");
+        require_usable_console();
 
         // (2) Locale: required for wide output under ncursesw, harmless here.
         std::setlocale(LC_ALL, "");
