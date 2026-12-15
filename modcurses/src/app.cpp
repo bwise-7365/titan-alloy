@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <variant>
 
+using std::chrono::milliseconds;
+
 namespace modcurses {
 namespace {
 
@@ -37,7 +39,9 @@ int EventLoop::run() {
 }
 
 bool EventLoop::pump_once() {
-    if (quitting_) return false;
+    if (quitting_) {
+        return false;
+    }
 
     // 1. Paint first, so the opening frame is on screen before we block on
     //    input.
@@ -50,7 +54,7 @@ bool EventLoop::pump_once() {
     //    stale geometry on screen until the next keypress, because the loop
     //    blocks on input immediately below. The bound means a widget that
     //    always re-requests degrades to a wrong size rather than hanging.
-    for (int pass = 0; layout_invalid_ && pass < kMaxLayoutPasses; ++pass) {
+    for (int pass = 0; layout_invalid_ && (pass < kMaxLayoutPasses); ++pass) {
         layout_invalid_ = false;
         run_layout();
         // A layout pass may have moved anything, so the frame must follow it.
@@ -60,7 +64,9 @@ bool EventLoop::pump_once() {
     // Layout may have hidden whatever had focus (a Stack page change does
     // exactly that). Releasing it here, before the frame, keeps an invisible
     // widget from going on consuming the keyboard.
-    if (focus_.release_if_unreachable()) frame_dirty_ = true;
+    if (focus_.release_if_unreachable()) {
+        frame_dirty_ = true;
+    }
 
     if (frame_dirty_) {
         frame_dirty_ = false;
@@ -69,7 +75,9 @@ bool EventLoop::pump_once() {
     update_cursor();
 
     // 2. Wait for input or for the next timer, whichever comes first.
-    if (auto ev = term_->poll_event(time_until_next_timer())) dispatch(*ev);
+    if (auto ev = term_->poll_event(time_until_next_timer())) {
+        dispatch(*ev);
+    }
 
     // 3. Timer callbacks run here, on the loop's own thread, like everything
     //    else.
@@ -82,12 +90,12 @@ bool EventLoop::pump_once() {
 }
 
 void EventLoop::run_layout() {
-    if (root_ == nullptr) return;
+    if (root_ == nullptr) { return; }
     root_->set_rect(Rect{{0, 0}, buffer_->size()});
 }
 
 void EventLoop::render() {
-    if (root_ == nullptr) return;
+    if (root_ == nullptr) { return; }
     // Always repaint the whole tree into the back buffer; the diff in
     // flush_to() is what keeps terminal I/O small. There are no partial
     // repaints anywhere in this library, by design (lesson 6).
@@ -98,25 +106,31 @@ void EventLoop::render() {
 }
 
 void EventLoop::paint_widget(Widget* w, Rect clip) {
-    if (w == nullptr || !w->visible || w->rect().empty()) return;
+    if ((w == nullptr) || !w->visible || w->rect().empty()) { return; }
     const Rect visible = clip.intersect(w->rect());
-    if (visible.empty()) return;
+    if (visible.empty()) { return; }
 
     Canvas canvas{*buffer_, w->rect(), visible};
     w->paint(canvas);
     // Parents first, then children, so a child always composites onto a
     // surface its parent has already defined.
-    for (const auto& child : w->children()) paint_widget(child.get(), visible);
+    for (const auto& child : w->children()) {
+        paint_widget(child.get(), visible);
+    }
 }
 
 void EventLoop::update_cursor() {
     std::optional<Point> pos;
-    if (Widget* f = focus_.current(); f != nullptr && f->visible && !f->rect().empty()) {
+
+    if (Widget* f = focus_.current(); (f != nullptr) && f->visible && !f->rect().empty()) {
         if (const auto local = f->cursor()) {
             const Point absolute{f->rect().left() + local->x, f->rect().top() + local->y};
-            if (f->rect().contains(absolute)) pos = absolute;
+            if (f->rect().contains(absolute)) {
+                pos = absolute;
+            }
         }
     }
+
     term_->set_cursor(pos);
 }
 
@@ -126,9 +140,15 @@ void EventLoop::dispatch(const Event& ev) {
     std::visit(
         [this](const auto& e) {
             using T = std::decay_t<decltype(e)>;
-            if constexpr (std::is_same_v<T, KeyEvent>) dispatch_key(e);
-            else if constexpr (std::is_same_v<T, MouseEvent>) dispatch_mouse(e);
-            else dispatch_resize(e);
+            if constexpr (std::is_same_v<T, KeyEvent>) {
+                dispatch_key(e);
+            }
+            else if constexpr (std::is_same_v<T, MouseEvent>) {
+                dispatch_mouse(e);
+            }
+            else {
+                dispatch_resize(e);
+            }
         },
         ev);
 }
@@ -138,7 +158,9 @@ void EventLoop::dispatch_key(const KeyEvent& ev) {
     //    which widget has focus.
     for (const auto& s : shortcuts_) {
         if (s.match == ev) {
-            if (s.fn) s.fn();
+            if (s.fn) {
+                s.fn();
+            }
             return;
         }
     }
@@ -146,18 +168,22 @@ void EventLoop::dispatch_key(const KeyEvent& ev) {
     // 2/3. The focused widget, hook before virtual, then bubble to the root.
     //      With nothing focused we start at the root, so a keyboard-driven
     //      app with no focusable widgets still receives keys.
-    Widget* start = focus_.current() != nullptr ? focus_.current() : root_;
+    Widget* start = root_;
+    if (focus_.current() != nullptr) {
+        start = focus_.current();
+    }
     for (Widget* w = start; w != nullptr; w = w->parent()) {
-        if (w->on_key_hook && w->on_key_hook(ev)) return;
-        if (w->on_key(ev)) return;
+        if (w->on_key_hook && w->on_key_hook(ev)) { return; }
+        if (w->on_key(ev)) { return; }
     }
 
     // 4. Focus traversal comes LAST, so a widget that wants Tab for itself
     //    (a text area inserting an indent) gets first refusal.
-    if (ev.key == Key::Tab && !ev.mods.ctrl && !ev.mods.alt) {
+    if ((ev.key == Key::Tab) && !ev.mods.ctrl && !ev.mods.alt) {
         focus_.next();
         request_frame();
-    } else if (ev.key == Key::BackTab) {
+    }
+    else if (ev.key == Key::BackTab) {
         focus_.previous();
         request_frame();
     }
@@ -165,11 +191,11 @@ void EventLoop::dispatch_key(const KeyEvent& ev) {
 
 void EventLoop::dispatch_mouse(const MouseEvent& ev) {
     Widget* target = hit_test(root_, ev.pos);
-    if (target == nullptr) return;
+    if (target == nullptr) { return; }
 
     // A press focuses the nearest click-capable widget at or above the hit,
     // so clicking a label inside a button focuses the button.
-    if (ev.action == MouseEvent::Action::Press && ev.button == MouseEvent::Button::Left) {
+    if ((ev.action == MouseEvent::Action::Press) && (ev.button == MouseEvent::Button::Left)) {
         for (Widget* w = target; w != nullptr; w = w->parent()) {
             if (w->visible && accepts_click(w->focus_policy)) {
                 set_focus(w);
@@ -181,8 +207,8 @@ void EventLoop::dispatch_mouse(const MouseEvent& ev) {
     for (Widget* w = target; w != nullptr; w = w->parent()) {
         MouseEvent local = ev;
         local.pos = Point{ev.pos.x - w->rect().left(), ev.pos.y - w->rect().top()};
-        if (w->on_mouse_hook && w->on_mouse_hook(local)) return;
-        if (w->on_mouse(local)) return;
+        if (w->on_mouse_hook && w->on_mouse_hook(local)) { return; }
+        if (w->on_mouse(local)) { return; }
     }
 }
 
@@ -195,20 +221,38 @@ void EventLoop::dispatch_resize(const ResizeEvent& ev) {
 }
 
 Widget* EventLoop::hit_test(Widget* w, Point p) {
-    if (w == nullptr || !w->visible || !w->rect().contains(p)) return nullptr;
+    if ((w == nullptr) || !w->visible || !w->rect().contains(p)) {
+        return nullptr;
+    }
+
     // Children paint after their parent, so later children sit on top:
     // search back to front.
     const auto kids = w->children();
-    for (auto it = kids.rbegin(); it != kids.rend(); ++it)
-        if (Widget* deeper = hit_test(it->get(), p)) return deeper;
+
+    for (auto it = kids.rbegin(); it != kids.rend(); ++it) {
+        if (Widget* deeper = hit_test(it->get(), p)) {
+            return deeper;
+        }
+    }
+
     return w;
 }
 
 bool EventLoop::in_tree(Widget* root, Widget* needle) {
-    if (root == nullptr) return false;
-    if (root == needle) return true;
-    for (const auto& c : root->children())
-        if (in_tree(c.get(), needle)) return true;
+    if (root == nullptr) {
+        return false;
+    }
+
+    if (root == needle) {
+        return true;
+    }
+
+    for (const auto& c : root->children()) {
+        if (in_tree(c.get(), needle)) {
+            return true;
+        }
+    }
+
     return false;
 }
 
@@ -221,13 +265,18 @@ void EventLoop::add_shortcut(KeyEvent match, std::function<void()> fn) {
             return;
         }
     }
+
     shortcuts_.push_back(Shortcut{match, std::move(fn)});
 }
 
 bool EventLoop::remove_shortcut(KeyEvent match) {
     const auto it = std::find_if(shortcuts_.begin(), shortcuts_.end(),
                                  [&](const Shortcut& s) { return s.match == match; });
-    if (it == shortcuts_.end()) return false;
+
+    if (it == shortcuts_.end()) {
+        return false;
+    }
+
     shortcuts_.erase(it);
     return true;
 }
@@ -235,18 +284,20 @@ bool EventLoop::remove_shortcut(KeyEvent match) {
 // ------------------------------------------------------------------ focus
 
 void EventLoop::set_focus(Widget* w) {
-    if (w == focus_.current()) return;
+    if (w == focus_.current()) { return; }
     focus_.set(w);
     request_frame();
 }
 
 // ------------------------------------------------------------------ timers
 
-TimerHandle EventLoop::add_timer(std::chrono::milliseconds period, std::function<void()> fn,
+TimerHandle EventLoop::add_timer(milliseconds period, std::function<void()> fn,
                                  Widget* owner) {
     // A zero or negative period would spin the loop; one millisecond is the
     // floor.
-    if (period <= std::chrono::milliseconds{0}) period = std::chrono::milliseconds{1};
+    if (period <= milliseconds{0}) {
+        period = milliseconds{1};
+    }
 
     auto ctl = std::make_shared<detail::TimerControl>();
     ctl->id = next_timer_id_++;
@@ -256,35 +307,48 @@ TimerHandle EventLoop::add_timer(std::chrono::milliseconds period, std::function
                                  ctl, owner});
     std::push_heap(timers_.begin(), timers_.end(), LaterFirst{});
 
-    if (owner != nullptr) owner->timers_.push_back(ctl);
+    if (owner != nullptr) {
+        owner->timers_.push_back(ctl);
+    }
     return TimerHandle{std::move(ctl)};
 }
 
-std::optional<std::chrono::milliseconds> EventLoop::time_until_next_timer() const {
-    if (timers_.empty()) return std::nullopt;  // block until input arrives
+std::optional<milliseconds> EventLoop::time_until_next_timer() const {
+    if (timers_.empty()) {
+        return std::nullopt;  // block until input arrives
+    }
+
     const auto now = std::chrono::steady_clock::now();
     const auto delta = timers_.front().deadline - now;
-    if (delta <= std::chrono::steady_clock::duration::zero()) return std::chrono::milliseconds{0};
-    return std::chrono::duration_cast<std::chrono::milliseconds>(delta) +
-           std::chrono::milliseconds{1};  // round up, never wake a tick early
+
+    if (delta <= std::chrono::steady_clock::duration::zero()) {
+        return milliseconds{0};
+    }
+
+    return std::chrono::duration_cast<milliseconds>(delta) +
+           milliseconds{1};  // round up, never wake a tick early
 }
 
 void EventLoop::fire_due_timers() {
     const auto now = std::chrono::steady_clock::now();
-    while (!timers_.empty() && timers_.front().deadline <= now) {
+    while (!timers_.empty() && (timers_.front().deadline <= now)) {
         std::pop_heap(timers_.begin(), timers_.end(), LaterFirst{});
         TimerEntry entry = std::move(timers_.back());
         timers_.pop_back();
 
         if (!entry.ctl || entry.ctl->cancelled) {
-            if (entry.ctl) entry.ctl->live = false;
+            if (entry.ctl) {
+                entry.ctl->live = false;
+            }
             continue;
         }
 
         // The callback may cancel this timer, add others, or destroy widgets.
         // The entry is out of the heap while it runs, so none of that can
         // disturb the walk.
-        if (entry.fn) entry.fn();
+        if (entry.fn) {
+            entry.fn();
+        }
 
         if (entry.ctl->cancelled) {
             entry.ctl->live = false;
@@ -306,19 +370,23 @@ void EventLoop::fire_due_timers() {
 // ---------------------------------------------------------------- teardown
 
 void EventLoop::schedule_destroy(Widget* w) {
-    if (w != nullptr) destroy_list_.push_back(w);
+    if (w != nullptr) {
+        destroy_list_.push_back(w);
+    }
 }
 
 void EventLoop::reap() {
-    if (destroy_list_.empty()) return;
+    if (destroy_list_.empty()) { return; }
     const std::vector<Widget*> pending = std::move(destroy_list_);
     destroy_list_.clear();
 
     for (Widget* w : pending) {
         // Never dereference w before confirming it is still in the tree: an
         // earlier entry may have been its ancestor and already freed it.
-        if (w == root_ || !in_tree(root_, w)) continue;
-        if (Widget* parent = w->parent()) parent->remove_child(*w);  // freed here
+        if ((w == root_) || !in_tree(root_, w)) { continue; }
+        if (Widget* parent = w->parent()) {
+            parent->remove_child(*w);  // freed here
+        }
     }
 
     // Drop timers whose owning widget is gone.
@@ -342,7 +410,9 @@ App::App(AppInfo info) : info_(std::move(info)) {
 }
 
 App::App(std::unique_ptr<TerminalIO> term, AppInfo info) : info_(std::move(info)) {
-    if (!term) throw TerminalError{"App was given a null terminal"};
+    if (!term) {
+        throw TerminalError{"App was given a null terminal"};
+    }
     term_ = std::move(term);
     bootstrap();
 }
@@ -364,9 +434,14 @@ App::App(int argc, char** argv, ArgParser& args, AppInfo info) : info_(std::move
         // to different streams for the same reason every other tool does it:
         // so `prog --help | less` works and `prog --bogus` does not pollute a
         // pipeline.
-        std::FILE* stream = parse_result_.ok ? stdout : stderr;
+        std::FILE* stream = stderr;
+        if (parse_result_.ok) {
+            stream = stdout;
+        }
         std::fputs(exit_message_.c_str(), stream);
-        if (!exit_message_.empty() && exit_message_.back() != '\n') std::fputc('\n', stream);
+        if (!exit_message_.empty() && (exit_message_.back() != '\n')) {
+            std::fputc('\n', stream);
+        }
         if (!parse_result_.ok)
             std::fprintf(stderr, "try '%s --help' for more information\n", args.program().c_str());
         std::fflush(stream);
@@ -378,11 +453,12 @@ App::App(int argc, char** argv, ArgParser& args, AppInfo info) : info_(std::move
 }
 
 void App::require_terminal() const {
-    if (exit_early_)
+    if (exit_early_) {
         throw TerminalError{
             "this App has no terminal: the command line asked to exit (--help, "
             "--version, or a usage error). Check should_exit() before building "
             "a widget tree."};
+    }
 }
 
 void App::bootstrap() {

@@ -37,8 +37,14 @@ struct Size {
     int width = 0;
     int height = 0;
     constexpr auto operator<=>(const Size&) const = default;
-    [[nodiscard]] constexpr bool empty() const { return width <= 0 || height <= 0; }
-    [[nodiscard]] constexpr int area() const { return empty() ? 0 : width * height; }
+    [[nodiscard]] constexpr bool empty() const { return (width <= 0) || (height <= 0); }
+    [[nodiscard]] constexpr int area() const {
+        int cells = 0;
+        if (!empty()) {
+            cells = width * height;
+        }
+        return cells;
+    }
 };
 
 struct Rect {
@@ -56,15 +62,19 @@ struct Rect {
     [[nodiscard]] constexpr bool empty() const { return size.empty(); }
 
     [[nodiscard]] constexpr bool contains(Point p) const {
-        return !empty() && p.x >= left() && p.x < right() && p.y >= top() && p.y < bottom();
+        return !empty() && (p.x >= left()) && (p.x < right()) && (p.y >= top()) && (p.y < bottom());
     }
 
     [[nodiscard]] constexpr Rect intersect(const Rect& other) const {
-        const int l = left() > other.left() ? left() : other.left();
-        const int t = top() > other.top() ? top() : other.top();
-        const int r = right() < other.right() ? right() : other.right();
-        const int b = bottom() < other.bottom() ? bottom() : other.bottom();
-        if (r <= l || b <= t) return {};  // one canonical empty value
+        const int l = std::max(left(), other.left());
+        const int t = std::max(top(), other.top());
+        const int r = std::min(right(), other.right());
+        const int b = std::min(bottom(), other.bottom());
+
+        if ((r <= l) || (b <= t)) {
+            return {};  // one canonical empty value
+        }
+
         return Rect{{l, t}, {r - l, b - t}};
     }
 };
@@ -101,14 +111,16 @@ public:
         : ctl_(std::move(ctl)), id_(id) {}
 
     void disconnect() {
-        if (auto c = ctl_.lock(); c && c->owner && id_ != 0) c->owner->disconnect_id(id_);
+        if (auto c = ctl_.lock(); c && c->owner && (id_ != 0)) {
+            c->owner->disconnect_id(id_);
+        }
         ctl_.reset();
         id_ = 0;
     }
 
     [[nodiscard]] bool connected() const {
         auto c = ctl_.lock();
-        return c && c->owner && id_ != 0 && c->owner->has_id(id_);
+        return c && c->owner && (id_ != 0) && c->owner->has_id(id_);
     }
 
 private:
@@ -153,7 +165,10 @@ public:
     Signal(Signal&& other) noexcept
         : entries_(std::move(other.entries_)), next_id_(other.next_id_),
           ctl_(std::move(other.ctl_)) {
-        if (ctl_) ctl_->owner = this;  // existing Connections now point at us
+        if (ctl_) {
+            ctl_->owner = this;  // existing Connections now point at us
+        }
+
         other.entries_.clear();
         other.ctl_ = std::make_shared<detail::SignalControl>();
         other.ctl_->owner = &other;
@@ -161,20 +176,27 @@ public:
 
     Signal& operator=(Signal&& other) noexcept {
         if (this != &other) {
-            if (ctl_) ctl_->owner = nullptr;
+            if (ctl_) {
+                ctl_->owner = nullptr;
+            }
             entries_ = std::move(other.entries_);
             next_id_ = other.next_id_;
             ctl_ = std::move(other.ctl_);
-            if (ctl_) ctl_->owner = this;
+            if (ctl_) {
+                ctl_->owner = this;
+            }
             other.entries_.clear();
             other.ctl_ = std::make_shared<detail::SignalControl>();
             other.ctl_->owner = &other;
         }
+
         return *this;
     }
 
     ~Signal() {
-        if (ctl_) ctl_->owner = nullptr;
+        if (ctl_) {
+            ctl_->owner = nullptr;
+        }
     }
 
     [[nodiscard]] Connection connect(Slot s) {
@@ -185,9 +207,11 @@ public:
 
     void emit(Args... args) {
         ++emit_depth_;
+
         // Snapshot the count: slots connected during this emit are not called
         // by it.
         const std::size_t n = entries_.size();
+
         for (std::size_t i = 0; i < n; ++i) {
             // entries_[i] is re-read every iteration because a slot may call
             // connect() and reallocate the vector mid-walk. That is also why
@@ -195,24 +219,37 @@ public:
             // would destroy the very std::function whose operator() is still
             // running further up this stack. Off-heap slots crash here.
             Entry* e = entries_[i].get();
-            if (e->id != 0 && e->slot) e->slot(args...);
+            if ((e->id != 0) && e->slot) {
+                e->slot(args...);
+            }
         }
-        if (--emit_depth_ == 0) compact();
+
+        if (--emit_depth_ == 0) {
+            compact();
+        }
     }
 
     void operator()(Args... args) { emit(args...); }
 
     [[nodiscard]] std::size_t slot_count() const {
         std::size_t n = 0;
-        for (const auto& e : entries_)
-            if (e->id != 0) ++n;
+
+        for (const auto& e : entries_) {
+            if (e->id != 0) {
+                ++n;
+            }
+        }
+
         return n;
     }
 
     void clear() {
         if (emit_depth_ > 0) {
-            for (auto& e : entries_) e->id = 0;  // tombstone; compacted after emit
-        } else {
+            for (auto& e : entries_) {
+                e->id = 0;  // tombstone; compacted after emit
+            }
+        }
+        else {
             entries_.clear();
         }
     }
@@ -227,15 +264,21 @@ private:
         for (auto& e : entries_) {
             if (e->id == id) {
                 e->id = 0;  // tombstone now, erase later: an emit may be walking us
-                if (emit_depth_ == 0) compact();
+                if (emit_depth_ == 0) {
+                    compact();
+                }
                 return;
             }
         }
     }
 
     [[nodiscard]] bool has_id(std::uint64_t id) const override {
-        for (const auto& e : entries_)
-            if (e->id == id) return true;
+        for (const auto& e : entries_) {
+            if (e->id == id) {
+                return true;
+            }
+        }
+
         return false;
     }
 
@@ -340,7 +383,9 @@ public:
     ~TimerHandle() { cancel(); }
 
     void cancel() {
-        if (ctl_) ctl_->cancelled = true;
+        if (ctl_) {
+            ctl_->cancelled = true;
+        }
         ctl_.reset();
     }
 

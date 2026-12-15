@@ -57,6 +57,7 @@ const char* name_of(Background b) {
         case Background::Black: return "Black";
         case Background::White: return "White";
     }
+
     return "?";
 }
 
@@ -68,6 +69,7 @@ const char* name_of(Pieces p) {
         case Pieces::SovietMindGame: return "Soviet Mind Game";
         case Pieces::TetrisCompany: return "Tetris Company";
     }
+
     return "?";
 }
 
@@ -167,12 +169,13 @@ SlotMap assign_slots(const Scheme& s) {
         long best_distance = -1;
         for (const AnsiEntry& e : kAnsi) {
             const int index = static_cast<int>(e.color) - 1;
-            if (taken[index]) continue;
+            if (taken[index]) { continue; }
             if (!allowed.empty() &&
-                std::find(allowed.begin(), allowed.end(), e.color) == allowed.end())
+                (std::find(allowed.begin(), allowed.end(), e.color) == allowed.end())) {
                 continue;
+            }
             const long d = distance(want, e.rgb);
-            if (best_distance < 0 || d < best_distance) {
+            if ((best_distance < 0) || (d < best_distance)) {
                 best_distance = d;
                 best = e.color;
             }
@@ -198,22 +201,25 @@ SlotMap assign_slots(const Scheme& s) {
     map.even_column = take(s.even_column, kNeutral);
     map.odd_column = take(s.odd_column, kNeutral);
     // The pieces then take the nearest of everything still free.
-    for (int p = I; p <= Z; ++p)
+    for (int p = I; p <= Z; ++p) {
         map.piece[static_cast<std::size_t>(p)] =
             take(s.piece[static_cast<std::size_t>(p)], {});
+    }
     return map;
 }
 
 Color nearest_ansi(Rgb value) {
     Color best = Color::White;
     long best_distance = -1;
+
     for (const AnsiEntry& e : kAnsi) {
         const long d = distance(value, e.rgb);
-        if (best_distance < 0 || d < best_distance) {
+        if ((best_distance < 0) || (d < best_distance)) {
             best_distance = d;
             best = e.color;
         }
     }
+
     return best;
 }
 

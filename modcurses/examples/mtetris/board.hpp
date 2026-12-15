@@ -39,7 +39,7 @@ public:
 
     [[nodiscard]] TCode at(int i, int j) const;
     [[nodiscard]] bool in_bounds(int i, int j) const {
-        return i >= 0 && j >= 0 && i < rows_ && j < clms_;
+        return (i >= 0) && (j >= 0) && (i < rows_) && (j < clms_);
     }
 
     [[nodiscard]] const Shape& current() const { return curr_; }

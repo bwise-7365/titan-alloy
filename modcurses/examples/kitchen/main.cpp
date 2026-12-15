@@ -93,7 +93,9 @@ int main() {
         auto& listbar = listrow.emplace_child<ScrollBar>();
         {
             std::vector<std::string> items;
-            for (int i = 1; i <= 60; ++i) items.push_back("item " + std::to_string(i));
+            for (int i = 1; i <= 60; ++i) {
+                items.push_back("item " + std::to_string(i));
+            }
             list.set_items(std::move(items));
         }
 
@@ -118,21 +120,31 @@ int main() {
 
         const Color kPieces[] = {Color::BrightCyan,  Color::BrightYellow, Color::BrightMagenta,
                                  Color::BrightGreen, Color::BrightRed,    Color::BrightBlue};
-        for (int y = 0; y < 12; ++y)
-            for (int x = 0; x < 10; ++x)
-                if ((x + y) % 3 == 0)
+        for (int y = 0; y < 12; ++y) {
+            for (int x = 0; x < 10; ++x) {
+                if ((x + y) % 3 == 0) {
                     grid.set_cell(x, y, Glyph{U' ', bg(kPieces[((x + y) / 3) % 6])});
+                }
+            }
+        }
 
         // Two cells per column plus a click hit-test is the whole of the
         // glyph-paint demo, and the same primitive a Tetris board would use.
         grid.focus_policy = FocusPolicy::Click;
         grid.on_mouse_hook = [&grid](const MouseEvent& ev) {
-            if (ev.action != MouseEvent::Action::Press) return false;
+            if (ev.action != MouseEvent::Action::Press) {
+                return false;
+            }
             const auto cell = grid.cell_at(ev.pos);
-            if (!cell) return false;
+            if (!cell) {
+                return false;
+            }
             const bool lit = grid.cell(cell->x, cell->y).style.bg != Color::Default;
-            grid.set_cell(cell->x, cell->y,
-                          lit ? Glyph{U' ', {}} : Glyph{U' ', bg(Color::BrightWhite)});
+            Glyph flipped{U' ', bg(Color::BrightWhite)};
+            if (lit) {
+                flipped = Glyph{U' ', {}};
+            }
+            grid.set_cell(cell->x, cell->y, flipped);
             return true;
         };
 
@@ -150,13 +162,22 @@ int main() {
 
         int greets = 0;
         auto on_greet = greet.pressed.connect([&] {
-            echo.set_text("Greeted " + std::to_string(++greets) +
-                          (greets == 1 ? " time" : " times"));
+            ++greets;
+            std::string times = " times";
+            if (greets == 1) {
+                times = " time";
+            }
+            echo.set_text("Greeted " + std::to_string(greets) + times);
         });
         auto on_flash =
             flash.pressed.connect([&] { status.flash("Flashed!", std::chrono::seconds{2}); });
         auto on_box = box1.toggled.connect([&](bool on) {
-            status.flash(on ? "Checked" : "Unchecked", std::chrono::seconds{1});
+            if (on) {
+                status.flash("Checked", std::chrono::seconds{1});
+            }
+            else {
+                status.flash("Unchecked", std::chrono::seconds{1});
+            }
         });
         auto on_submit = input.submitted.connect(
             [&](const std::u32string& s) { echo.set_text("You typed: " + utf8_encode(s)); });

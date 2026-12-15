@@ -20,38 +20,66 @@
 #include "modcurses/utf8.hpp"
 
 using namespace modcurses;
+using std::string;
 
 namespace {
 
-std::string describe(const KeyEvent& k) {
-    std::string s;
-    if (k.mods.ctrl) s += "Ctrl+";
-    if (k.mods.alt) s += "Alt+";
-    if (k.mods.shift) s += "Shift+";
+string describe(const KeyEvent& k) {
+    string s;
+
+    if (k.mods.ctrl) {
+        s += "Ctrl+";
+    }
+
+    if (k.mods.alt) {
+        s += "Alt+";
+    }
+
+    if (k.mods.shift) {
+        s += "Shift+";
+    }
+
     if (k.key == Key::Char) {
         s += "'" + utf8_encode(k.text) + "'";
         s += " (U+" + [](char32_t c) {
             static const char* hex = "0123456789ABCDEF";
-            std::string h;
+            string h;
             for (int shift = 16; shift >= 0; shift -= 4) {
                 const int nib = static_cast<int>((c >> shift) & 0xFu);
-                if (!h.empty() || nib != 0 || shift == 0) h += hex[nib];
+                if (!h.empty() || (nib != 0) || (shift == 0)) {
+                    h += hex[nib];
+                }
             }
-            return h.size() < 4 ? std::string(4 - h.size(), '0') + h : h;
+            if (h.size() < 4) {
+                h = string(4 - h.size(), '0') + h;
+            }
+            return h;
         }(k.text) + ")";
-    } else {
+    }
+    else {
         s += to_string(k.key);
     }
+
     return s;
 }
 
-std::string describe(const MouseEvent& m) {
+string describe(const MouseEvent& m) {
     static const char* buttons[] = {"None", "Left", "Middle", "Right", "WheelUp", "WheelDown"};
     static const char* actions[] = {"Press", "Release", "DoubleClick", "Move"};
-    std::string s;
-    if (m.mods.ctrl) s += "Ctrl+";
-    if (m.mods.alt) s += "Alt+";
-    if (m.mods.shift) s += "Shift+";
+    string s;
+
+    if (m.mods.ctrl) {
+        s += "Ctrl+";
+    }
+
+    if (m.mods.alt) {
+        s += "Alt+";
+    }
+
+    if (m.mods.shift) {
+        s += "Shift+";
+    }
+
     s += buttons[static_cast<int>(m.button)];
     s += " ";
     s += actions[static_cast<int>(m.action)];
@@ -66,7 +94,7 @@ const Color kAllColors[] = {
     Color::BrightBlue, Color::BrightMagenta, Color::BrightCyan, Color::BrightWhite,
 };
 
-void paint(Canvas& c, const std::deque<std::string>& log, Size sz, int frames, int resizes,
+void paint(Canvas& c, const std::deque<string>& log, Size sz, int frames, int resizes,
            int ticks) {
     const Style title = Style{}.with_fg(Color::BrightWhite).with_bg(Color::Blue).with(Trait::Bold);
     const Style dim = fg(Color::BrightBlack);
@@ -77,15 +105,18 @@ void paint(Canvas& c, const std::deque<std::string>& log, Size sz, int frames, i
     // --- title bar -------------------------------------------------------
     c.fill(Rect{{0, 0}, {sz.width, 1}}, Glyph{U' ', title});
     c.print({1, 0}, "modcurses M1 scratch", title);
-    const std::string dims = std::to_string(sz.width) + "x" + std::to_string(sz.height) +
+    const string dims = std::to_string(sz.width) + "x" + std::to_string(sz.height) +
                              "  frames " + std::to_string(frames) + "  resizes " +
                              std::to_string(resizes) + "  ticks " + std::to_string(ticks) + " ";
-    if (sz.width > static_cast<int>(dims.size()) + 24)
+    if (sz.width > static_cast<int>(dims.size()) + 24) {
         c.print({sz.width - static_cast<int>(dims.size()), 0}, dims, title);
+    }
 
     int y = 2;
     const auto line = [&](int indent, std::string_view text, Style s = {}) {
-        if (y < sz.height) c.print({indent, y}, text, s);
+        if (y < sz.height) {
+            c.print({indent, y}, text, s);
+        }
         ++y;
     };
 
@@ -127,7 +158,7 @@ void paint(Canvas& c, const std::deque<std::string>& log, Size sz, int frames, i
     const char* names[] = {"Light", "Heavy", "Double", "Rounded", "Ascii"};
     int bx = 1;
     for (int i = 0; i < 5; ++i) {
-        if (bx + 9 >= sz.width || y + 2 >= sz.height) break;
+        if ((bx + 9 >= sz.width) || (y + 2 >= sz.height)) { break; }
         c.draw_box(Rect{{bx, y}, {9, 3}}, fg(Color::BrightBlue), styles[i]);
         c.print({bx + 1, y + 1}, names[i], fg(Color::White));
         bx += 10;
@@ -137,7 +168,7 @@ void paint(Canvas& c, const std::deque<std::string>& log, Size sz, int frames, i
     // --- key log ---------------------------------------------------------
     line(1, "events (newest first):", dim);
     for (const auto& entry : log) {
-        if (y >= sz.height - 1) break;
+        if (y >= sz.height - 1) { break; }
         line(3, entry, key);
     }
 
@@ -158,10 +189,12 @@ int main() {
         auto term = make_curses_terminal();
         ScreenBuffer buf{term->size()};
 
-        std::deque<std::string> log;
-        const auto push = [&log](std::string s) {
+        std::deque<string> log;
+        const auto push = [&log](string s) {
             log.push_front(std::move(s));
-            if (log.size() > 8) log.pop_back();
+            if (log.size() > 8) {
+                log.pop_back();
+            }
         };
         push("(waiting for input)");
 
@@ -170,7 +203,9 @@ int main() {
 
         while (!quit) {
             const Size sz = term->size();
-            if (sz != buf.size()) buf.resize(sz);
+            if (sz != buf.size()) {
+                buf.resize(sz);
+            }
 
             const Rect all{{0, 0}, sz};
             Canvas c{buf, all, all};
@@ -188,16 +223,20 @@ int main() {
 
             if (const auto* k = std::get_if<KeyEvent>(&*ev)) {
                 push("key   " + describe(*k));
-                const bool is_q = k->key == Key::Char && (k->text == U'q' || k->text == U'Q') &&
+                const bool is_q = (k->key == Key::Char) && ((k->text == U'q') || (k->text == U'Q')) &&
                                   !k->mods.ctrl && !k->mods.alt;
                 const bool is_ctrl_c =
-                    k->key == Key::Char && k->mods.ctrl && (k->text == U'c' || k->text == U'q');
+                    (k->key == Key::Char) && k->mods.ctrl && ((k->text == U'c') || (k->text == U'q'));
                 // Escape deliberately does NOT quit: it has to stay visible in
                 // the log so the ESC/Alt disambiguation can be checked.
-                if (is_q || is_ctrl_c) quit = true;
-            } else if (const auto* m = std::get_if<MouseEvent>(&*ev)) {
+                if (is_q || is_ctrl_c) {
+                    quit = true;
+                }
+            }
+            else if (const auto* m = std::get_if<MouseEvent>(&*ev)) {
                 push("mouse " + describe(*m));
-            } else if (const auto* r = std::get_if<ResizeEvent>(&*ev)) {
+            }
+            else if (const auto* r = std::get_if<ResizeEvent>(&*ev)) {
                 ++resizes;
                 buf.resize(r->size);
                 push("resize to " + std::to_string(r->size.width) + "x" +

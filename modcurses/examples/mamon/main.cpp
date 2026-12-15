@@ -30,6 +30,8 @@
 #include "ui.hpp"
 
 using namespace modcurses;
+using std::string;
+using std::u32string;
 
 namespace {
 
@@ -97,8 +99,21 @@ const char* kHelpText =
     "\n"
     "  Press ^X or Escape to leave this help text.\n";
 
-std::string basename_of(const std::filesystem::path& p) {
-    return p.empty() ? std::string{} : p.filename().string();
+string basename_of(const std::filesystem::path& p) {
+    string name;
+    if (!p.empty()) {
+        name = p.filename().string();
+    }
+    return name;
+}
+
+// A count with its noun, singular for exactly one: "1 line", "3 lines".
+string counted(int n, const string& one, const string& many) {
+    string noun = many;
+    if (n == 1) {
+        noun = one;
+    }
+    return std::to_string(n) + " " + noun;
 }
 
 }  // namespace
@@ -112,7 +127,7 @@ public:
     Mamon(App& app, TextBuffer& buffer) : app_(&app), buffer_(&buffer), editor_(buffer) {}
 
     void build();
-    void report(const std::string& message) { say(message); }
+    void say(const string& message);  // a status message
 
     bool show_line_numbers = false;
     bool view_mode = false;  // -v: look, do not touch
@@ -124,10 +139,9 @@ protected:
 private:
     // ---- chrome ----
     void refresh_title();
-    void say(const std::string& message);          // a status message
-    void begin_prompt(Prompt kind, const std::string& label, const std::string& seed = "");
+    void begin_prompt(Prompt kind, const string& label, const string& seed = "");
     void end_prompt();
-    void answer_prompt(const std::u32string& text);
+    void answer_prompt(const u32string& text);
     [[nodiscard]] bool prompting() const { return prompt_ != Prompt::None; }
 
     // ---- commands ----
@@ -135,7 +149,7 @@ private:
     void write_out(const std::filesystem::path& path);
     void read_file(const std::filesystem::path& path);
     void report_location();
-    void run_search(bool backwards, const std::u32string& needle);
+    void run_search(bool backwards, const u32string& needle);
     void toggle_help();
     void try_exit();
 
@@ -158,25 +172,29 @@ private:
     ScopedConnection submit_conn_;
 
     Prompt prompt_ = Prompt::None;
-    std::u32string search_needle_;
-    std::u32string replace_with_;
+    u32string search_needle_;
+    u32string replace_with_;
     int replaced_count_ = 0;
     bool helping_ = false;
 };
 
 void Mamon::build() {
     title_ = &emplace_child<mamon::TitleBar>();
-    title_->set_version("mamon " + std::string{kVersion});
+    title_->set_version("mamon " + string{kVersion});
 
     pages_ = &emplace_child<Stack>();
 
     // ---- page 0: the editor ---------------------------------------------
     auto& body = pages_->emplace_child<HBox>();
     // The gutter is added first so it lands to the left of the text.
-    mamon::LineNumbers* gutter =
-        show_line_numbers ? &body.emplace_child<mamon::LineNumbers>() : nullptr;
+    mamon::LineNumbers* gutter = nullptr;
+    if (show_line_numbers) {
+        gutter = &body.emplace_child<mamon::LineNumbers>();
+    }
     view_ = &body.emplace_child<TextArea>(*buffer_);
-    if (gutter != nullptr) gutter->set_view(*view_);
+    if (gutter != nullptr) {
+        gutter->set_view(*view_);
+    }
     view_->tab_width = tab_width;
     view_->read_only = view_mode;
     view_->capture_tab = !view_mode;
@@ -201,7 +219,7 @@ void Mamon::build() {
     help_bar_ = &emplace_child<mamon::HelpBar>();
 
     submit_conn_ = prompt_input_->submitted.connect(
-        [this](const std::u32string& text) { answer_prompt(text); });
+        [this](const u32string& text) { answer_prompt(text); });
     changed_conn_ = buffer_->changed.connect([this] { refresh_title(); });
 
     // Undo and cut-run bookkeeping has to happen BEFORE the TextArea mutates
@@ -209,21 +227,27 @@ void Mamon::build() {
     // which is exactly what it is for. Returning false lets the view go on to
     // do the actual editing.
     view_->on_key_hook = [this](const KeyEvent& ev) {
-        if (ev.mods.ctrl || ev.mods.alt) return false;  // a command, not text
+        if (ev.mods.ctrl || ev.mods.alt) {
+            return false;  // a command, not text
+        }
         editor_.interrupt_cut_run();  // nano: anything but ^K ends a cut run
         message_->clear();
         if (!view_mode) {
-            if (ev.key == Key::Char || ev.key == Key::Enter)
+            if ((ev.key == Key::Char) || (ev.key == Key::Enter)) {
                 editor_.begin_edit(mamon::EditKind::Insert);
-            else if (ev.key == Key::Backspace || ev.key == Key::Delete)
+            }
+            else if ((ev.key == Key::Backspace) || (ev.key == Key::Delete)) {
                 editor_.begin_edit(mamon::EditKind::Erase);
+            }
         }
         return false;
     };
 
     view_->take_focus();
     refresh_title();
-    if (view_mode) say("[ View mode: the buffer is read-only ]");
+    if (view_mode) {
+        say("[ View mode: the buffer is read-only ]");
+    }
 }
 
 void Mamon::refresh_title() {
@@ -231,14 +255,14 @@ void Mamon::refresh_title() {
     title_->set_modified(buffer_->dirty());
 }
 
-void Mamon::say(const std::string& message) {
+void Mamon::say(const string& message) {
     message_->show_message(message);
     invalidate();
 }
 
 // ---------------------------------------------------------------- prompts
 
-void Mamon::begin_prompt(Prompt kind, const std::string& label, const std::string& seed) {
+void Mamon::begin_prompt(Prompt kind, const string& label, const string& seed) {
     prompt_ = kind;
     message_->clear();
     message_->visible = false;
@@ -249,13 +273,14 @@ void Mamon::begin_prompt(Prompt kind, const std::string& label, const std::strin
     // A yes/no question is NOT an editable field. Giving the TextInput focus
     // for one would let it swallow the answer as typing, and the question
     // would never be answered.
-    const bool editable = kind != Prompt::SaveOnExit && kind != Prompt::ReplaceConfirm;
+    const bool editable = (kind != Prompt::SaveOnExit) && (kind != Prompt::ReplaceConfirm);
     prompt_input_->visible = editable;
     if (editable) {
         prompt_input_->set_text(seed);
         prompt_input_->take_focus();
         help_bar_->set_prompt_entries();
-    } else {
+    }
+    else {
         // No focus at all, so the keys reach this widget directly.
         app_->loop().focus().set(nullptr);
         help_bar_->set_yesno_entries();
@@ -270,14 +295,15 @@ void Mamon::end_prompt() {
     message_->visible = true;
     prompt_input_->set_text("");
     help_bar_->set_default_entries();
+
     // Focus goes back to the text, or typing would stop working.
     view_->take_focus();
     invalidate_layout();
 }
 
-void Mamon::answer_prompt(const std::u32string& text) {
+void Mamon::answer_prompt(const u32string& text) {
     const Prompt kind = prompt_;
-    const std::string answer = utf8_encode(text);
+    const string answer = utf8_encode(text);
     end_prompt();
 
     switch (kind) {
@@ -297,7 +323,9 @@ void Mamon::answer_prompt(const std::u32string& text) {
             return;
         case Prompt::Search:
         case Prompt::SearchBackward: {
-            if (!text.empty()) search_needle_ = text;
+            if (!text.empty()) {
+                search_needle_ = text;
+            }
             run_search(kind == Prompt::SearchBackward, search_needle_);
             return;
         }
@@ -312,14 +340,13 @@ void Mamon::answer_prompt(const std::u32string& text) {
         case Prompt::ReplaceWith:
             replace_with_ = text;
             replaced_count_ = editor_.replace_all(search_needle_, replace_with_, false);
-            say("[ Replaced " + std::to_string(replaced_count_) +
-                (replaced_count_ == 1 ? " occurrence ]" : " occurrences ]"));
+            say("[ Replaced " + counted(replaced_count_, "occurrence", "occurrences") + " ]");
             return;
         case Prompt::GotoLine: {
             int line = 0;
             const auto* end = answer.data() + answer.size();
             const auto res = std::from_chars(answer.data(), end, line);
-            if (res.ec != std::errc{} || res.ptr != end) {
+            if (res.ec != std::errc{} || (res.ptr != end)) {
                 say("[ Invalid line number ]");
                 return;
             }
@@ -336,69 +363,96 @@ void Mamon::answer_prompt(const std::u32string& text) {
 // -------------------------------------------------------------- file work
 
 void Mamon::write_out(const std::filesystem::path& path) {
-    std::string error;
+    string error;
+
     if (!buffer_->save(path, &error)) {
         say("[ Error writing " + path.filename().string() + ": " + error + " ]");
         return;
     }
+
     const int lines = buffer_->line_count();
-    say("[ Wrote " + std::to_string(lines) + (lines == 1 ? " line ]" : " lines ]"));
+    say("[ Wrote " + counted(lines, "line", "lines") + " ]");
     refresh_title();
 }
 
 void Mamon::read_file(const std::filesystem::path& path) {
     TextBuffer incoming;
-    std::string error;
+    string error;
+
     if (!incoming.load(path, &error)) {
         say("[ Error reading " + path.filename().string() + ": " + error + " ]");
         return;
     }
+
     editor_.begin_edit(mamon::EditKind::Paste);
     buffer_->insert(incoming.text());
     const int lines = incoming.line_count();
-    say("[ Read " + std::to_string(lines) + (lines == 1 ? " line ]" : " lines ]"));
+    say("[ Read " + counted(lines, "line", "lines") + " ]");
 }
 
 void Mamon::report_location() {
     const auto cursor = buffer_->cursor();
     const int lines = buffer_->line_count();
+
     // nano counts characters over the whole buffer to give a percentage.
     long long before = 0, total = 0;
+
     for (int i = 0; i < lines; ++i) {
         const auto len = static_cast<long long>(buffer_->line(i).size()) + 1;
-        if (i < cursor.line) before += len;
+        if (i < cursor.line) {
+            before += len;
+        }
         total += len;
     }
+
     before += cursor.col;
-    const int percent = total > 0 ? static_cast<int>((before * 100) / total) : 0;
+    int percent = 0;
+    if (total > 0) {
+        percent = static_cast<int>((before * 100) / total);
+    }
+    int line_percent = 0;
+    if (lines > 0) {
+        line_percent = ((cursor.line + 1) * 100) / lines;
+    }
+
     say("line " + std::to_string(cursor.line + 1) + "/" + std::to_string(lines) + " (" +
-        std::to_string(lines > 0 ? ((cursor.line + 1) * 100) / lines : 0) + "%), col " +
+        std::to_string(line_percent) + "%), col " +
         std::to_string(cursor.col + 1) + ", char " + std::to_string(before) + "/" +
         std::to_string(total) + " (" + std::to_string(percent) + "%)");
 }
 
-void Mamon::run_search(bool backwards, const std::u32string& needle) {
+void Mamon::run_search(bool backwards, const u32string& needle) {
     if (needle.empty()) {
         say("[ Cancelled ]");
         return;
     }
+
     const mamon::SearchOutcome out = editor_.find(needle, backwards, false);
+
     if (!out.found) {
         say("\"" + utf8_encode(needle) + "\" not found");
-    } else if (out.wrapped) {
+    }
+    else if (out.wrapped) {
         say("[ Search Wrapped ]");
-    } else {
+    }
+    else {
         message_->clear();
     }
 }
 
 void Mamon::toggle_help() {
     helping_ = !helping_;
-    pages_->set_active(helping_ ? 1 : 0);
+    int page = 0;
+    if (helping_) {
+        page = 1;
+    }
+    pages_->set_active(page);
+
     if (helping_) {
         help_view_->take_focus();  // so the arrows scroll the help
         say("[ Press ^X or Escape to leave the help ]");
-    } else {
+    }
+    else {
         view_->take_focus();
         message_->clear();
     }
@@ -409,6 +463,7 @@ void Mamon::try_exit() {
         app_->quit(0);
         return;
     }
+
     begin_prompt(Prompt::SaveOnExit,
                  "Save modified buffer? (Answering \"No\" will DISCARD changes.) ");
 }
@@ -419,22 +474,23 @@ bool Mamon::on_key(const KeyEvent& ev) {
     // ---- a prompt is up: it owns the keyboard, bar cancelling ----
     if (prompting()) {
         if (prompt_ == Prompt::SaveOnExit) {
-            if (ev.key == Key::Char && (ev.text == U'y' || ev.text == U'Y')) {
+            if ((ev.key == Key::Char) && ((ev.text == U'y') || (ev.text == U'Y'))) {
                 end_prompt();
                 if (buffer_->path().empty()) {
                     begin_prompt(Prompt::WriteOut, "File Name to Write: ");
-                } else {
+                }
+                else {
                     write_out(buffer_->path());
                     app_->quit(0);
                 }
                 return true;
             }
-            if (ev.key == Key::Char && (ev.text == U'n' || ev.text == U'N')) {
+            if ((ev.key == Key::Char) && ((ev.text == U'n') || (ev.text == U'N'))) {
                 app_->quit(0);
                 return true;
             }
         }
-        if (ev.key == Key::Escape || (ev.key == Key::Char && ev.mods.ctrl && ev.text == U'c')) {
+        if ((ev.key == Key::Escape) || ((ev.key == Key::Char) && ev.mods.ctrl && (ev.text == U'c'))) {
             end_prompt();
             say("[ Cancelled ]");
             return true;
@@ -444,8 +500,8 @@ bool Mamon::on_key(const KeyEvent& ev) {
 
     // ---- the help page ----
     if (helping_) {
-        if (ev.key == Key::Escape ||
-            (ev.key == Key::Char && ev.mods.ctrl && (ev.text == U'x' || ev.text == U'g'))) {
+        if ((ev.key == Key::Escape) ||
+            ((ev.key == Key::Char) && ev.mods.ctrl && ((ev.text == U'x') || (ev.text == U'g')))) {
             toggle_help();
             return true;
         }
@@ -470,15 +526,29 @@ bool Mamon::do_key_command(const KeyEvent& ev) {
         default: break;
     }
 
-    if (ev.key == Key::Char && ev.mods.alt) {
+    if ((ev.key == Key::Char) && ev.mods.alt) {
         switch (ev.text) {
             case U'u':
-                if (!writable) return true;
-                say(editor_.undo() ? "[ Undid last action ]" : "[ Nothing to undo ]");
+                if (!writable) {
+                    return true;
+                }
+                if (editor_.undo()) {
+                    say("[ Undid last action ]");
+                }
+                else {
+                    say("[ Nothing to undo ]");
+                }
                 return true;
             case U'e':
-                if (!writable) return true;
-                say(editor_.redo() ? "[ Redid last undone action ]" : "[ Nothing to redo ]");
+                if (!writable) {
+                    return true;
+                }
+                if (editor_.redo()) {
+                    say("[ Redid last undone action ]");
+                }
+                else {
+                    say("[ Nothing to redo ]");
+                }
                 return true;
             case U'g': begin_prompt(Prompt::GotoLine, "Enter line number: "); return true;
             case U'r': begin_prompt(Prompt::ReplaceFind, "Search (to replace): "); return true;
@@ -491,7 +561,9 @@ bool Mamon::do_key_command(const KeyEvent& ev) {
 
     // Anything that is not a Ctrl chord belongs to the TextArea, which has
     // already had it (it holds focus, and this runs on the way back up).
-    if (ev.key != Key::Char || !ev.mods.ctrl) return false;
+    if ((ev.key != Key::Char) || !ev.mods.ctrl) {
+        return false;
+    }
 
     // ---- the control commands, in help-bar order ----
     switch (ev.text) {
@@ -505,19 +577,30 @@ bool Mamon::do_key_command(const KeyEvent& ev) {
         case U'q': begin_prompt(Prompt::SearchBackward, "Search Backwards: "); return true;
         case U'\\': begin_prompt(Prompt::ReplaceFind, "Search (to replace): "); return true;
         case U'k':
-            if (!writable) return true;
+            if (!writable) {
+                return true;
+            }
             editor_.cut_line();
             return true;
         case U'u':
-            if (!writable) return true;
+            if (!writable) {
+                return true;
+            }
             editor_.paste();
             return true;
         case U't': say("[ Execute is not supported in mamon ]"); return true;
         case U'j': {
-            if (!writable) return true;
+            if (!writable) {
+                return true;
+            }
             const int width = std::max(8, view_->size().width - 1);
             const int lines = editor_.justify(width);
-            say(lines > 0 ? "[ Justified paragraph ]" : "[ Nothing to justify ]");
+            if (lines > 0) {
+                say("[ Justified paragraph ]");
+            }
+            else {
+                say("[ Nothing to justify ]");
+            }
             return true;
         }
         case U'c': report_location(); return true;
@@ -542,12 +625,16 @@ bool Mamon::do_key_command(const KeyEvent& ev) {
             return true;
         }
         case U'd':
-            if (!writable) return true;
+            if (!writable) {
+                return true;
+            }
             editor_.begin_edit(mamon::EditKind::Erase);
             b.erase_forward();
             return true;
         case U'h':
-            if (!writable) return true;
+            if (!writable) {
+                return true;
+            }
             editor_.begin_edit(mamon::EditKind::Erase);
             b.backspace();
             return true;
@@ -565,7 +652,7 @@ int main(int argc, char** argv) {
         ArgParser args{"mamon", kVersion, "a small editor in the style of GNU nano"};
 
         auto& file_arg =
-            args.positional<std::string>("file", "the file to edit").required(false);
+            args.positional<string>("file", "the file to edit").required(false);
         auto& line_arg = args.option<int>('L', "line", "put the cursor on this line")
                              .default_value(1)
                              .metavar("N");
@@ -575,13 +662,17 @@ int main(int argc, char** argv) {
         auto& view_arg = args.flag('v', "view", "read-only mode; the buffer cannot be changed");
         auto& mouse_arg = args.flag('m', "mouse", "enable mouse support");
 
-        tab_arg.validate([](const int& v, std::string& why) {
-            if (v >= 1 && v <= 16) return true;
+        tab_arg.validate([](const int& v, string& why) {
+            if ((v >= 1) && (v <= 16)) {
+                return true;
+            }
             why = "must be 1 to 16, got " + std::to_string(v);
             return false;
         });
-        line_arg.validate([](const int& v, std::string& why) {
-            if (v >= 1) return true;
+        line_arg.validate([](const int& v, string& why) {
+            if (v >= 1) {
+                return true;
+            }
             why = "must be 1 or greater, got " + std::to_string(v);
             return false;
         });
@@ -590,9 +681,11 @@ int main(int argc, char** argv) {
         TextBuffer buffer;
 
         App app{argc, argv, args, AppInfo{"mamon", kVersion, "a nano-like editor"}};
-        if (app.should_exit()) return app.exit_code();
+        if (app.should_exit()) {
+            return app.exit_code();
+        }
 
-        std::string opening_message;
+        string opening_message;
         if (!file_arg.value_or("").empty()) {
             const std::filesystem::path path{file_arg.value()};
             if (!std::filesystem::exists(path)) {
@@ -601,13 +694,14 @@ int main(int argc, char** argv) {
                 buffer.set_path(path);
                 buffer.clear_dirty();
                 opening_message = "[ New File ]";
-            } else {
-                std::string error;
+            }
+            else {
+                string error;
                 if (buffer.load(path, &error)) {
                     const int lines = buffer.line_count();
-                    opening_message = "[ Read " + std::to_string(lines) +
-                                      (lines == 1 ? " line ]" : " lines ]");
-                } else {
+                    opening_message = "[ Read " + counted(lines, "line", "lines") + " ]";
+                }
+                else {
                     opening_message = "[ Error reading " + path.filename().string() + ": " +
                                       error + " ]";
                 }
@@ -627,7 +721,9 @@ int main(int argc, char** argv) {
         app.loop().remove_shortcut(ctrl_ev(U'c'));
 
         buffer.set_cursor({line_arg.value() - 1, 0});
-        if (!opening_message.empty()) editor.report(opening_message);
+        if (!opening_message.empty()) {
+            editor.say(opening_message);
+        }
         (void)mouse_arg;  // the backend enables the mouse unconditionally
 
         return app.run();

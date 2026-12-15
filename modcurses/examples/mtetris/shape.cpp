@@ -17,8 +17,13 @@ void Shape::set_shape(TCode p) {
         {{0, 0}, {-1, 0},  {1, 0},  {0, -1}},   // T
         {{0, 0}, {0, -1},  {-1, 0}, {1, -1}},   // Z
     };
-    for (int i = 0; i < 4; ++i)
-        for (int j = 0; j < 2; ++j) coords_[i][j] = kCoords[p][i][j];
+
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 2; ++j) {
+            coords_[i][j] = kCoords[p][i][j];
+        }
+    }
+
     code_ = p;
 }
 
@@ -38,20 +43,24 @@ int Shape::max_y() const {
 Shape Shape::lrot() const {
     Shape out;
     out.code_ = code_;  // rotation never changes which tetromino this is
+
     for (int i = 0; i < 4; ++i) {
         out.coords_[i][0] = -coords_[i][1];
         out.coords_[i][1] = coords_[i][0];
     }
+
     return out;
 }
 
 Shape Shape::rrot() const {
     Shape out;
     out.code_ = code_;
+
     for (int i = 0; i < 4; ++i) {
         out.coords_[i][0] = coords_[i][1];
         out.coords_[i][1] = -coords_[i][0];
     }
+
     return out;
 }
 

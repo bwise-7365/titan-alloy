@@ -31,7 +31,13 @@ public:
     std::uint64_t uniform() { return next(); }
 
     // Unbiased for the small bounds this game uses.
-    int below(int n) { return n <= 0 ? 0 : static_cast<int>(next() % static_cast<std::uint64_t>(n)); }
+    int below(int n) {
+        int drawn = 0;
+        if (n > 0) {
+            drawn = static_cast<int>(next() % static_cast<std::uint64_t>(n));
+        }
+        return drawn;
+    }
 
     double uniform01() {
         // 53 significant bits, the most a double can hold exactly.
@@ -45,8 +51,15 @@ public:
     static std::uint64_t random_seed() {
         std::random_device dev;
         std::uint64_t s = 0;
-        for (int i = 0; i < 4; ++i) s = (s << 16) ^ static_cast<std::uint64_t>(dev());
-        return s == 0 ? 0x123456789ABCDEFULL : s;  // never hand back 0, it means "random"
+
+        for (int i = 0; i < 4; ++i) {
+            s = (s << 16) ^ static_cast<std::uint64_t>(dev());
+        }
+
+        if (s == 0) {
+            s = 0x123456789ABCDEFULL;  // never hand back 0, it means "random"
+        }
+        return s;
     }
 
 private:

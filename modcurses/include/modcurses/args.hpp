@@ -53,11 +53,25 @@ public:
     virtual void assign_flag() {}
 
     [[nodiscard]] std::string display_name() const {
-        if (is_positional) return long_name;
-        return long_name.empty() ? std::string{"-"} + short_name : "--" + long_name;
+        std::string name = long_name;
+
+        if (!is_positional) {
+            if (long_name.empty()) {
+                name = std::string{"-"} + short_name;
+            }
+            else {
+                name = "--" + long_name;
+            }
+        }
+
+        return name;
     }
     [[nodiscard]] std::string metavar() const {
-        return metavar_text.empty() ? type_name() : metavar_text;
+        std::string shown = metavar_text;
+        if (metavar_text.empty()) {
+            shown = type_name();
+        }
+        return shown;
     }
 };
 
@@ -116,7 +130,11 @@ public:
     // The parsed value, or the default if the argument was not given.
     [[nodiscard]] const T& value() const { return value_; }
     [[nodiscard]] T value_or(T fallback) const {
-        return (was_present || has_default_) ? value_ : std::move(fallback);
+        T result = std::move(fallback);
+        if (was_present || has_default_) {
+            result = value_;
+        }
+        return result;
     }
     // Whether it actually appeared on the command line.
     [[nodiscard]] bool present() const { return was_present; }
@@ -126,19 +144,30 @@ public:
     }
     [[nodiscard]] bool has_default() const override { return has_default_; }
     [[nodiscard]] std::string default_text() const override {
-        return has_default_ ? detail::default_text_of(value_) : std::string{};
+        std::string text;
+        if (has_default_) {
+            text = detail::default_text_of(value_);
+        }
+        return text;
     }
 
     bool assign(std::string_view text, std::string* error) override {
         T parsed{};
-        if (!detail::convert_value(text, parsed, error)) return false;
+
+        if (!detail::convert_value(text, parsed, error)) {
+            return false;
+        }
+
         if (validator_) {
             std::string why;
             if (!validator_(parsed, why)) {
-                if (error) *error = why;
+                if (error) {
+                    *error = why;
+                }
                 return false;
             }
         }
+
         value_ = std::move(parsed);
         was_present = true;
         return true;
@@ -231,7 +260,20 @@ private:
     [[nodiscard]] std::vector<detail::ArgBase*> positionals() const;
     [[nodiscard]] std::vector<detail::ArgBase*> options() const;
 
+    // What one option token did: the failure it raised, if any, and how many
+    // of the tokens after it it took as its value.
+    struct OptionStep {
+        std::optional<ParseResult> failure;
+        std::size_t taken = 0;
+    };
+    // `next` is the token after this one, or null at the end of the line.
+    OptionStep parse_long(const std::string& token, const std::string* next);
+    OptionStep parse_short(const std::string& token, const std::string* next);
+    [[nodiscard]] std::optional<ParseResult> builtin_exit() const;
+    [[nodiscard]] std::optional<ParseResult> missing_required() const;
+
     static ParseResult error(std::string message);
+    static std::optional<ParseResult> assign_value(detail::ArgBase& target, const std::string& value);
 
     std::string program_;
     std::string version_;

@@ -3,24 +3,9 @@
 
 #include "modcurses/utf8.hpp"
 #include "modcurses/widgets.hpp"
+#include "widget_support.hpp"
 
 namespace modcurses {
-namespace {
-
-int text_width(std::u32string_view s) {
-    int w = 0;
-    for (char32_t c : s) w += col_width(c);
-    return w;
-}
-
-Style merge(Style base, const Style& over) {
-    base.traits = static_cast<std::uint8_t>(base.traits | over.traits);
-    if (over.fg != Color::Default) base.fg = over.fg;
-    if (over.bg != Color::Default) base.bg = over.bg;
-    return base;
-}
-
-}  // namespace
 
 // ---------------------------------------------------------------- ListView
 
@@ -29,8 +14,17 @@ ListView::ListView() { focus_policy = FocusPolicy::Strong; }
 void ListView::set_items(std::vector<std::string> items) {
     items_.clear();
     items_.reserve(items.size());
-    for (auto& s : items) items_.push_back(utf8_decode(s));
-    selected_ = items_.empty() ? 0 : std::min(selected_, item_count() - 1);
+
+    for (auto& s : items) {
+        items_.push_back(utf8_decode(s));
+    }
+
+    if (items_.empty()) {
+        selected_ = 0;
+    }
+    else {
+        selected_ = std::min(selected_, item_count() - 1);
+    }
     scroll_ = 0;
     invalidate_layout();
     emit_scrolled();
@@ -51,19 +45,24 @@ void ListView::clear_items() {
 }
 
 std::string ListView::item(int index) const {
-    if (index < 0 || index >= item_count()) return {};
+    if ((index < 0) || (index >= item_count())) {
+        return {};
+    }
     return utf8_encode(items_[static_cast<std::size_t>(index)]);
 }
 
 std::u32string ListView::row_text(int index) const {
-    if (index < 0 || index >= item_count()) return {};
+    if ((index < 0) || (index >= item_count())) {
+        return {};
+    }
     return items_[static_cast<std::size_t>(index)];
 }
 
 void ListView::set_selected(int index) {
-    if (items_.empty()) return;
+    if (items_.empty()) { return; }
     const int clamped = std::clamp(index, 0, item_count() - 1);
-    if (clamped == selected_) return;
+
+    if (clamped == selected_) { return; }
     selected_ = clamped;
     ensure_selection_visible();
     invalidate();
@@ -71,14 +70,15 @@ void ListView::set_selected(int index) {
 }
 
 void ListView::activate_selected() {
-    if (items_.empty()) return;
+    if (items_.empty()) { return; }
     activated.emit(selected_);
 }
 
 void ListView::scroll_to(int first_visible) {
     const int max_scroll = std::max(0, item_count() - visible_rows());
     const int clamped = std::clamp(first_visible, 0, max_scroll);
-    if (clamped == scroll_) return;
+
+    if (clamped == scroll_) { return; }
     scroll_ = clamped;
     invalidate();
     emit_scrolled();
@@ -86,10 +86,18 @@ void ListView::scroll_to(int first_visible) {
 
 void ListView::ensure_selection_visible() {
     const int rows = visible_rows();
-    if (rows <= 0) return;
+
+    if (rows <= 0) { return; }
     int wanted = scroll_;
-    if (selected_ < wanted) wanted = selected_;
-    if (selected_ > wanted + rows - 1) wanted = selected_ - rows + 1;
+
+    if (selected_ < wanted) {
+        wanted = selected_;
+    }
+
+    if (selected_ > wanted + rows - 1) {
+        wanted = selected_ - rows + 1;
+    }
+
     scroll_to(wanted);
 }
 
@@ -102,7 +110,9 @@ void ListView::on_geometry(Rect /*old_rect*/, Rect /*new_rect*/) {
 
 SizeReq ListView::width_req() const {
     int widest = 0;
-    for (const auto& s : items_) widest = std::max(widest, text_width(s));
+    for (const auto& s : items_) {
+        widest = std::max(widest, text_width(s));
+    }
     return SizeReq{0, widest, std::numeric_limits<int>::max(), 1};
 }
 
@@ -113,24 +123,31 @@ SizeReq ListView::height_req() const {
 void ListView::paint(Canvas& c) {
     c.fill(Glyph{U' ', style});
     const int rows = c.size().height;
-    if (rows <= 0 || c.size().width <= 0) return;
+    if ((rows <= 0) || (c.size().width <= 0)) { return; }
 
     for (int y = 0; y < rows; ++y) {
         const int index = scroll_ + y;
-        if (index >= item_count()) break;
+        if (index >= item_count()) { break; }
 
         // The selection is only highlighted while the list has focus, so a
         // page with several lists does not look like it has several cursors.
         const bool is_selected = index == selected_;
-        const Style row = is_selected && has_focus() ? merge(style, selected_style) : style;
-        if (is_selected && has_focus()) c.fill(Rect{{0, y}, {c.size().width, 1}}, Glyph{U' ', row});
+        Style row = style;
+        if (is_selected && has_focus()) {
+            row = merge(style, selected_style);
+            c.fill(Rect{{0, y}, {c.size().width, 1}}, Glyph{U' ', row});
+        }
         c.print({0, y}, row_text(index), row);
-        if (is_selected && !has_focus()) c.put({0, y}, U'>', style);
+        if (is_selected && !has_focus()) {
+            c.put({0, y}, U'>', style);
+        }
     }
 }
 
 bool ListView::on_key(const KeyEvent& ev) {
-    if (ev.mods.ctrl || ev.mods.alt) return false;
+    if (ev.mods.ctrl || ev.mods.alt) {
+        return false;
+    }
     const int rows = std::max(1, visible_rows());
 
     switch (ev.key) {
@@ -154,22 +171,30 @@ bool ListView::on_mouse(const MouseEvent& ev) {
         scroll_to(scroll_ + 1);
         return true;
     }
-    if (ev.button != MouseEvent::Button::Left) return false;
+    if (ev.button != MouseEvent::Button::Left) {
+        return false;
+    }
 
     const int index = scroll_ + ev.pos.y;
-    if (index < 0 || index >= item_count()) return false;
+    if ((index < 0) || (index >= item_count())) {
+        return false;
+    }
 
     if (ev.action == MouseEvent::Action::DoubleClick) {
         set_selected(index);
         activate_selected();
         return true;
     }
-    if (ev.action != MouseEvent::Action::Press) return false;
+    if (ev.action != MouseEvent::Action::Press) {
+        return false;
+    }
     // A click on the already-selected row activates it: double-click reporting
     // is unreliable across backends, so this is the dependable path.
     const bool reselect = index == selected_;
     set_selected(index);
-    if (reselect) activate_selected();
+    if (reselect) {
+        activate_selected();
+    }
     return true;
 }
 
@@ -177,10 +202,12 @@ bool ListView::on_mouse(const MouseEvent& ev) {
 
 Menu::Menu() {
     activated_conn_ = activated.connect([this](int index) {
-        if (index < 0 || index >= static_cast<int>(callbacks_.size())) return;
+        if ((index < 0) || index >= static_cast<int>(callbacks_.size())) { return; }
         // Copy before calling: the callback may rebuild the menu.
         auto fn = callbacks_[static_cast<std::size_t>(index)];
-        if (fn) fn();
+        if (fn) {
+            fn();
+        }
     });
 }
 

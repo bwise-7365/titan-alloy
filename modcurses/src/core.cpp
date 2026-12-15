@@ -34,6 +34,7 @@ const char* to_string(Key k) {
         case Key::F11: return "F11";
         case Key::F12: return "F12";
     }
+
     return "?";
 }
 

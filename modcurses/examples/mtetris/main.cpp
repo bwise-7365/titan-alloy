@@ -32,6 +32,11 @@
 
 using namespace modcurses;
 namespace mt = mtetris;
+using mt::Background;
+using mt::Board;
+using mt::Pieces;
+using mt::Prng;
+using std::string;
 
 namespace {
 
@@ -53,8 +58,9 @@ ColorMap build_color_map(const mt::Scheme& s, Palette& palette, bool exact_color
     const mt::SlotMap slots = mt::assign_slots(s);
 
     ColorMap map;
-    for (int p = mt::I; p <= mt::Z; ++p)
+    for (int p = mt::I; p <= mt::Z; ++p) {
         map.piece[p] = slots.piece[static_cast<std::size_t>(p)];
+    }
     map.even_column = slots.even_column;
     map.odd_column = slots.odd_column;
 
@@ -63,11 +69,14 @@ ColorMap build_color_map(const mt::Scheme& s, Palette& palette, bool exact_color
     // plenty do not - and the console offers no way to ask, so an application
     // that relies on it silently shows the wrong thing. It also mutates the
     // terminal's own palette, which is not a side effect to have by default.
-    if (!exact_colors || !palette.can_redefine()) return map;
+    if (!exact_colors || !palette.can_redefine()) {
+        return map;
+    }
 
-    for (int p = mt::I; p <= mt::Z; ++p)
+    for (int p = mt::I; p <= mt::Z; ++p) {
         palette.set(slots.piece[static_cast<std::size_t>(p)],
                     s.piece[static_cast<std::size_t>(p)]);
+    }
     palette.set(slots.even_column, s.even_column);
     palette.set(slots.odd_column, s.odd_column);
     return map;
@@ -82,9 +91,10 @@ class BoardView : public GridCanvas {
 public:
     BoardView() : GridCanvas(mt::kDefaultClms, mt::kDefaultRows, 2) {}
 
-    void render(const mt::Board& board, const ColorMap& map) {
-        if (columns() != board.clms() || rows() != board.rows())
+    void render(const Board& board, const ColorMap& map) {
+        if ((columns() != board.clms()) || (rows() != board.rows())) {
             resize_grid(board.clms(), board.rows());
+        }
 
         // Row 0 of the model is the BOTTOM; row 0 of the grid is the top.
         const auto to_grid_y = [&](int i) { return board.rows() - 1 - i; };
@@ -92,18 +102,25 @@ public:
         for (int i = 0; i < board.rows(); ++i) {
             for (int j = 0; j < board.clms(); ++j) {
                 const mt::TCode p = board.at(i, j);
-                const Color c = p == mt::N ? (j % 2 == 0 ? map.even_column : map.odd_column)
-                                           : map.piece[p];
+                Color c = map.odd_column;
+                if (p != mt::N) {
+                    c = map.piece[p];
+                }
+                else if (j % 2 == 0) {
+                    c = map.even_column;
+                }
                 set_cell(j, to_grid_y(i), Glyph{U' ', bg(c)});
             }
         }
 
         const mt::Shape& s = board.current();
-        if (s.code() == mt::N) return;
+        if (s.code() == mt::N) { return; }
         for (int k = 0; k < 4; ++k) {
             const int i = board.current_row() + s.y(k);
             const int j = board.current_col() + s.x(k);
-            if (board.in_bounds(i, j)) set_cell(j, to_grid_y(i), Glyph{U' ', bg(map.piece[s.code()])});
+            if (board.in_bounds(i, j)) {
+                set_cell(j, to_grid_y(i), Glyph{U' ', bg(map.piece[s.code()])});
+            }
         }
     }
 };
@@ -115,27 +132,42 @@ public:
 
     void render(const mt::Shape& s, const ColorMap& map) {
         fill_grid(Glyph{U' ', bg(map.even_column)});
-        if (s.code() == mt::N) return;
+
+        if (s.code() == mt::N) { return; }
+
         // Centre the piece's bounding box inside the 4x4 window.
         const int ox = 1 - s.min_x() - (s.max_x() - s.min_x()) / 2;
         const int oy = 2 + s.min_y() + (s.max_y() - s.min_y()) / 2;
-        for (int k = 0; k < 4; ++k)
+
+        for (int k = 0; k < 4; ++k) {
             set_cell(ox + s.x(k), oy - s.y(k), Glyph{U' ', bg(map.piece[s.code()])});
+        }
     }
 };
 
-std::string mmss(double seconds) {
-    if (seconds < 0) seconds = 0;
+string mmss(double seconds) {
+    if (seconds < 0) {
+        seconds = 0;
+    }
+
     const int total = static_cast<int>(seconds);
     char buf[32];
     std::snprintf(buf, sizeof buf, "%d:%02d", total / 60, total % 60);
     return buf;
 }
 
-std::string hex64(std::uint64_t v) {
+string hex64(std::uint64_t v) {
     char buf[32];
     std::snprintf(buf, sizeof buf, "0x%016llX", static_cast<unsigned long long>(v));
     return buf;
+}
+
+string placement_name(bool random_placement) {
+    string name = "Centred";
+    if (random_placement) {
+        name = "Random";
+    }
+    return name;
 }
 
 // FTetris' scoring table, unchanged.
@@ -200,7 +232,7 @@ enum class Page { Game = 0, About = 1, GameOver = 2 };
 
 class Game : public VBox {
 public:
-    Game(App& app, mt::Prng& rng) : app_(&app), rng_(&rng) {}
+    Game(App& app, Prng& rng) : app_(&app), rng_(&rng) {}
 
     // Everything below is wired up by build(), which runs once the widget is
     // attached to the loop (so add_timer has a context to talk to).
@@ -214,8 +246,8 @@ public:
     bool random_placement = false;
     bool dialogs_enabled = true;
     bool exact_colors = false;  // redefine the terminal's palette; see build_color_map
-    mt::Background background = mt::Background::Black;
-    mt::Pieces pieces = mt::Pieces::Sega;
+    Background background = Background::Black;
+    Pieces pieces = Pieces::Sega;
     std::uint64_t seed = 0;
 
 protected:
@@ -235,8 +267,8 @@ private:
     [[nodiscard]] double step_seconds() const;
 
     App* app_;
-    mt::Prng* rng_;
-    std::unique_ptr<mt::Board> board_;
+    Prng* rng_;
+    std::unique_ptr<Board> board_;
     ColorMap colors_;
 
     Stack* pages_ = nullptr;
@@ -336,7 +368,9 @@ void Game::build() {
     apply_scheme();
     set_board(rows, clms);
     set_page(Page::Game);
-    if (dialogs_enabled) set_page(Page::About);
+    if (dialogs_enabled) {
+        set_page(Page::About);
+    }
     rearm_timer();
     refresh_sidebar();
 }
@@ -347,7 +381,13 @@ double Game::step_seconds() const {
     // each level is the same percentage faster than the last.
     const double t_slow = 15.0;
     const double t_fast = 1.0;
-    const double s0 = t_slow / static_cast<double>(board_ ? board_->rows() : rows);
+    int board_rows = rows;
+
+    if (board_) {
+        board_rows = board_->rows();
+    }
+
+    const double s0 = t_slow / static_cast<double>(board_rows);
     const double a = std::exp(std::log(t_fast / t_slow) / 9.0);
     const double acc = std::exp(level * std::log(a));
     return s0 * (1.0 / a) * acc;
@@ -361,7 +401,7 @@ void Game::rearm_timer() {
 }
 
 void Game::tick() {
-    if (paused_) return;
+    if (paused_) { return; }
 
     const mt::StepResult r = board_->step();
     line_count_ += r.lines_cleared;
@@ -371,13 +411,18 @@ void Game::tick() {
     const bool out_of_time = play_time >= max_play_time;
     if (r.game_over || out_of_time) {
         pause();
-        if (over_label_)
+        if (over_label_) {
+            string reason = "   (board full)";
+            if (out_of_time) {
+                reason = "   (time expired)";
+            }
             over_label_->set_text("Score " + std::to_string(score_) + "   Lines " +
-                                  std::to_string(line_count_) +
-                                  (out_of_time ? "   (time expired)" : "   (board full)"));
+                                  std::to_string(line_count_) + reason);
+        }
         if (dialogs_enabled) {
             set_page(Page::GameOver);
-        } else {
+        }
+        else {
             new_game(false);
         }
         return;
@@ -388,8 +433,15 @@ void Game::tick() {
 
 void Game::apply_scheme() {
     colors_ = build_color_map(mt::make_scheme(background, pieces), app_->palette(), exact_colors);
-    if (board_) board_view_->render(*board_, colors_);
-    if (board_) preview_->render(board_->next(), colors_);
+
+    if (board_) {
+        board_view_->render(*board_, colors_);
+    }
+
+    if (board_) {
+        preview_->render(board_->next(), colors_);
+    }
+
     // With --exact-colors, only the RGB behind a slot changed and no cell
     // differs, so the diff would write nothing. Force the frame out.
     app_->buffer().force_full_redraw();
@@ -399,7 +451,7 @@ void Game::apply_scheme() {
 void Game::set_board(int r, int c) {
     rows = std::clamp(r, mt::kMinRows, mt::kMaxRows);
     clms = std::clamp(c, mt::kMinClms, mt::kMaxClms);
-    board_ = std::make_unique<mt::Board>(rows, clms, *rng_);
+    board_ = std::make_unique<Board>(rows, clms, *rng_);
     board_->random_placement = random_placement;
     play_time = 0.0;
     score_ = 0;
@@ -412,11 +464,14 @@ void Game::set_board(int r, int c) {
 }
 
 void Game::new_game(bool fresh_seed) {
-    if (fresh_seed) seed = mt::Prng::random_seed();
+    if (fresh_seed) {
+        seed = Prng::random_seed();
+    }
+
     // Restarting the stream is what makes "same seed, same game" true. FTetris
     // let the stream run on between games; replaying exactly was the point of
     // asking for seed control, so here a new game rewinds it.
-    *rng_ = mt::Prng{seed};
+    *rng_ = Prng{seed};
     set_board(rows, clms);
     set_page(Page::Game);
     paused_ = true;
@@ -440,13 +495,16 @@ void Game::pause() {
 
 void Game::resume(double delay_seconds) {
     resume_timer_.cancel();
+
     if (delay_seconds <= 0.01) {
         paused_ = false;
         refresh_sidebar();
         return;
     }
+
     status_->flash("Resuming...", std::chrono::milliseconds{
                                       static_cast<long long>(delay_seconds * 1000)});
+
     // A one-shot built from the repeating primitive: cancel on first fire.
     resume_timer_ = add_timer(
         std::chrono::milliseconds{static_cast<long long>(delay_seconds * 1000)}, [this] {
@@ -458,25 +516,27 @@ void Game::resume(double delay_seconds) {
 
 void Game::set_page(Page p) {
     const auto previous = static_cast<Page>(pages_->active_index());
-    if (p == previous) return;
+    if (p == previous) { return; }
 
     if (p != Page::Game) {
         // Remember whether we were actually playing, so dismissing a dialog
         // puts things back rather than silently leaving the game stopped -
         // which reads exactly like a freeze.
-        if (previous == Page::Game) was_running_ = !paused_;
+        if (previous == Page::Game) {
+            was_running_ = !paused_;
+        }
         pause();
     }
     pages_->set_active(static_cast<int>(p));
 
-    if (p == Page::About && about_text_ != nullptr) {
+    if ((p == Page::About) && (about_text_ != nullptr)) {
         // Give the pager the keyboard so arrows and PageUp/PageDown scroll it.
         // Anything it will not act on now bubbles back here, so 'd' and 'q'
         // still work; and the loop releases this focus as soon as the page is
         // hidden again.
         about_text_->take_focus();
     }
-    if (p == Page::Game && was_running_) {
+    if ((p == Page::Game) && was_running_) {
         was_running_ = false;
         resume(0.001);
     }
@@ -486,14 +546,22 @@ void Game::set_page(Page p) {
 void Game::refresh_sidebar() {
     score_label_->set_text(" Score   " + std::to_string(score_));
     lines_label_->set_text(" Lines   " + std::to_string(line_count_));
-    level_label_->set_text(" Level   " + std::to_string(level) + (paused_ ? "  [PAUSED]" : ""));
+    string paused_note;
+    if (paused_) {
+        paused_note = "  [PAUSED]";
+    }
+    level_label_->set_text(" Level   " + std::to_string(level) + paused_note);
     time_label_->set_text(" Time    " + mmss(play_time) + " / " + mmss(max_play_time));
     size_label_->set_text(" Board   " + std::to_string(rows) + " x " + std::to_string(clms));
-    start_label_->set_text(std::string{" Start   "} + (random_placement ? "Random" : "Centred"));
-    bg_label_->set_text(std::string{" Back    "} + mt::name_of(background));
-    pc_label_->set_text(std::string{" Pieces  "} + mt::name_of(pieces));
+    start_label_->set_text(" Start   " + placement_name(random_placement));
+    bg_label_->set_text(string{" Back    "} + mt::name_of(background));
+    pc_label_->set_text(string{" Pieces  "} + mt::name_of(pieces));
     seed_label_->set_text(" Seed " + hex64(seed));
-    if (preview_ && board_) preview_->render(board_->next(), colors_);
+
+    if (preview_ && board_) {
+        preview_->render(board_->next(), colors_);
+    }
+
     invalidate();
 }
 
@@ -504,34 +572,34 @@ bool Game::on_key(const KeyEvent& ev) {
     // Dialogs swallow the game keys, so a stray keypress cannot move a piece
     // you cannot see.
     if (!playing) {
-        if (ev.key == Key::Escape || ev.key == Key::Enter ||
-            (ev.key == Key::Char && (ev.text == U'd' || ev.text == U'a'))) {
+        if ((ev.key == Key::Escape) || (ev.key == Key::Enter) ||
+            ((ev.key == Key::Char) && ((ev.text == U'd') || (ev.text == U'a')))) {
             set_page(Page::Game);
             return true;
         }
-        if (ev.key == Key::Char && ev.text == U'n') {
+        if ((ev.key == Key::Char) && (ev.text == U'n')) {
             new_game(false);
             return true;
         }
-        if (ev.key == Key::Char && ev.text == U'N') {
+        if ((ev.key == Key::Char) && (ev.text == U'N')) {
             new_game(true);
             return true;
         }
-        if (ev.key == Key::Char && ev.text == U'q') {
+        if ((ev.key == Key::Char) && (ev.text == U'q')) {
             app_->quit(0);
             return true;
         }
         return false;  // let the About page's TextArea scroll
     }
 
-    const auto act = [&](void (mt::Board::*fn)()) {
+    const auto act = [&](void (Board::*fn)()) {
         if (!paused_) {
             (board_.get()->*fn)();
             board_view_->render(*board_, colors_);
             invalidate();
         }
     };
-    const auto act_try = [&](bool (mt::Board::*fn)()) {
+    const auto act_try = [&](bool (Board::*fn)()) {
         if (!paused_) {
             (board_.get()->*fn)();
             board_view_->render(*board_, colors_);
@@ -542,34 +610,43 @@ bool Game::on_key(const KeyEvent& ev) {
     // FTetris' key map, transcribed. The digits are the numeric keypad in
     // spirit: 4/6 left/right, 2/8 down/drop, 1/7 and 3/9 the two rotations.
     switch (ev.key) {
-        case Key::Left: act_try(&mt::Board::try_lmove); return true;
-        case Key::Right: act_try(&mt::Board::try_rmove); return true;
-        case Key::Down: act_try(&mt::Board::try_sdrop); return true;
-        case Key::Up: act(&mt::Board::try_hdrop); return true;
+        case Key::Left: act_try(&Board::try_lmove); return true;
+        case Key::Right: act_try(&Board::try_rmove); return true;
+        case Key::Down: act_try(&Board::try_sdrop); return true;
+        case Key::Up: act(&Board::try_hdrop); return true;
         case Key::F1: set_page(Page::About); return true;
         default: break;
     }
-    if (ev.key != Key::Char) return false;
+    if (ev.key != Key::Char) {
+        return false;
+    }
 
     switch (ev.text) {
-        case U'4': act_try(&mt::Board::try_lmove); return true;
-        case U'6': act_try(&mt::Board::try_rmove); return true;
-        case U'2': act_try(&mt::Board::try_sdrop); return true;
+        case U'4': act_try(&Board::try_lmove); return true;
+        case U'6': act_try(&Board::try_rmove); return true;
+        case U'2': act_try(&Board::try_sdrop); return true;
         case U' ':
-        case U'8': act(&mt::Board::try_hdrop); return true;
+        case U'8': act(&Board::try_hdrop); return true;
         case U'1':
         case U'7':
-        case U'z': act_try(&mt::Board::try_lrot); return true;
+        case U'z': act_try(&Board::try_lrot); return true;
         case U'3':
         case U'9':
-        case U'x': act_try(&mt::Board::try_rrot); return true;
+        case U'x': act_try(&Board::try_rrot); return true;
 
         case U'5':
-            paused_ ? resume(0.001) : pause();
+            if (paused_) {
+                resume(0.001);
+            }
+            else {
+                pause();
+            }
             return true;
         case U'p': pause(); return true;
         case U'r':
-            if (paused_) resume(1.0);
+            if (paused_) {
+                resume(1.0);
+            }
             return true;
         case U'n': new_game(false); return true;
         case U'N': new_game(true); return true;
@@ -581,24 +658,30 @@ bool Game::on_key(const KeyEvent& ev) {
         case U'+':
         case U'=': set_level(level + 1); return true;
         case U'b':
-            background = static_cast<mt::Background>((static_cast<int>(background) + 1) %
+            background = static_cast<Background>((static_cast<int>(background) + 1) %
                                                      mt::kBackgroundCount);
             apply_scheme();
             refresh_sidebar();
-            status_->flash(std::string{"Background: "} + mt::name_of(background),
+            status_->flash(string{"Background: "} + mt::name_of(background),
                            std::chrono::seconds{2});
             return true;
         case U'c':
-            pieces = static_cast<mt::Pieces>((static_cast<int>(pieces) + 1) % mt::kPiecesCount);
+            pieces = static_cast<Pieces>((static_cast<int>(pieces) + 1) % mt::kPiecesCount);
             apply_scheme();
             refresh_sidebar();
-            status_->flash(std::string{"Pieces: "} + mt::name_of(pieces),
+            status_->flash(string{"Pieces: "} + mt::name_of(pieces),
                            std::chrono::seconds{2});
             return true;
         case U't':
-            max_play_time = max_play_time <= 60.5    ? 5 * 60.0
-                            : max_play_time <= 300.5 ? 10 * 60.0
-                                                     : 60.0;
+            if (max_play_time <= 60.5) {
+                max_play_time = 5 * 60.0;
+            }
+            else if (max_play_time <= 300.5) {
+                max_play_time = 10 * 60.0;
+            }
+            else {
+                max_play_time = 60.0;
+            }
             refresh_sidebar();
             status_->flash("Game length: " + mmss(max_play_time), std::chrono::seconds{2});
             return true;
@@ -606,8 +689,7 @@ bool Game::on_key(const KeyEvent& ev) {
             random_placement = !random_placement;
             board_->random_placement = random_placement;
             refresh_sidebar();
-            status_->flash(std::string{"Start position: "} +
-                               (random_placement ? "Random" : "Centred"),
+            status_->flash("Start position: " + placement_name(random_placement),
                            std::chrono::seconds{2});
             return true;
         case U'[': set_board(rows - 1, clms); return true;
@@ -629,7 +711,7 @@ int main(int argc, char** argv) {
     try {
         ArgParser args{"mtetris", "1.0", "Тетрис - FTetris ported to modcurses"};
 
-        auto& seed_arg = args.option<std::string>('S', "seed", "PRNG seed; 0 picks a random one")
+        auto& seed_arg = args.option<string>('S', "seed", "PRNG seed; 0 picks a random one")
                              .default_value("0")
                              .metavar("N");
         auto& level_arg =
@@ -639,9 +721,9 @@ int main(int argc, char** argv) {
                              .default_value(mt::kDefaultClms);
         auto& time_arg =
             args.option<int>('t', "minutes", "game length: 1, 5 or 10").default_value(5);
-        auto& bg_arg = args.option<std::string>('b', "background", "beige, black or white")
+        auto& bg_arg = args.option<string>('b', "background", "beige, black or white")
                            .default_value("black");
-        auto& pc_arg = args.option<std::string>('c', "pieces",
+        auto& pc_arg = args.option<string>('c', "pieces",
                                                 "gameboy, gerasimov, sega, soviet or tetrisco")
                            .default_value("sega");
         auto& random_arg = args.flag('r', "random", "random starting column instead of centred");
@@ -651,41 +733,49 @@ int main(int argc, char** argv) {
                       "redefine the terminal palette for FTetris' exact RGB "
                       "(many terminals ignore this)");
 
-        level_arg.validate([](const int& v, std::string& why) {
-            if (v >= 1 && v <= 10) return true;
+        level_arg.validate([](const int& v, string& why) {
+            if ((v >= 1) && (v <= 10)) {
+                return true;
+            }
             why = "must be 1 to 10, got " + std::to_string(v);
             return false;
         });
-        rows_arg.validate([](const int& v, std::string& why) {
-            if (v >= mt::kMinRows && v <= mt::kMaxRows) return true;
+        rows_arg.validate([](const int& v, string& why) {
+            if ((v >= mt::kMinRows) && (v <= mt::kMaxRows)) {
+                return true;
+            }
             why = "must be 16 to 32, got " + std::to_string(v);
             return false;
         });
-        clms_arg.validate([](const int& v, std::string& why) {
-            if (v >= mt::kMinClms && v <= mt::kMaxClms) return true;
+        clms_arg.validate([](const int& v, string& why) {
+            if ((v >= mt::kMinClms) && (v <= mt::kMaxClms)) {
+                return true;
+            }
             why = "must be 8 to 16, got " + std::to_string(v);
             return false;
         });
-        time_arg.validate([](const int& v, std::string& why) {
-            if (v == 1 || v == 5 || v == 10) return true;
+        time_arg.validate([](const int& v, string& why) {
+            if ((v == 1) || (v == 5) || (v == 10)) {
+                return true;
+            }
             why = "must be 1, 5 or 10, got " + std::to_string(v);
             return false;
         });
 
         std::uint64_t seed_value = 0;
-        seed_arg.validate([&seed_value](const std::string& text, std::string& why) {
+        seed_arg.validate([&seed_value](const string& text, string& why) {
             // Accepts decimal or 0x-prefixed hex, so the value printed in the
             // sidebar can be pasted straight back in.
             std::string_view sv{text};
             int base = 10;
-            if (sv.size() > 2 && sv[0] == '0' && (sv[1] == 'x' || sv[1] == 'X')) {
+            if ((sv.size() > 2) && (sv[0] == '0') && ((sv[1] == 'x') || (sv[1] == 'X'))) {
                 base = 16;
                 sv.remove_prefix(2);
             }
             std::uint64_t parsed = 0;
             const auto* end = sv.data() + sv.size();
             const auto res = std::from_chars(sv.data(), end, parsed, base);
-            if (res.ec != std::errc{} || res.ptr != end) {
+            if (res.ec != std::errc{} || (res.ptr != end)) {
                 why = "expected a 64-bit number, got '" + text + "'";
                 return false;
             }
@@ -693,11 +783,17 @@ int main(int argc, char** argv) {
             return true;
         });
 
-        mt::Background background = mt::Background::Black;
-        bg_arg.validate([&background](const std::string& text, std::string& why) {
-            if (text == "beige") background = mt::Background::Beige;
-            else if (text == "black") background = mt::Background::Black;
-            else if (text == "white") background = mt::Background::White;
+        Background background = Background::Black;
+        bg_arg.validate([&background](const string& text, string& why) {
+            if (text == "beige") {
+                background = Background::Beige;
+            }
+            else if (text == "black") {
+                background = Background::Black;
+            }
+            else if (text == "white") {
+                background = Background::White;
+            }
             else {
                 why = "expected beige, black or white, got '" + text + "'";
                 return false;
@@ -705,13 +801,23 @@ int main(int argc, char** argv) {
             return true;
         });
 
-        mt::Pieces pieces = mt::Pieces::Sega;
-        pc_arg.validate([&pieces](const std::string& text, std::string& why) {
-            if (text == "gameboy") pieces = mt::Pieces::GameBoy;
-            else if (text == "gerasimov") pieces = mt::Pieces::Gerasimov;
-            else if (text == "sega") pieces = mt::Pieces::Sega;
-            else if (text == "soviet") pieces = mt::Pieces::SovietMindGame;
-            else if (text == "tetrisco") pieces = mt::Pieces::TetrisCompany;
+        Pieces pieces = Pieces::Sega;
+        pc_arg.validate([&pieces](const string& text, string& why) {
+            if (text == "gameboy") {
+                pieces = Pieces::GameBoy;
+            }
+            else if (text == "gerasimov") {
+                pieces = Pieces::Gerasimov;
+            }
+            else if (text == "sega") {
+                pieces = Pieces::Sega;
+            }
+            else if (text == "soviet") {
+                pieces = Pieces::SovietMindGame;
+            }
+            else if (text == "tetrisco") {
+                pieces = Pieces::TetrisCompany;
+            }
             else {
                 why = "expected gameboy, gerasimov, sega, soviet or tetrisco, got '" + text + "'";
                 return false;
@@ -722,12 +828,16 @@ int main(int argc, char** argv) {
         // Defaults never run through validate(), so seed the derived values
         // the same way the validators would.
         App app{argc, argv, args, AppInfo{"mtetris", "1.0", "Тетрис on modcurses"}};
-        if (app.should_exit()) return app.exit_code();
+        if (app.should_exit()) {
+            return app.exit_code();
+        }
 
         // FTetris' convention: a seed of 0 means "pick a real one", and the
         // value chosen is reported so the game can be replayed.
-        if (seed_value == 0) seed_value = mt::Prng::random_seed();
-        mt::Prng rng{seed_value};
+        if (seed_value == 0) {
+            seed_value = Prng::random_seed();
+        }
+        Prng rng{seed_value};
 
         auto& game = app.make_root<Game>(app, rng);
         game.seed = seed_value;
@@ -735,8 +845,12 @@ int main(int argc, char** argv) {
         game.clms = clms_arg.value();
         // Matching the FLTK counters: moving the column counter snapped rows
         // to twice the columns, while the row counter left columns alone.
-        game.rows = rows_arg.present() || !clms_arg.present() ? rows_arg.value()
-                                                              : 2 * clms_arg.value();
+        if (rows_arg.present() || !clms_arg.present()) {
+            game.rows = rows_arg.value();
+        }
+        else {
+            game.rows = 2 * clms_arg.value();
+        }
         game.max_play_time = time_arg.value() * 60.0;
         game.random_placement = random_arg.value();
         game.dialogs_enabled = !nodialog_arg.value();

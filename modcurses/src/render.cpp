@@ -3,6 +3,8 @@
 #include "modcurses/terminal.hpp"
 #include "modcurses/utf8.hpp"
 
+using std::size_t;
+
 namespace modcurses {
 
 const char* to_string(Color c) {
@@ -25,24 +27,40 @@ const char* to_string(Color c) {
         case Color::BrightCyan: return "BrightCyan";
         case Color::BrightWhite: return "BrightWhite";
     }
+
     return "?";
 }
 
 // ----------------------------------------------------------------- palette
 
-bool Palette::can_redefine() const { return term_ != nullptr && term_->can_define_colors(); }
+bool Palette::can_redefine() const { return (term_ != nullptr) && term_->can_define_colors(); }
 
 bool Palette::set(Color slot, Rgb value) {
-    if (term_ == nullptr) return false;
-    if (slot == Color::Default) return false;  // not a real slot
-    if (!term_->define_color(slot, value)) return false;
-    applied_[static_cast<std::size_t>(slot)] = value;
+    if (term_ == nullptr) {
+        return false;
+    }
+
+    if (slot == Color::Default) {
+        return false;  // not a real slot
+    }
+
+    if (!term_->define_color(slot, value)) {
+        return false;
+    }
+
+    applied_[static_cast<size_t>(slot)] = value;
     return true;
 }
 
 std::optional<Rgb> Palette::get(Color slot) const {
-    const auto i = static_cast<std::size_t>(slot);
-    return i < applied_.size() ? applied_[i] : std::nullopt;
+    const auto i = static_cast<size_t>(slot);
+    std::optional<Rgb> colour;
+
+    if (i < applied_.size()) {
+        colour = applied_[i];
+    }
+
+    return colour;
 }
 
 std::span<const Palette::Entry> Palette::dawnbringer16() {
@@ -71,11 +89,18 @@ std::span<const Palette::Entry> Palette::dawnbringer16() {
 }
 
 bool Palette::apply_dawnbringer16() {
-    if (!can_redefine()) return false;
+    if (!can_redefine()) {
+        return false;
+    }
+
     bool all_ok = true;
+
     // Every slot is attempted even after one fails, so a terminal that
     // refuses a single colour still gets the other fifteen.
-    for (const Entry& e : dawnbringer16()) all_ok = set(e.slot, e.rgb) && all_ok;
+    for (const Entry& e : dawnbringer16()) {
+        all_ok = set(e.slot, e.rgb) && all_ok;
+    }
+
     return all_ok;
 }
 
@@ -88,10 +113,16 @@ constexpr char32_t kNeverDrawn = static_cast<char32_t>(0xFFFFFFFFu);
 }  // namespace
 
 void ScreenBuffer::resize(Size s) {
-    if (s.width < 0) s.width = 0;
-    if (s.height < 0) s.height = 0;
+    if (s.width < 0) {
+        s.width = 0;
+    }
+
+    if (s.height < 0) {
+        s.height = 0;
+    }
+
     size_ = s;
-    const auto n = static_cast<std::size_t>(s.width) * static_cast<std::size_t>(s.height);
+    const auto n = static_cast<size_t>(s.width) * static_cast<size_t>(s.height);
     back_.assign(n, Cell{});
     front_.assign(n, Cell{});
     force_full_redraw();
@@ -100,15 +131,18 @@ void ScreenBuffer::resize(Size s) {
 void ScreenBuffer::clear_back(Glyph g) { back_.assign(back_.size(), g); }
 
 void ScreenBuffer::force_full_redraw() {
-    for (auto& c : front_) c.ch = kNeverDrawn;
+    for (auto& c : front_) {
+        c.ch = kNeverDrawn;
+    }
 }
 
 int ScreenBuffer::flush_to(TerminalIO& term) {
     int runs = 0;
+
     for (int y = 0; y < size_.height; ++y) {
         int x = 0;
         while (x < size_.width) {
-            const std::size_t i = index({x, y});
+            const size_t i = index({x, y});
             if (back_[i] == front_[i]) {
                 ++x;
                 continue;
@@ -119,8 +153,8 @@ int ScreenBuffer::flush_to(TerminalIO& term) {
             const int start = x;
             run_.clear();
             while (x < size_.width) {
-                const std::size_t j = index({x, y});
-                if (back_[j] == front_[j] || back_[j].style != style) break;
+                const size_t j = index({x, y});
+                if ((back_[j] == front_[j]) || (back_[j].style != style)) { break; }
                 run_.push_back(back_[j].ch);
                 front_[j] = back_[j];
                 ++x;
@@ -129,6 +163,7 @@ int ScreenBuffer::flush_to(TerminalIO& term) {
             ++runs;
         }
     }
+
     term.flush();
     return runs;
 }
@@ -143,13 +178,14 @@ BoxChars box_chars(BoxStyle bs) {
         case BoxStyle::Rounded: return {U'─', U'│', U'╭', U'╮', U'╰', U'╯'};
         case BoxStyle::Ascii:   return {U'-', U'|', U'+', U'+', U'+', U'+'};
     }
+
     return {U'-', U'|', U'+', U'+', U'+', U'+'};
 }
 
 void Canvas::put(Point p, Glyph g) {
     const Point s = to_screen(p);
-    if (!clip_.contains(s)) return;      // outside the widget or an ancestor
-    if (!buf_->in_bounds(s)) return;     // outside the screen entirely
+    if (!clip_.contains(s)) { return; }      // outside the widget or an ancestor
+    if (!buf_->in_bounds(s)) { return; }     // outside the screen entirely
     buf_->back_at(s) = g;
 }
 
@@ -168,31 +204,38 @@ void Canvas::print(Point p, std::string_view utf8, Style s) {
 }
 
 void Canvas::fill(Rect local, Glyph g) {
-    if (local.empty()) return;
-    for (int y = local.top(); y < local.bottom(); ++y)
-        for (int x = local.left(); x < local.right(); ++x) put({x, y}, g);
+    if (local.empty()) { return; }
+    for (int y = local.top(); y < local.bottom(); ++y) {
+        for (int x = local.left(); x < local.right(); ++x) {
+            put({x, y}, g);
+        }
+    }
 }
 
 void Canvas::fill(Glyph g) { fill(Rect{{0, 0}, area_.size}, g); }
 
 void Canvas::draw_hline(Point local, int len, Style s, BoxStyle bs) {
     const char32_t c = box_chars(bs).h;
-    for (int i = 0; i < len; ++i) put({local.x + i, local.y}, c, s);
+    for (int i = 0; i < len; ++i) {
+        put({local.x + i, local.y}, c, s);
+    }
 }
 
 void Canvas::draw_vline(Point local, int len, Style s, BoxStyle bs) {
     const char32_t c = box_chars(bs).v;
-    for (int i = 0; i < len; ++i) put({local.x, local.y + i}, c, s);
+    for (int i = 0; i < len; ++i) {
+        put({local.x, local.y + i}, c, s);
+    }
 }
 
 void Canvas::draw_box(Rect r, Style s, BoxStyle bs) {
-    if (r.empty()) return;
+    if (r.empty()) { return; }
     const BoxChars b = box_chars(bs);
     const int x0 = r.left(), y0 = r.top();
     const int x1 = r.right() - 1, y1 = r.bottom() - 1;
 
     // Degenerate boxes render as the line they actually are.
-    if (r.size.width == 1 && r.size.height == 1) {
+    if ((r.size.width == 1) && (r.size.height == 1)) {
         put({x0, y0}, b.v, s);
         return;
     }

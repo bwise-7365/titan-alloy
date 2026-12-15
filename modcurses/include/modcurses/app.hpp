@@ -207,11 +207,25 @@ public:
 
     // Returns the parse exit code immediately when the command line already
     // decided the program should stop.
-    int run() { return exit_early_ ? exit_code_ : loop_->run(); }
-    void quit(int code = 0) {
-        if (!exit_early_) loop_->quit(code);
+    int run() {
+        int code = exit_code_;
+        if (!exit_early_) {
+            code = loop_->run();
+        }
+        return code;
     }
-    bool pump_once() { return exit_early_ ? false : loop_->pump_once(); }
+    void quit(int code = 0) {
+        if (!exit_early_) {
+            loop_->quit(code);
+        }
+    }
+    bool pump_once() {
+        bool running = false;
+        if (!exit_early_) {
+            running = loop_->pump_once();
+        }
+        return running;
+    }
 
 private:
     void bootstrap();

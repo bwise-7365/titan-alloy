@@ -44,18 +44,23 @@ int main(int argc, char** argv) {
             args.option<int>('i', "interval", "clock tick in milliseconds").default_value(1000);
         auto& palette = args.flag('p', "palette", "apply the built-in DawnBringer-16 palette");
         interval.validate([](const int& ms, std::string& why) {
-            if (ms >= 10 && ms <= 60000) return true;
+            if ((ms >= 10) && (ms <= 60000)) {
+                return true;
+            }
             why = "must be between 10 and 60000 ms, got " + std::to_string(ms);
             return false;
         });
 
         App app{argc, argv, args, AppInfo{"hello", "0.1.0", "modcurses M2/M4 demo"}};
-        if (app.should_exit()) return app.exit_code();
+        if (app.should_exit()) {
+            return app.exit_code();
+        }
 
         // Only past this line does a terminal exist.
-        if (palette.value() && !app.palette().apply_dawnbringer16())
+        if (palette.value() && !app.palette().apply_dawnbringer16()) {
             // Not fatal: plenty of terminals refuse to redefine their colours.
             app.palette().set(Color::BrightWhite, Rgb{0xde, 0xee, 0xd6});
+        }
 
         auto& root = app.make_root<VBox>();
         auto& title = root.emplace_child<Titlebar>("modcurses hello", "M4");
@@ -82,8 +87,11 @@ int main(int argc, char** argv) {
         int presses = 0;
         auto greeted = greet.pressed.connect([&] {
             ++presses;
-            clicks.set_text("Greeted " + who.value() + " " + std::to_string(presses) +
-                            (presses == 1 ? " time." : " times."));
+            std::string times = " times.";
+            if (presses == 1) {
+                times = " time.";
+            }
+            clicks.set_text("Greeted " + who.value() + " " + std::to_string(presses) + times);
             title.set_hint("M4 - " + std::to_string(presses));
         });
         auto quitted = quit.pressed.connect([&] { app.quit(0); });

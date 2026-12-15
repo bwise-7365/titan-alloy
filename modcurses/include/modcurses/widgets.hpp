@@ -152,6 +152,8 @@ protected:
 private:
     void ensure_cursor_visible();
     void emit_changed();
+    bool on_edit_key(const KeyEvent& ev);  // the keys that edit or move
+    bool on_char(const KeyEvent& ev);      // a character, or a Ctrl chord
 
     std::u32string text_;
     std::u32string placeholder_;
@@ -353,7 +355,7 @@ public:
     void fill_grid(Glyph g);
     void clear_grid() { fill_grid(Glyph{U' ', style}); }
     [[nodiscard]] bool in_grid(int x, int y) const {
-        return x >= 0 && y >= 0 && x < columns_ && y < rows_;
+        return (x >= 0) && (y >= 0) && (x < columns_) && (y < rows_);
     }
 
     // Maps a widget-local point to the grid cell under it, if any.

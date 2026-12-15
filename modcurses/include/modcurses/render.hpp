@@ -137,7 +137,7 @@ public:
 
     [[nodiscard]] Size size() const { return size_; }
     [[nodiscard]] bool in_bounds(Point p) const {
-        return p.x >= 0 && p.y >= 0 && p.x < size_.width && p.y < size_.height;
+        return (p.x >= 0) && (p.y >= 0) && (p.x < size_.width) && (p.y < size_.height);
     }
 
     [[nodiscard]] Cell& back_at(Point p) { return back_[index(p)]; }
