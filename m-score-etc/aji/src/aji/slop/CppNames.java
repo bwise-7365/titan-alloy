@@ -23,7 +23,9 @@ import java.util.regex.Pattern;
  * What the C++ files of a project declare, as far as the text shows it: the namespaces, and
  * for each name the scopes that declare it. The rule that puts {@code using} in the place of
  * a namespace written out needs both: a name may lose its namespace only where no other
- * declaration of the same last name is found first.
+ * declaration of the same last name is found first. A declaration put outside every namespace
+ * also needs the full name, which the namespaces of the project and the aliases that the file
+ * sees give, and a file that the file includes must declare it.
  *
  * <p>Nothing is compiled. A declaration is read from its form: a class, struct, union or
  * enum with its name; the enumerators of an enum that is not scoped; a typedef; an alias;
@@ -84,8 +86,23 @@ public final class CppNames {
     private record Decl(String name, String scope, String owner, boolean type) {
     }
 
-    private record Facts(Set<String> namespaces, List<Decl> decls, List<Block> blocks,
-                         Set<String> includes) {
+    /**
+     * A namespace alias outside the bodies of functions.
+     *
+     * @param path   the alias with the namespaces around it, joined by {@code ::}
+     * @param scope  the namespaces around it, where its target is looked up
+     * @param target the namespace it names, as written
+     */
+    private record Alias(String path, String scope, String target) {
+    }
+
+    /**
+     * @param paths   the namespaces declared outside the bodies of functions, each with the
+     *                namespaces around it
+     * @param aliases the namespace aliases declared outside the bodies of functions
+     */
+    private record Facts(Set<String> namespaces, Set<String> paths, List<Alias> aliases,
+                         List<Decl> decls, List<Block> blocks, Set<String> includes) {
     }
 
     private static final Pattern INCLUDE = Pattern.compile("#\\s*include\\s*[<\"]([^>\"]+)[>\"]");
@@ -102,6 +119,10 @@ public final class CppNames {
         private final Map<String, Set<String>> globals = new HashMap<>();
         private final Map<String, Set<String>> includes = new HashMap<>();
         private final Map<String, List<String>> byBase = new HashMap<>();
+        private final Set<String> paths = new HashSet<>(Set.of("std"));
+        private final Set<String> outside = new HashSet<>(Set.of("std"));
+        private final Map<String, Map<String, String>> aliases = new HashMap<>();
+        private final Map<String, Set<String>> declared = new HashMap<>();
 
         /** Whether the project declares a class, struct, union, enum or alias of a name. */
         public boolean type(String last) {
@@ -120,13 +141,31 @@ public final class CppNames {
          * whatever its folder, so that the include folders need not be known.
          */
         public boolean globalVisible(String path, String last) {
+            boolean found = false;
+            for (String at : reached(path)) {
+                found |= globals.getOrDefault(at, Set.of()).contains(last);
+            }
+            return found;
+        }
+
+        /**
+         * Whether a file that a file includes, directly or through others, declares a name
+         * given with all its namespaces, as {@code grid::Cell}. The file itself does not count.
+         */
+        public boolean includedDeclares(String path, String full) {
+            boolean found = false;
+            for (String at : reached(path)) {
+                found |= !at.equals(path) && declared.getOrDefault(at, Set.of()).contains(full);
+            }
+            return found;
+        }
+
+        /** The file and every file of the project that it includes, directly or through others. */
+        private Set<String> reached(String path) {
             Deque<String> open = new ArrayDeque<>(List.of(path));
             Set<String> seen = new HashSet<>(open);
             while (!open.isEmpty()) {
                 String at = open.pop();
-                if (globals.getOrDefault(at, Set.of()).contains(last)) {
-                    return true;
-                }
                 for (String base : includes.getOrDefault(at, Set.of())) {
                     for (String next : byBase.getOrDefault(base, List.of())) {
                         if (seen.add(next)) {
@@ -135,7 +174,82 @@ public final class CppNames {
                     }
                 }
             }
-            return false;
+            return seen;
+        }
+
+        /** Whether an outermost namespace is {@code std} or one from outside the project. */
+        public boolean outside(String top) {
+            return outside.contains(top);
+        }
+
+        /**
+         * The namespace aliases that a file sees outside the bodies of functions: its own and
+         * those of the files it includes, directly or through others, each with the full name
+         * of the namespace it names. An alias that two of these files give two targets maps
+         * to "", which stands for a target not known.
+         */
+        public Map<String, String> aliasesSeen(String path) {
+            Map<String, String> out = new HashMap<>();
+            for (String at : reached(path)) {
+                aliases.getOrDefault(at, Map.of()).forEach((alias, target) ->
+                        out.merge(alias, target, (a, b) -> a.equals(b) ? a : ""));
+            }
+            return out;
+        }
+
+        /**
+         * The full name of a name written with its namespace, as a declaration outside every
+         * namespace must write it: the first namespace is looked up from the namespaces around
+         * the use outward, and an alias gives way to the namespace it names. Null when the
+         * first namespace is not found that way, or is an alias whose target is not known.
+         *
+         * @param seen    the aliases that the file sees, from {@link #aliasesSeen}
+         * @param around  the namespaces around the use, joined by {@code ::}
+         * @param written the name as the use writes it, as {@code detail::Arg}
+         */
+        public String resolve(Map<String, String> seen, String around, String written) {
+            String full = locate(seen, around, written);
+            boolean changed = true;
+            for (int k = 0; full != null && changed && k < 4; k++) {    // an alias of an alias
+                String through = null;
+                for (String alias : seen.keySet()) {
+                    if (full.startsWith(alias + "::")
+                            && (through == null || alias.length() > through.length())) {
+                        through = alias;
+                    }
+                }
+                changed = through != null;
+                if (changed && seen.get(through).isEmpty()) {
+                    full = null;
+                } else if (changed) {
+                    full = seen.get(through) + full.substring(through.length());
+                }
+            }
+            return full;
+        }
+
+        /**
+         * The name with the namespaces in front of its first one, which is a namespace of the
+         * project or an alias that the file sees; no alias is followed.
+         */
+        private String locate(Map<String, String> seen, String around, String written) {
+            String first = written.split("::", 2)[0];
+            String path = around;
+            String out = null;
+            boolean done = false;
+            while (!done) {
+                String candidate = path.isEmpty() ? first : path + "::" + first;
+                if (paths.contains(candidate) || seen.containsKey(candidate)) {
+                    out = path.isEmpty() ? written : path + "::" + written;
+                    done = true;
+                } else if (path.isEmpty()) {
+                    done = true;
+                } else {
+                    int cut = path.lastIndexOf("::");
+                    path = cut < 0 ? "" : path.substring(0, cut);
+                }
+            }
+            return out;
         }
 
         /** The scopes that declare a last name. */
@@ -157,6 +271,16 @@ public final class CppNames {
             Index ix = new Index();
             for (SourceFile f : corpus.files()) {
                 ix.namespaces.addAll(facts(f).namespaces());
+                ix.paths.addAll(facts(f).paths());
+            }
+            for (SourceFile f : corpus.files()) {
+                for (Alias a : facts(f).aliases()) {
+                    String target = ix.locate(Map.of(), a.scope(), a.target());
+                    if (target != null) {
+                        ix.aliases.computeIfAbsent(f.path(), k -> new HashMap<>())
+                                .put(a.path(), target);
+                    }
+                }
             }
             for (SourceFile f : corpus.files()) {
                 Facts facts = facts(f);
@@ -174,6 +298,10 @@ public final class CppNames {
                     if (scope.isEmpty()) {
                         ix.globals.computeIfAbsent(f.path(), k -> new HashSet<>()).add(d.name());
                     }
+                    if (!scope.equals(IN_CLASS)) {
+                        ix.declared.computeIfAbsent(f.path(), k -> new HashSet<>())
+                                .add(scope.isEmpty() ? d.name() : scope + "::" + d.name());
+                    }
                 }
             }
             indexed = corpus;
@@ -183,6 +311,8 @@ public final class CppNames {
         if (!more.isEmpty() && !out.namespaces.containsAll(more)) {
             out.namespaces.addAll(more);
         }
+        out.paths.addAll(more);
+        out.outside.addAll(more);
         return out;
     }
 
@@ -197,8 +327,12 @@ public final class CppNames {
 
     /** The namespaces around a code token of a file, joined by {@code ::}; "" for none. */
     public static String namespaceAt(SourceFile f, int token) {
+        return namespaceIn(facts(f).blocks(), token);
+    }
+
+    private static String namespaceIn(List<Block> blocks, int token) {
         List<String> names = new ArrayList<>();
-        for (Block b : facts(f).blocks()) {
+        for (Block b : blocks) {
             if (b.open() < token && token < b.close() && b.namespace() != null
                     && !b.namespace().isEmpty()) {
                 names.add(b.namespace());
@@ -216,6 +350,8 @@ public final class CppNames {
         List<Token> c = f.code();
         int[] match = Blocks.partners(c);
         Set<String> namespaces = new TreeSet<>();
+        Set<String> paths = new TreeSet<>();
+        List<Alias> aliases = new ArrayList<>();
         List<Decl> decls = new ArrayList<>();
         List<Block> blocks = new ArrayList<>();
         boolean[] inFunction = new boolean[c.size()];
@@ -236,6 +372,20 @@ public final class CppNames {
                     at++;
                 }
                 namespaces.addAll(names);
+                boolean alias = names.size() == 1 && at < c.size() && c.get(at).isPunct("=");
+                if (!inFunction[k]) {
+                    String outer = namespaceIn(blocks, k);
+                    String path = outer;
+                    for (String n : names) {
+                        path = path.isEmpty() ? n : path + "::" + n;
+                        if (!alias) {
+                            paths.add(path);
+                        }
+                    }
+                    if (alias) {
+                        aliases.add(alias(c, at + 1, path, outer));
+                    }
+                }
                 if (at < c.size() && c.get(at).isPunct("{") && match[at] > at) {
                     blocks.add(new Block(at, match[at], String.join("::", names), null));
                 }
@@ -307,7 +457,21 @@ public final class CppNames {
                 includes.add(named.substring(named.lastIndexOf('/') + 1));
             }
         }
-        return new Facts(namespaces, List.copyOf(placed), List.copyOf(blocks), includes);
+        return new Facts(namespaces, paths, List.copyOf(aliases), List.copyOf(placed),
+                List.copyOf(blocks), includes);
+    }
+
+    /**
+     * The alias whose target begins at a code token. A target that begins with {@code ::} is
+     * looked up outside every namespace.
+     */
+    private static Alias alias(List<Token> c, int from, String path, String outer) {
+        StringBuilder target = new StringBuilder();
+        for (int k = from; k < c.size() && !c.get(k).isPunct(";"); k++) {
+            target.append(c.get(k).text());
+        }
+        boolean global = target.toString().startsWith("::");
+        return new Alias(path, global ? "" : outer, target.toString().replaceFirst("^::", ""));
     }
 
     /** Whether the code token at k begins the declaration of a class, struct, union or enum. */

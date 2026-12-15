@@ -1440,6 +1440,54 @@ final class SlopRulesSelfTest {
                         + "\nusing std::chrono::seconds;\n\nlong span(long n) {\n"
                         + "    seconds a(n);\n"),
                 nested.isEmpty() ? "" : nested.get(0)[2] + " | " + nested.get(0)[3]);
+
+        String app = "namespace app {\nnamespace detail {\nstruct Arg {\n    int row;\n};\n}\n}\n";
+        String six2 = six.toString().replace("grid::Cell", "detail::Arg");
+        List<String[]> relative = withNamespace(Map.of("arg.h", app, "use.cpp",
+                "#include \"arg.h\"\n\nnamespace app {\n" + six2 + "}\n"));
+        List<String[]> aliased = withNamespace(Map.of("grid.h", grid, "use.cpp",
+                "#include \"grid.h\"\n\nnamespace g = grid;\n\n"
+                        + six.toString().replace("grid::", "g::")));
+        List<String[]> covering = withNamespace(Map.of("arg.h", app, "use.cpp",
+                "#include \"arg.h\"\n\nusing app::detail::Arg;\n\nnamespace app {\n"
+                        + "int f(const detail::Arg& a) {\n    return a.row;\n}\n}\n"));
+        check("repeated-namespace-name: a declaration at the top of the file writes the full"
+                        + " name, with the namespaces around the uses in front and an alias"
+                        + " replaced by the namespace it names; a declaration with the full name"
+                        + " covers a use that writes it from inside a namespace",
+                relative.size() == 1 && relative.get(0)[3].startsWith("#include \"arg.h\"\n\n"
+                        + "using app::detail::Arg;\n\nnamespace app {\n"
+                        + "int f0(const Arg& a, const Arg& b) {\n")
+                        && aliased.size() == 1 && aliased.get(0)[3].startsWith("#include"
+                        + " \"grid.h\"\n\nusing grid::Cell;\n\nnamespace g = grid;\n\n"
+                        + "int f0(const Cell& a, const Cell& b) {\n")
+                        && covering.size() == 1 && covering.get(0)[3].contains(
+                        "int f(const Arg& a) {\n"),
+                (relative.isEmpty() ? "" : relative.get(0)[3]) + " | "
+                        + (aliased.isEmpty() ? "" : aliased.get(0)[3]));
+
+        String own = "#include <vector>\n\nnamespace local {\nstruct Cell {\n    int row;\n};\n}\n\n"
+                + six.toString().replace("grid::", "local::");
+        StringBuilder body = new StringBuilder("int f(int n) {\n    namespace g = grid;\n");
+        for (int k = 0; k < 6; k++) {
+            body.append("    g::Cell c").append(k).append("{n};\n");
+        }
+        body.append("    return c0.row + c5.row;\n}\n");
+        String elsewhere = "#include \"other.h\"\n\nnamespace g = other;\n";
+        List<String[]> local = withNamespace(Map.of("grid.h", grid, "other.h", other,
+                "other.cpp", elsewhere, "use.cpp", "#include \"grid.h\"\n\n" + body));
+        check("repeated-namespace-name: an alias inside a function gives way to its target, and"
+                        + " an alias of a file that is not included is not seen; no declaration"
+                        + " at the top of the file for a name that only the file itself"
+                        + " declares, and none at the start of a function for a name whose"
+                        + " namespace is an alias that the function declares",
+                local.size() == 1 && local.get(0)[3].startsWith("#include \"grid.h\"\n\n"
+                        + "using grid::Cell;\n\nint f(int n) {\n    namespace g = grid;\n"
+                        + "    Cell c0{n};\n")
+                        && withNamespace(Map.of("use.cpp", own)).isEmpty()
+                        && withNamespace(Map.of("grid.h", grid, "use.cpp", body.toString()))
+                        .isEmpty(),
+                local.isEmpty() ? "" : local.get(0)[3]);
     }
 
     // ---- the whole computation of a variable ------------------------------------------------

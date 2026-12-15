@@ -18,6 +18,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,11 +39,18 @@ import java.util.TreeSet;
  * goes, however few the uses are;</li>
  * <li>a source file: a name written with its namespace more than five times in the file,
  * wherever the uses stand, is declared at the top of the file, behind the includes and the
- * using statements that are there. A header gets no such declaration, since it would reach
- * every file that includes the header;</li>
+ * using statements that are there. The declaration stands outside every namespace, so it
+ * writes the full name: the namespaces around a use that writes {@code detail::Arg} inside
+ * {@code namespace app} go in front ({@code using app::detail::Arg;}), and an alias gives way
+ * to the namespace it names. It is put in only where a file that the file includes declares
+ * the name, or the name is of {@code std} or of a namespace from outside the project; what
+ * only the file itself declares, or an alias inside a function, does not yet stand at the
+ * top. A header gets no such declaration, since it would reach every file that includes the
+ * header;</li>
  * <li>a function: a name written so more than five times in the body of one function, and
- * not declared for its file, is declared at the start of that body. This also serves the
- * functions in headers.</li>
+ * not declared for its file, is declared at the start of that body, as written. This also
+ * serves the functions in headers. A name whose first namespace is an alias that the body
+ * itself declares is left alone, since the declaration would stand before the alias.</li>
  * </ul>
  *
  * <p>A name is the namespaces and the first name behind them: {@code std::chrono::seconds},
@@ -117,6 +125,8 @@ public final class RepeatedNamespaceName implements Rule {
     /**
      * One use of a name.
      *
+     * @param full     the name with every namespace from outside all of them, aliases
+     *                 followed; null when it is not known
      * @param first    the code token of the first namespace
      * @param keep     the code token of the last name, which stays
      * @param function the function whose head or body holds the use, or -1
@@ -127,8 +137,8 @@ public final class RepeatedNamespaceName implements Rule {
      * @param member   whether the use stands in a class or in a function of one
      * @param cover    the using statement that covers the use, or null
      */
-    private record Use(String name, String namespace, String last, int first, int keep,
-                       int function, boolean body, boolean called, boolean typed,
+    private record Use(String name, String namespace, String last, String full, int first,
+                       int keep, int function, boolean body, boolean called, boolean typed,
                        String around, boolean member, Using cover) {
     }
 
@@ -191,6 +201,8 @@ public final class RepeatedNamespaceName implements Rule {
         private final int[] enclosing;
         private final List<Use> uses = new ArrayList<>();
         private final List<Using> usings = new ArrayList<>();
+        private final Map<Integer, Map<String, String>> localAliases = new HashMap<>();
+        private final Map<String, String> seen;
 
         Reading(Context context, SourceFile file, Sink sink) {
             this.file = file;
@@ -198,6 +210,7 @@ public final class RepeatedNamespaceName implements Rule {
             this.c = file.code();
             this.match = Blocks.partners(c);
             this.ix = CppNames.index(context.corpus(), named(context));
+            this.seen = ix.aliasesSeen(file.path());
             this.limit = (int) Rule.option(context, INFO.id(), "limit", LIMIT);
             this.header = file.path().toLowerCase(Locale.ROOT)
                     .matches(".*\\.(?:h|hh|hpp|hxx|inl|ipp|tcc)");
@@ -242,6 +255,37 @@ public final class RepeatedNamespaceName implements Rule {
                     open.push(k);
                 }
             }
+            for (int k = 0; k + 2 < c.size(); k++) {            // the aliases inside functions
+                if (inBody[k] && c.get(k).isIdent("namespace") && c.get(k + 1).isIdent()
+                        && c.get(k + 2).isPunct("=")) {
+                    StringBuilder target = new StringBuilder();
+                    for (int j = k + 3; j < c.size() && !c.get(j).isPunct(";"); j++) {
+                        target.append(c.get(j).text());
+                    }
+                    localAliases.computeIfAbsent(owner[k], n -> new HashMap<>())
+                            .put(c.get(k + 1).text(), target.toString());
+                }
+            }
+        }
+
+        /**
+         * The full name of a use at a token, or null. In the body of a function, an alias that
+         * the body declares gives way to its target, which is looked up from the namespaces
+         * around the function.
+         */
+        private String full(int k, String around, String name) {
+            String first = name.split("::", 2)[0];
+            String target = inBody[k]
+                    ? localAliases.getOrDefault(owner[k], Map.of()).get(first) : null;
+            String out;
+            if (target == null) {
+                out = ix.resolve(seen, around, name);
+            } else {
+                String rest = name.substring(first.length());
+                out = ix.resolve(seen, target.startsWith("::") ? "" : around,
+                        target.replaceFirst("^::", "") + rest);
+            }
+            return out;
         }
 
         /**
@@ -274,15 +318,21 @@ public final class RepeatedNamespaceName implements Rule {
             }
         }
 
-        /** The using statement that covers a name at a token: a declaration before a directive. */
-        private Using cover(String name, String namespace, int at) {
+        /**
+         * The using statement that covers a name at a token: a declaration before a directive.
+         * A statement may write the name as the use does or with all its namespaces.
+         */
+        private Using cover(String name, String namespace, String full, int at) {
+            String fullSpace = full == null ? null : full.substring(0, full.lastIndexOf("::"));
             Using found = null;
             for (Using u : usings) {
                 boolean reaches = u.at() < at && at <= u.reach();
-                if (reaches && !u.directive() && u.name().equals(name)) {
+                boolean named = u.name().equals(name) || u.name().equals(full);
+                boolean spaced = u.name().equals(namespace) || u.name().equals(fullSpace);
+                if (reaches && !u.directive() && named) {
                     return u;
                 }
-                if (reaches && u.directive() && u.name().equals(namespace) && found == null) {
+                if (reaches && u.directive() && spaced && found == null) {
                     found = u;
                 }
             }
@@ -332,9 +382,10 @@ public final class RepeatedNamespaceName implements Rule {
                             }
                         }
                     }
-                    uses.add(new Use(name, namespace, names.get(deep), k, keep, owner[k],
+                    String full = full(k, around, name);
+                    uses.add(new Use(name, namespace, names.get(deep), full, k, keep, owner[k],
                             inBody[k], called(keep), typed(k, keep), around, member,
-                            cover(name, namespace, k)));
+                            cover(name, namespace, full, k)));
                 }
                 k = at;
             }
@@ -552,17 +603,23 @@ public final class RepeatedNamespaceName implements Rule {
         // ---- a declaration is put in --------------------------------------------------------
 
         /**
-         * Decides the names of one scope among the uses that no using statement covers.
+         * Decides the names of one scope among the uses that no using statement covers. For
+         * the file a name is its full name, since its declaration stands outside every
+         * namespace; for a function it is the name as written.
          *
          * @param from   the first code token of the scope, for the test of the bare name
          * @param to     its last
          * @param inside the function of the scope, or -1 for the file
+         * @param skip   the full names that the file settled
          */
         private List<Choice> decide(List<Use> scope, int from, int to, int inside,
                                     Set<String> skip) {
             Map<String, Choice> byName = new LinkedHashMap<>();
             for (Use u : scope) {
-                byName.computeIfAbsent(u.name(), Choice::new).uses.add(u);
+                String key = inside < 0 ? u.full() : u.name();
+                if (key != null) {
+                    byName.computeIfAbsent(key, Choice::new).uses.add(u);
+                }
             }
             List<Choice> out = new ArrayList<>();
             for (Choice ch : byName.values()) {
@@ -571,7 +628,11 @@ public final class RepeatedNamespaceName implements Rule {
                 for (Choice other : byName.values()) {
                     twin |= other != ch && other.uses.get(0).last().equals(one.last());
                 }
-                if (ch.uses.size() <= limit || twin || skip.contains(ch.name)
+                boolean settled = one.full() != null && skip.contains(one.full());
+                boolean placed = inside < 0 ? declaredForTop(one.full())
+                        : !localAliases.getOrDefault(inside, Map.of())
+                        .containsKey(one.namespace().split("::", 2)[0]);
+                if (ch.uses.size() <= limit || twin || settled || !placed
                         || bare(one.last(), from, to) || (inside < 0 && hidden(ch))) {
                     continue;
                 }
@@ -585,6 +646,17 @@ public final class RepeatedNamespaceName implements Rule {
                 out.add(ch);
             }
             return out;
+        }
+
+        /**
+         * Whether a declaration at the top of the file can name a full name: the name is of
+         * {@code std} or of a namespace from outside the project, or a file that this file
+         * includes declares it. A namespace or a type that only this file declares is not yet
+         * declared at the top.
+         */
+        private boolean declaredForTop(String full) {
+            String top = full.substring(0, full.indexOf("::"));
+            return ix.outside(top) || ix.includedDeclares(file.path(), full);
         }
 
         /**

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- modcurses, C++20. Layers follow system-overview.md: core types, rendering, the
+     terminal interface and its backends, the widget base, the widget catalogue and text
+     editing, the application shell, then the examples. Headers sit above sources. -->
+<aji-project name="modcurses" root="../../../modcurses" language="cpp">
+  <provenance adopted="2026-07-01"/>
+  <baseline file="../baselines/pershing.profile.csv"/>
+  <baseline file="../baselines/panj.profile.csv"/>
+  <ai-profile file="../baselines/expert-goggles.ai.profile.csv"/>
+  <rule id="section-decoration" enabled="false"/>
+  <include dir="include"/>
+  <exclude glob="tests/**"/>
+  <tests glob="tests/**"/>
+  <layer number="1" name="core types">
+    <path glob="include/modcurses/core.hpp"/>
+    <path glob="include/modcurses/utf8.hpp"/>
+    <path glob="include/modcurses/args.hpp"/>
+  </layer>
+  <layer number="2" name="rendering">
+    <path glob="include/modcurses/render.hpp"/>
+  </layer>
+  <layer number="3" name="terminal interface">
+    <path glob="include/modcurses/terminal.hpp"/>
+  </layer>
+  <layer number="4" name="backend headers">
+    <path glob="include/modcurses/mock_terminal.hpp"/>
+    <path glob="src/backend/curses_shim.hpp"/>
+  </layer>
+  <layer number="5" name="widget base">
+    <path glob="include/modcurses/widget.hpp"/>
+  </layer>
+  <layer number="6" name="widget catalogue and text">
+    <path glob="include/modcurses/widgets.hpp"/>
+    <path glob="include/modcurses/text.hpp"/>
+  </layer>
+  <layer number="7" name="application shell">
+    <path glob="include/modcurses/app.hpp"/>
+  </layer>
+  <layer number="8" name="library sources">
+    <path glob="src/**"/>
+  </layer>
+  <layer number="9" name="example headers">
+    <path glob="examples/**/*.hpp"/>
+  </layer>
+  <layer number="10" name="example sources">
+    <path glob="examples/**"/>
+  </layer>
+</aji-project>
