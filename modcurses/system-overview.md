@@ -78,7 +78,9 @@ lines inside the backend, and invisible everywhere else.
 The constructor's ordering is contractual rather than incidental, and every
 line of it is a past bug: sanitise the `LINES`/`COLS` environment variables
 before `initscr()`, because both backends trust them over the real console size
-and an IDE that exports `LINES=1` will abort startup; set the locale; call
+and an IDE that exports `LINES=1` will abort startup; on Windows, check that
+stdout is a console of at least 2 × 2, because PDCurses would otherwise exit
+the process before any error could be reported; set the locale; call
 `initscr()` and *check the result*; configure input mode; enable the mouse;
 start colour; and only then ask how big the screen is.
 

@@ -97,6 +97,7 @@ sash/
 ├── src/
 │   ├── backend/curses_shim.hpp    # PRIVATE: the only file naming <curses.h>
 │   ├── backend/curses_terminal.cpp
+│   ├── backend/console_size.{hpp,cpp}  # PRIVATE: the only file naming <windows.h>
 │   ├── backend/mock_terminal.cpp  # (or under tests/)
 │   └── … one .cpp per module
 ├── examples/   hello/  tetris/  notepad/  browser/
@@ -633,7 +634,9 @@ public:
 
 Constructor sequence (contractual order — every line is a past bug):
 1. Clear `LINES` / `COLS` env vars whose integer value is < 2
-   (`_putenv_s(name, "")` on Windows, `unsetenv` elsewhere).
+   (`_putenv_s(name, "")` on Windows, `unsetenv` elsewhere). Then, on Windows,
+   throw `TerminalError` if stdout is not a console or the console window is
+   smaller than 2 × 2: PDCurses would exit the process inside `initscr()`.
 2. `setlocale(LC_ALL, "")` (POSIX; needed for wide output).
 3. `initscr()`; **check the result / verify `stdscr != nullptr`** and throw
    `TerminalError` with a human-readable message on failure.
@@ -677,8 +680,9 @@ Event translation details:
   pkg-config `ncursesw`.
 - IDE consoles (CLion "emulate terminal") may report a 1-row console or pipe
   stdin; PDCurses hard-exits on piped stdin ("Redirection is not supported").
-  Document: run examples in a real terminal; the env-var sanitization covers
-  the common bogus-`LINES` case.
+  Document: run examples in a real terminal. The env-var sanitization covers
+  only a bogus `LINES`; a console that really has 1 row is reported by the
+  check in step 1 of the constructor sequence.
 
 ### `MockTerminal` — headless testing
 
