@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- HexKrieg, Java 17. Since 6 November 2026 the headless engine in src/ is six packages,
-     one for each layer, in the folders src/board to src/turn (HexKrieg's CLAUDE.md lists
-     them). A game has a source root of its own: src-pgg/ is Panzergruppe Guderian, with
+<!-- HexKrieg, Java 17. The headless engine in src/ is twelve packages, one for each layer,
+     from the state machines in src/fsm to the five maneuver packages in src/maneuver
+     (HexKrieg's CLAUDE.md lists them). A game has a source root of its own: src-pgg/ is Panzergruppe Guderian, with
      the package HexKrieg.pgg for what the game is and HexKrieg.pgg.play for how it is
      played. The Swing front end (src-gui/) and the continuous-motion simulation
      (src-hksim/) sit on top of both.
@@ -38,52 +38,70 @@
   <exclude glob="test/**"/>
   <tests glob="test/**"/>
   <exclude glob="modules/**"/>
-  <layer number="1" name="board and units">
+  <layer number="1" name="state machines">
+    <path glob="src/fsm/**"/>
+  </layer>
+  <layer number="2" name="board and units">
     <path glob="src/board/**"/>
   </layer>
-  <layer number="2" name="position, rules, search">
+  <layer number="3" name="position, rules, search">
     <path glob="src/position/**"/>
   </layer>
-  <layer number="3" name="map files, terrain, routes">
+  <layer number="4" name="map files, terrain, routes">
     <path glob="src/map/**"/>
   </layer>
-  <layer number="4" name="adjudication">
+  <layer number="5" name="adjudication">
     <path glob="src/adjudication/**"/>
   </layer>
-  <layer number="5" name="moves, players, scenario">
+  <layer number="6" name="moves, players, scenario">
     <path glob="src/moves/**"/>
   </layer>
-  <layer number="6" name="turn engine">
+  <layer number="7" name="turn engine">
     <path glob="src/turn/**"/>
   </layer>
-  <layer number="7" name="game forces">
+  <layer number="8" name="maneuver: geometry">
+    <path glob="src/maneuver/geometry/**"/>
+  </layer>
+  <layer number="9" name="maneuver: forces and orders">
+    <path glob="src/maneuver/force/**"/>
+  </layer>
+  <layer number="10" name="maneuver: templates">
+    <path glob="src/maneuver/template/**"/>
+  </layer>
+  <layer number="11" name="maneuver: agents">
+    <path glob="src/maneuver/agent/**"/>
+  </layer>
+  <layer number="12" name="maneuver: exercise">
+    <path glob="src/maneuver/exercise/**"/>
+  </layer>
+  <layer number="13" name="game forces">
     <path glob="src-pgg/PggForces.java"/>
     <path glob="src-trc/TrcForces.java"/>
   </layer>
-  <layer number="8" name="game data">
+  <layer number="14" name="game data">
     <path glob="src-pgg/*.java"/>
     <path glob="src-pgk/*.java"/>
     <path glob="src-trc/*.java"/>
   </layer>
-  <layer number="9" name="game play">
+  <layer number="15" name="game play">
     <path glob="src-pgg/play/**"/>
     <path glob="src-pgk/play/**"/>
     <path glob="src-trc/play/**"/>
   </layer>
-  <layer number="10" name="widgets">
+  <layer number="16" name="widgets">
     <path glob="src-gui/widgets/**"/>
   </layer>
-  <layer number="11" name="vehicle and followers">
+  <layer number="17" name="vehicle and followers">
     <path glob="src-hksim/vehicle/**"/>
   </layer>
-  <layer number="12" name="tank and duel">
+  <layer number="18" name="tank and duel">
     <path glob="src-hksim/tank/**"/>
   </layer>
-  <layer number="13" name="windows (gui, hksim viewer)">
+  <layer number="19" name="windows (gui, hksim viewer)">
     <path glob="src-gui/**"/>
     <path glob="src-hksim/**"/>
   </layer>
-  <layer number="14" name="tests">
+  <layer number="20" name="tests">
     <path glob="test/**"/>
   </layer>
 </aji-project>
