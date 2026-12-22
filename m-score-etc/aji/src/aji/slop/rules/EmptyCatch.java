@@ -2,11 +2,12 @@ package aji.slop.rules;
 
 import aji.lex.Token;
 import aji.shape.SourceFile;
-import aji.slop.Blocks;
 import aji.slop.Finding;
 import aji.slop.Fix;
 import aji.slop.Rule;
 import aji.slop.Rules;
+import aji.text.Blocks;
+import aji.text.Catches;
 
 import java.util.List;
 import java.util.Locale;
@@ -36,15 +37,18 @@ public final class EmptyCatch implements Rule {
 
     @Override
     public void find(Context context, SourceFile file, Sink sink) {
-        List<Token> c = file.code();
-        for (Blocks.Clause clause : Blocks.catches(file)) {
+        List<Token> code = file.code();
+
+        for (Catches.Clause clause : Catches.of(file)) {
             if (clause.bodyClose() != clause.bodyOpen() + 1
                     || SAYS_SO.contains(clause.variable().toLowerCase(Locale.ROOT))
-                    || Blocks.commentInside(file, c.get(clause.bodyOpen()), c.get(clause.bodyClose()))) {
+                    || Blocks.commentInside(file, code.get(clause.bodyOpen()),
+                    code.get(clause.bodyClose()))) {
                 continue;
             }
-            int line = c.get(clause.catchToken()).line();
-            sink.report(new Finding(INFO.id(), file.path(), line, c.get(clause.bodyClose()).line(),
+            int line = code.get(clause.catchToken()).line();
+            sink.report(new Finding(INFO.id(), file.path(), line,
+                    code.get(clause.bodyClose()).line(),
                             Rule.functionAt(file, line), 1.0, "the catch of "
                             + String.join(", ", clause.types()) + " has no statement, so the"
                             + " failure leaves no trace"),

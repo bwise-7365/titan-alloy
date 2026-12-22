@@ -4,13 +4,13 @@ import aji.lex.Token;
 import aji.shape.CommentBlock;
 import aji.shape.Function;
 import aji.shape.SourceFile;
-import aji.slop.Comments;
-import aji.slop.Edits;
 import aji.slop.Finding;
 import aji.slop.Fix;
 import aji.slop.Rule;
 import aji.slop.Rules;
-import aji.slop.Words;
+import aji.slop.edits.Comments;
+import aji.slop.edits.Edits;
+import aji.text.Words;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -83,6 +83,7 @@ public final class DocRestatesName implements Rule {
     @Override
     public void find(Context context, SourceFile file, Sink sink) {
         boolean keep = Rule.flag(context, INFO.id(), "keepDocBlocks");
+
         for (CommentBlock block : file.shape().comments()) {
             if (block.form() != CommentBlock.Form.DOC || block.trailing()
                     || block.nextCodeLine() != block.toLine() + 1
@@ -100,30 +101,16 @@ public final class DocRestatesName implements Rule {
     private static void check(SourceFile file, CommentBlock block, Declared declared,
                               boolean keep, Sink sink) {
         List<Comments.Line> lines = Comments.lines(file, block);
-        StringBuilder summary = new StringBuilder();
-        List<Tag> tags = new ArrayList<>();
-        for (Comments.Line line : lines) {
-            Matcher m = TAG.matcher(line.text());
-            if (m.find() && !SUMMARY_TAGS.contains(m.group(1).toLowerCase(Locale.ROOT))) {
-                List<Comments.Line> own = new ArrayList<>();
-                own.add(line);
-                tags.add(new Tag(m.group(1).toLowerCase(Locale.ROOT),
-                        line.text().substring(m.end()), own));
-            } else if (tags.isEmpty()) {
-                summary.append(' ').append(m.reset().find() ? line.text().substring(m.end())
-                        : line.text());
-            } else if (!line.text().isEmpty()) {
-                Tag last = tags.remove(tags.size() - 1);
-                last.lines().add(line);
-                tags.add(new Tag(last.name(), last.text() + " " + line.text(), last.lines()));
-            }
-        }
+        Parts parts = parts(lines);
+        List<Tag> tags = parts.tags();
         List<String> names = declared.words();
-        String text = plain(summary.toString());
-        boolean summaryAbsent = Words.words(text).isEmpty() && !text.chars().anyMatch(Character::isDigit);
+        String text = plain(parts.summary());
+        boolean summaryAbsent = Words.words(text).isEmpty()
+                && !text.chars().anyMatch(Character::isDigit);
         boolean summaryRestates = !summaryAbsent && onlyWordsOf(text, names);
         List<Tag> restating = new ArrayList<>();
         int saying = 0;
+
         for (Tag tag : tags) {
             if (restates(tag, names)) {
                 restating.add(tag);
@@ -131,22 +118,18 @@ public final class DocRestatesName implements Rule {
                 saying++;
             }
         }
+
         if (summaryAbsent && tags.isEmpty()) {
-            return;                                     // an empty block is not this rule's
+            return;                                     // An empty block is not this rule's
         }
+
         String function = Rule.functionAt(file, block.nextCodeLine());
+
         if ((summaryRestates || summaryAbsent) && saying == 0) {
             Finding finding = new Finding(INFO.id(), file.path(), block.fromLine(), block.toLine(),
                     function, 1.0, "it says only what the name " + declared.name() + " says"
                     + (restating.isEmpty() ? "" : ", its tags included"));
-            sink.report(finding, keep
-                    ? Fix.advice("add what the name cannot say, such as the unit, the range, who"
-                    + " owns the object or whether null is allowed, or delete the comment", "")
-                    : Fix.patch(List.of(Edits.deleteComment(file, block)),
-                    "delete the comment; the declaration says the same",
-                    List.of("every word of the summary and of the tags is a word of the name, of"
-                            + " its owner or of a parameter"),
-                    List.of("that no rule of the project asks for a documentation comment here")));
+            sink.report(finding, wholeBlock(file, block, keep));
         } else if (summaryRestates) {
             sink.report(new Finding(INFO.id(), file.path(), block.fromLine(), block.toLine(),
                             function, TAGS, "its summary says only what the name "
@@ -155,24 +138,77 @@ public final class DocRestatesName implements Rule {
                             + " the range, who owns the object or whether null is allowed", ""));
         } else if (!restating.isEmpty()) {
             Finding finding = new Finding(INFO.id(), file.path(), block.fromLine(), block.toLine(),
-                    function, TAGS, restating.size() + (restating.size() == 1 ? " tag says"
-                    : " tags say") + " only what the names say (" + label(restating) + ")");
-            List<Fix.Edit> edits = deletion(file, lines, restating);
-            sink.report(finding, edits == null
-                    ? Fix.advice("delete the tags that say only what the names say, or say more"
-                    + " in them", "")
-                    : Fix.patch(edits, "delete the tags that say only what the names say",
-                    List.of("the summary and the other tags are kept"),
-                    List.of("that the build does not ask for a tag for every parameter")));
+                    function, TAGS, Words.counted(restating.size(), "tag says", "tags say")
+                    + " only what the names say (" + label(restating) + ")");
+            sink.report(finding, someTags(file, lines, restating));
         }
+    }
+
+    /** The fix for a block that says only what the name says. */
+    private static Fix wholeBlock(SourceFile file, CommentBlock block, boolean keep) {
+        if (keep) {
+            return Fix.advice("add what the name cannot say, such as the unit, the range, who"
+                    + " owns the object or whether null is allowed, or delete the comment", "");
+        }
+
+        return Fix.patch(List.of(Edits.deleteComment(file, block)),
+                "delete the comment; the declaration says the same",
+                List.of("every word of the summary and of the tags is a word of the name, of"
+                        + " its owner or of a parameter"),
+                List.of("that no rule of the project asks for a documentation comment here"));
+    }
+
+    /** The fix for tags that say only what the names say. */
+    private static Fix someTags(SourceFile file, List<Comments.Line> lines, List<Tag> restating) {
+        List<Fix.Edit> edits = deletion(file, lines, restating);
+
+        if (edits == null) {
+            return Fix.advice("delete the tags that say only what the names say, or say more"
+                    + " in them", "");
+        }
+
+        return Fix.patch(edits, "delete the tags that say only what the names say",
+                List.of("the summary and the other tags are kept"),
+                List.of("that the build does not ask for a tag for every parameter"));
+    }
+
+    /** The two parts of a documentation block: the summary, and the tags in their order. */
+    private record Parts(String summary, List<Tag> tags) {
+    }
+
+    /** A line without a tag belongs to the tag above it, or to the summary when none is. */
+    private static Parts parts(List<Comments.Line> lines) {
+        StringBuilder summary = new StringBuilder();
+        List<Tag> tags = new ArrayList<>();
+
+        for (Comments.Line line : lines) {
+            Matcher m = TAG.matcher(line.text());
+            if (m.find() && !SUMMARY_TAGS.contains(m.group(1).toLowerCase(Locale.ROOT))) {
+                List<Comments.Line> own = new ArrayList<>();
+                own.add(line);
+                tags.add(new Tag(m.group(1).toLowerCase(Locale.ROOT),
+                        line.text().substring(m.end()), own));
+            } else if (tags.isEmpty()) {
+                int from = m.reset().find() ? m.end() : 0;
+                summary.append(' ').append(line.text().substring(from));
+            } else if (!line.text().isEmpty()) {
+                Tag last = tags.remove(tags.size() - 1);
+                last.lines().add(line);
+                tags.add(new Tag(last.name(), last.text() + " " + line.text(), last.lines()));
+            }
+        }
+
+        return new Parts(summary.toString(), tags);
     }
 
     private static String label(List<Tag> tags) {
         List<String> out = new ArrayList<>();
+
         for (Tag t : tags) {
             String first = t.text().isBlank() ? "" : " " + t.text().strip().split("\\s+")[0];
             out.add("@" + t.name() + (t.name().startsWith("param") ? first : ""));
         }
+
         return String.join(", ", out);
     }
 
@@ -183,6 +219,7 @@ public final class DocRestatesName implements Rule {
     private static List<Fix.Edit> deletion(SourceFile file, List<Comments.Line> lines,
                                            List<Tag> tags) {
         boolean[] gone = new boolean[lines.size()];
+
         for (Tag t : tags) {
             for (Comments.Line l : t.lines()) {
                 if (!l.alone()) {
@@ -191,8 +228,10 @@ public final class DocRestatesName implements Rule {
                 gone[lines.indexOf(l)] = true;
             }
         }
+
         int last = lines.size() - 1;
-        boolean blockForm = !lines.get(last).alone();           // the line of the closing mark
+        boolean blockForm = !lines.get(last).alone();           // The line of the closing mark
+
         for (int k = blockForm ? last - 1 : last; k >= 0; k--) {
             if (gone[k]) {
                 continue;
@@ -200,9 +239,11 @@ public final class DocRestatesName implements Rule {
             if (!lines.get(k).text().isEmpty() || !lines.get(k).alone()) {
                 break;
             }
-            gone[k] = true;                                     // a blank line left at the end
+            gone[k] = true;                                     // A blank line left at the end
         }
+
         List<Fix.Edit> edits = new ArrayList<>();
+
         for (int k = 0; k < gone.length; k++) {
             if (gone[k]) {
                 int to = k;
@@ -213,6 +254,7 @@ public final class DocRestatesName implements Rule {
                 k = to;
             }
         }
+
         return edits;
     }
 
@@ -228,6 +270,7 @@ public final class DocRestatesName implements Rule {
         if (text.chars().anyMatch(Character::isDigit)) {
             return false;
         }
+
         for (String w : Words.words(text)) {
             if (Words.DOC_SMALL.contains(w) || Words.DOC_FILLER.contains(w)) {
                 continue;
@@ -236,11 +279,13 @@ public final class DocRestatesName implements Rule {
                 return false;
             }
         }
+
         return true;
     }
 
     private static boolean restates(Tag tag, List<String> names) {
         String text = plain(tag.text()).strip();
+
         switch (tag.name()) {
             case "param", "tparam" -> {
                 String[] parts = text.split("\\s+", 2);
@@ -263,36 +308,21 @@ public final class DocRestatesName implements Rule {
                 return new Declared(f.name(), f.owner(), f.params());
             }
         }
+
         List<Token> statement = Comments.statement(file, line);
-        int at = 0;
-        while (at < statement.size() && statement.get(at).isPunct("@")) {      // annotations
-            at += 2;
-            while (at + 1 < statement.size() && statement.get(at).isPunct(".")) {
-                at += 2;
-            }
-            if (at < statement.size() && statement.get(at).isPunct("(")) {
-                int depth = 0;
-                do {
-                    depth += statement.get(at).isPunct("(") ? 1 : statement.get(at).isPunct(")")
-                            ? -1 : 0;
-                    at++;
-                } while (at < statement.size() && depth > 0);
-            }
-        }
         String lastName = null;
-        for (int k = at; k < statement.size(); k++) {
+
+        for (int k = pastAnnotations(statement); k < statement.size(); k++) {
             Token t = statement.get(k);
             if (t.isIdent() && TYPE_WORDS.contains(t.text())) {
-                for (int n = k + 1; n < statement.size(); n++) {
-                    if (statement.get(n).isIdent() && !TYPE_WORDS.contains(statement.get(n).text())) {
-                        return new Declared(statement.get(n).text(), "", List.of());
-                    }
-                }
-                return null;
+                return typeAfter(statement, k);
             }
             if (t.isPunct("(")) {
-                return lastName == null ? null
-                        : new Declared(lastName, "", params(statement, k));
+                if (lastName == null) {
+                    return null;
+                }
+
+                return new Declared(lastName, "", params(statement, k));
             }
             if (t.isPunct("=") || t.isPunct(";") || t.isPunct("{") || t.isPunct(",")) {
                 break;
@@ -301,7 +331,45 @@ public final class DocRestatesName implements Rule {
                 lastName = t.text();
             }
         }
+
         return lastName == null ? null : new Declared(lastName, "", List.of());
+    }
+
+    /** The position behind the annotations that a statement begins with. */
+    private static int pastAnnotations(List<Token> statement) {
+        int at = 0;
+
+        while (at < statement.size() && statement.get(at).isPunct("@")) {
+            at += 2;
+            while (at + 1 < statement.size() && statement.get(at).isPunct(".")) {
+                at += 2;
+            }
+            if (at < statement.size() && statement.get(at).isPunct("(")) {
+                int depth = 0;
+                do {
+                    if (statement.get(at).isPunct("(")) {
+                        depth++;
+                    } else if (statement.get(at).isPunct(")")) {
+                        depth--;
+                    }
+
+                    at++;
+                } while (at < statement.size() && depth > 0);
+            }
+        }
+
+        return at;
+    }
+
+    /** The type that is named after the type word at k, or null when no name follows. */
+    private static Declared typeAfter(List<Token> statement, int k) {
+        for (int n = k + 1; n < statement.size(); n++) {
+            if (statement.get(n).isIdent() && !TYPE_WORDS.contains(statement.get(n).text())) {
+                return new Declared(statement.get(n).text(), "", List.of());
+            }
+        }
+
+        return null;
     }
 
     /** The parameter names of a declaration: the name before each comma and before the end. */
@@ -309,6 +377,7 @@ public final class DocRestatesName implements Rule {
         List<String> out = new ArrayList<>();
         int depth = 0;
         String name = null;
+
         for (int k = open; k < statement.size(); k++) {
             Token t = statement.get(k);
             if (t.isPunct("(") || t.isPunct("<") || t.isPunct("[")) {
@@ -330,6 +399,7 @@ public final class DocRestatesName implements Rule {
                 name = t.text();
             }
         }
+
         return out;
     }
 }

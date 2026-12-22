@@ -99,9 +99,11 @@ public final class Lexer {
     /** Skips a line comment; when comments are kept, adds its token to the given list. */
     private void skipLineComment(List<Token> comments) {
         int start = i;
+
         while (i < s.length() && s.charAt(i) != '\n') {
             i++;
         }
+
         if (keepComments) {
             int end = i > start && s.charAt(i - 1) == '\r' ? i - 1 : i;
             comments.add(new Token(Token.Kind.COMMENT, s.substring(start, end), line, line,
@@ -114,13 +116,16 @@ public final class Lexer {
         int start = i;
         int startLine = line;
         i += 2;
+
         while (i < s.length() && !(s.charAt(i) == '*' && peek(1) == '/')) {
             if (s.charAt(i) == '\n') {
                 line++;
             }
             i++;
         }
+
         i = Math.min(s.length(), i + 2);
+
         if (keepComments) {
             comments.add(new Token(Token.Kind.COMMENT, s.substring(start, i), startLine, line,
                     start, i));
@@ -133,6 +138,7 @@ public final class Lexer {
         int startLine = line;
         StringBuilder b = new StringBuilder();
         List<Token> comments = new ArrayList<>();
+
         while (i < s.length()) {
             char c = s.charAt(i);
             if (c == '\\' && (peek(1) == '\n' || (peek(1) == '\r' && peek(2) == '\n'))) {
@@ -155,9 +161,11 @@ public final class Lexer {
             b.append(c);
             i++;
         }
+
         if (i == start) {
             i++;
         }
+
         add(Token.Kind.DIRECTIVE, b.toString().trim(), startLine, start);
         out.addAll(comments);
     }
@@ -166,6 +174,7 @@ public final class Lexer {
         int start = i;
         int startLine = line;
         i += 3;
+
         while (i < s.length()) {
             char c = s.charAt(i);
             if (c == '\\') {
@@ -181,6 +190,7 @@ public final class Lexer {
             }
             i++;
         }
+
         i = Math.min(i, s.length());
         add(Token.Kind.STRING, "\"\"\"", startLine, start);
     }
@@ -188,6 +198,7 @@ public final class Lexer {
     private void quoted(char q) {
         int start = i;
         i++;
+
         while (i < s.length()) {
             char c = s.charAt(i);
             if (c == '\\') {
@@ -202,71 +213,88 @@ public final class Lexer {
                 break;
             }
         }
+
         i = Math.min(i, s.length());
         add(Token.Kind.STRING, s.substring(start, i), line, start);
     }
 
-    /** C++ raw string R"delim( ... )delim"; the prefix, which starts at {@code start}, has been read. */
+    /**
+     * C++ raw string R"delim( ... )delim"; the prefix, which starts at {@code start}, has been
+     * read.
+     */
     private void rawString(int start) {
         int startLine = line;
         int open = s.indexOf('(', i);
+
         if (open < 0) {
             quoted('"');
             return;
         }
+
         String delim = s.substring(i + 1, open);
         String close = ")" + delim + "\"";
         int end = s.indexOf(close, open + 1);
         int stop = end < 0 ? s.length() : end + close.length();
+
         for (int j = i; j < stop; j++) {
             if (s.charAt(j) == '\n') {
                 line++;
             }
         }
+
         i = stop;
         add(Token.Kind.STRING, "R\"\"", startLine, start);
     }
 
     private void number() {
         int start = i;
+
         while (i < s.length()) {
             char c = s.charAt(i);
             boolean exponentSign = (c == '+' || c == '-') && i > start
                     && "eEpP".indexOf(s.charAt(i - 1)) >= 0;
             boolean digitSeparator = c == '\'' && dialect == Dialect.CPP
                     && Character.isLetterOrDigit(peek(1));
-            if (Character.isLetterOrDigit(c) || c == '_' || c == '.' || exponentSign || digitSeparator) {
+            if (Character.isLetterOrDigit(c) || c == '_' || c == '.' || exponentSign
+                    || digitSeparator) {
                 i++;
             } else {
                 break;
             }
         }
+
         add(Token.Kind.NUMBER, s.substring(start, i), line, start);
     }
 
     private void identifier() {
         int start = i;
         i++;
+
         while (i < s.length() && Character.isJavaIdentifierPart(s.charAt(i))) {
             i++;
         }
+
         String id = s.substring(start, i);
+
         if (dialect == Dialect.CPP && i < s.length() && s.charAt(i) == '"'
                 && RAW_STRING_PREFIXES.contains(id)) {
             rawString(start);
             return;
         }
+
         add(Token.Kind.IDENT, id, line, start);
     }
 
     private void punct() {
         int start = i;
         char c = s.charAt(i);
+
         if (c == ':' && peek(1) == ':') {
             i += 2;
             add(Token.Kind.PUNCT, "::", line, start);
             return;
         }
+
         i++;
         add(Token.Kind.PUNCT, String.valueOf(c), line, start);
     }

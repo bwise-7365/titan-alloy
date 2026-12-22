@@ -1,10 +1,13 @@
 package aji.app;
 
-import aji.diagnose.Diagnosis;
+import aji.diagnose.Explainer;
 import aji.extract.Extractor;
 import aji.graph.Graphs;
 import aji.io.MeasureWriter;
+import aji.io.MovesWriter;
 import aji.io.ReportWriter;
+import aji.io.SlopWriter;
+import aji.io.StyleWriter;
 import aji.io.XmlFiles;
 import aji.measure.Direction;
 import aji.measure.Fit;
@@ -17,7 +20,7 @@ import aji.model.SystemModel;
 import aji.moves.Trials;
 import aji.score.MScore;
 import aji.score.Result;
-import aji.slop.Slop;
+import aji.slop.grades.Slop;
 import aji.spec.Language;
 import aji.spec.ProjectSpec;
 
@@ -26,10 +29,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * aji: an approximate M-score evaluator for Java and C++ code.
@@ -94,30 +95,7 @@ public final class Main {
               --quiet              do not print the report on the console
             """;
 
-    /** How many modules the report explains when {@code --explain} is not given. */
-    static final int DEFAULT_EXPLAIN = 3;
-
     private Main() {
-    }
-
-    /**
-     * @param findings   "off", "report" or "fixes"
-     * @param rules      the rules to run alone, or null for all that are on
-     * @param provenance "none", "git", or the path of a provenance table
-     * @param adopted    the adoption date given on the command line, or ""
-     * @param profile    "now", or the date before which the style profile is taken, or null
-     *                   when no profile is asked for
-     * @param baselines  the profiles to compare with, or null to use the project file's
-     * @param calibration the calibration table of another run to take the weights from, or
-     *                   null to measure them on this project
-     * @param aiProfiles the profiles of AI-written lines, or null to use the project file's
-     * @param threshold  the evidence at which a function is judged, or NaN for the default
-     */
-    record Options(Path input, Params params, boolean derive, Path out, int top, int explain,
-                   boolean quiet, boolean measures, Grouping grouping, String findings,
-                   Set<String> rules, String provenance, String adopted, String profile,
-                   List<String> baselines, String calibration, List<String> aiProfiles,
-                   double threshold) {
     }
 
     private static final String NOT_AVAILABLE = "FINDINGS: not available. The input is a"
@@ -126,8 +104,9 @@ public final class Main {
 
     public static void main(String[] args) {
         int status;
+
         try {
-            status = run(parse(args));
+            status = run(Options.parse(args));
         } catch (IllegalArgumentException ex) {
             System.err.println("aji: " + ex.getMessage());
             System.err.print(USAGE);
@@ -140,256 +119,185 @@ public final class Main {
             ex.upward().forEach(d -> System.err.println("  " + d.from() + " -> " + d.to()));
             status = 2;
         }
+
         System.exit(status);
     }
 
-    static Options parse(String[] args) {
-        Path input = null;
-        Params p = Params.defaults();
-        boolean derive = false;
-        Path out = null;
-        int top = 25;
-        int explain = DEFAULT_EXPLAIN;
-        boolean quiet = false;
-        boolean measures = true;
-        Grouping grouping = null;   // chosen by language unless --group says
-        String findings = "off";
-        Set<String> rules = null;
-        String provenance = "none";
-        String adopted = "";
-        String profile = null;
-        List<String> baselines = null;
-        String calibration = null;
-        List<String> aiProfiles = null;
-        double threshold = Double.NaN;
-        for (int k = 0; k < args.length; k++) {
-            String a = args[k];
-            switch (a) {
-                case "--cross" -> p = p.with(Params.parse(Params.CrossCount.class, value(args, ++k, a)));
-                case "--lower" -> p = p.with(Params.parse(Params.LowerScope.class, value(args, ++k, a)));
-                case "--upward" -> p = p.with(Params.parse(Params.UpwardPolicy.class, value(args, ++k, a)));
-                case "--layers" -> {
-                    String v = value(args, ++k, a);
-                    if (!v.equals("declared") && !v.equals("derived")) {
-                        throw new IllegalArgumentException("--layers takes declared or derived");
-                    }
-                    derive = v.equals("derived");
-                }
-                case "--out" -> out = Path.of(value(args, ++k, a));
-                case "--top" -> top = whole(args, ++k, a);
-                case "--explain" -> explain = whole(args, ++k, a);
-                case "--measures" -> {
-                    String v = value(args, ++k, a);
-                    if (!v.equals("all") && !v.equals("mscore")) {
-                        throw new IllegalArgumentException("--measures takes all or mscore");
-                    }
-                    measures = v.equals("all");
-                }
-                case "--group" -> grouping = Grouping.parse(value(args, ++k, a));
-                case "--findings" -> {
-                    findings = value(args, ++k, a);
-                    if (!List.of("off", "report", "fixes").contains(findings)) {
-                        throw new IllegalArgumentException("--findings takes off, report or fixes");
-                    }
-                }
-                case "--rule" -> {
-                    rules = new LinkedHashSet<>();
-                    for (String id : value(args, ++k, a).split(",")) {
-                        if (!id.isBlank()) {
-                            rules.add(id.trim());
-                        }
-                    }
-                }
-                case "--provenance" -> provenance = value(args, ++k, a);
-                case "--adopted" -> {
-                    adopted = value(args, ++k, a);
-                    try {
-                        java.time.LocalDate.parse(adopted);
-                    } catch (java.time.format.DateTimeParseException ex) {
-                        throw new IllegalArgumentException(
-                                "--adopted takes a date of the form 2026-08-01");
-                    }
-                }
-                case "--profile" -> {
-                    profile = value(args, ++k, a);
-                    if (!profile.equals("now")) {
-                        try {
-                            java.time.LocalDate.parse(profile);
-                        } catch (java.time.format.DateTimeParseException ex) {
-                            throw new IllegalArgumentException(
-                                    "--profile takes now or a date of the form 2026-07-01");
-                        }
-                    }
-                }
-                case "--calibration" -> calibration = value(args, ++k, a);
-                case "--ai-profile" -> {
-                    aiProfiles = new java.util.ArrayList<>();
-                    for (String file : value(args, ++k, a).split(",")) {
-                        if (!file.isBlank()) {
-                            aiProfiles.add(file.trim());
-                        }
-                    }
-                }
-                case "--threshold" -> {
-                    try {
-                        threshold = Double.parseDouble(value(args, ++k, a));
-                    } catch (NumberFormatException ex) {
-                        throw new IllegalArgumentException("--threshold takes a number");
-                    }
-                    if (!(threshold > 0)) {
-                        throw new IllegalArgumentException("--threshold takes a number above 0");
-                    }
-                }
-                case "--baseline" -> {
-                    baselines = new java.util.ArrayList<>();
-                    for (String file : value(args, ++k, a).split(",")) {
-                        if (!file.isBlank()) {
-                            baselines.add(file.trim());
-                        }
-                    }
-                }
-                case "--quiet" -> quiet = true;
-                case "-h", "--help" -> throw new IllegalArgumentException("help requested");
-                default -> {
-                    if (a.startsWith("--") || input != null) {
-                        throw new IllegalArgumentException("unexpected argument: " + a);
-                    }
-                    input = Path.of(a);
-                }
+    // ---- one run ----------------------------------------------------------------------------
+
+    /**
+     * The input as read: the model with its layers, and what the report says of its source.
+     *
+     * @param spec the project file, or null for a dependency model
+     * @param x    the extraction from the project file, or null
+     */
+    private record Loaded(SystemModel model, String language, String layering,
+                          List<String> dropped, List<String> notes, boolean declaredProject,
+                          ProjectSpec spec, Extractor.Extraction x) {
+    }
+
+    static int run(Options options) throws IOException {
+        Loaded in = load(options);
+        SystemModel model = in.model();
+        Result main = MScore.evaluate(model, options.params());
+        List<Result> variants = variants(model);
+        // The derived layers show what the code would score if only its cycles stood in the way.
+        Result derived = null;
+        if (in.declaredProject()) {
+            SystemModel d = model.withLayers(Graphs.derivedLayers(model), Map.of());
+            derived = MScore.evaluate(d, options.params().with(Params.UpwardPolicy.EXCLUDE));
+        }
+
+        MeasureWriter.Measures measures = null;
+        TextRun text = null;
+        if (options.measures()) {
+            boolean cpp;
+
+            if (in.language() != null) {
+                cpp = in.language().startsWith("C++");
+            } else {
+                cpp = TestReach.looksLikeCpp(model);
+            }
+
+            Grouping grouping;
+
+            if (options.grouping() != null) {
+                grouping = options.grouping();
+            } else {
+                grouping = Grouping.defaultFor(cpp);
+            }
+
+            if (options.findings().equals("off")) {
+                measures = measures(model, options.params(), grouping, cpp);
+            } else if (in.spec() == null) {
+                measures = measures(model, options.params(), grouping, cpp, List.of(), null,
+                        NOT_AVAILABLE);
+            } else {
+                text = TextRun.of(options, in.spec(), in.x(), model, main);
+                measures = measures(model, options.params(), grouping, cpp, text.moves(),
+                        text.totals(), text.sections());
             }
         }
-        if (input == null) {
-            throw new IllegalArgumentException("no input file given");
+
+        String report = ReportWriter.text(new ReportWriter.Input(main, variants,
+                options.input().toString(), in.language(), in.layering(), in.dropped(), in.notes(),
+                derived, options.top(), Explainer.of(main, options.explain()),
+                measures == null ? null : MeasureWriter.text(measures, options.top())));
+        Path out = options.out() != null ? options.out() : Path.of("aji-out", safe(model.name()));
+        List<String> more = write(options, out, in, main, report, measures, text);
+        if (!options.quiet()) {
+            System.out.print(report);
         }
-        if (!findings.equals("off") && !measures) {
-            throw new IllegalArgumentException("--findings needs --measures all");
+        List<String> written = new ArrayList<>(List.of("report.txt", "modules.csv"));
+
+        if (measures != null) {
+            written.addAll(List.of("measures.csv", "moves.csv"));
         }
-        if (findings.equals("off") && (rules != null || !provenance.equals("none")
-                || !adopted.isEmpty() || profile != null || baselines != null
-                || calibration != null || aiProfiles != null || !Double.isNaN(threshold))) {
-            throw new IllegalArgumentException("--rule, --provenance, --adopted, --profile,"
-                    + " --baseline, --calibration, --ai-profile and --threshold need --findings"
-                    + " report or --findings fixes");
-        }
-        if (calibration != null && provenance.equals("none")) {
-            throw new IllegalArgumentException("--calibration needs --provenance");
-        }
-        return new Options(input, p, derive, out, top, explain, quiet, measures, grouping,
-                findings, rules, provenance, adopted, profile, baselines, calibration,
-                aiProfiles, threshold);
+
+        written.addAll(more);
+        System.out.println("Wrote " + String.join(", ", written) + " and model.xml in "
+                + out.toAbsolutePath().normalize());
+        return 0;
     }
 
-    private static int whole(String[] args, int k, String option) {
-        try {
-            return Integer.parseInt(value(args, k, option));
-        } catch (NumberFormatException ex) {
-            throw new IllegalArgumentException(option + " takes a whole number");
-        }
-    }
+    /** Reads the input, a project file or a dependency model, and gives every file a layer. */
+    private static Loaded load(Options options) throws IOException {
+        String kind = XmlFiles.rootName(options.input());
 
-    private static String value(String[] args, int k, String option) {
-        if (k >= args.length) {
-            throw new IllegalArgumentException(option + " needs a value");
-        }
-        return args[k];
-    }
-
-    static int run(Options o) throws IOException {
-        String kind = XmlFiles.rootName(o.input());
-        SystemModel model;
-        String language = null;
-        String layering;
-        List<String> dropped = List.of();
-        List<String> notes = List.of();
-        boolean declaredProject = false;
-        ProjectSpec spec = null;
-        Extractor.Extraction x = null;
         if (kind.equals("aji-project")) {
-            spec = XmlFiles.readProject(o.input());
-            x = Extractor.run(spec, o.derive());
-            model = x.model();
-            language = spec.language() == Language.JAVA
-                    ? "Java (type references and imports)" : "C++ (#include lines)";
-            layering = x.layering();
-            dropped = x.unlayered();
-            notes = x.notes();
-            declaredProject = x.layering().equals("declared");
+            ProjectSpec spec = XmlFiles.readProject(options.input());
+            Extractor.Extraction x = Extractor.run(spec, options.derive());
+            SystemModel model = x.model();
+            String language;
+
+            if (spec.language() == Language.JAVA) {
+                language = "Java (type references and imports)";
+            } else {
+                language = "C++ (#include lines)";
+            }
+
+            String layering = x.layering();
             if (!model.layered()) {
                 model = model.withLayers(Graphs.derivedLayers(model), Map.of());
                 layering = "derived from the dependencies (longest path, bottom-aligned)";
             }
-        } else if (kind.equals("system")) {
-            model = XmlFiles.readSystem(o.input());
-            layering = "given";
+            noFiles(options, model);
+            return new Loaded(model, language, layering, x.unlayered(), x.notes(),
+                    x.layering().equals("declared"), spec, x);
+        }
+
+        if (kind.equals("system")) {
+            SystemModel model = XmlFiles.readSystem(options.input());
+            String layering = "given";
             if (!model.layered()) {
                 model = model.withLayers(Graphs.derivedLayers(model), Map.of());
                 layering = "derived (the model gave no layers)";
             }
-        } else {
-            throw new IOException(o.input() + ": expected <aji-project> or <system>, found <" + kind + ">");
+            noFiles(options, model);
+            return new Loaded(model, null, layering, List.of(), List.of(), false, null, null);
         }
+
+        throw new IOException(options.input() + ": expected <aji-project> or <system>, found <"
+                + kind + ">");
+    }
+
+    private static void noFiles(Options o, SystemModel model) throws IOException {
         if (model.files().isEmpty()) {
             throw new IOException(o.input() + ": no source files found; the M-score is undefined");
         }
+    }
 
-        Result main = MScore.evaluate(model, o.params());
+    /** The score under the four combinations of the open choices. */
+    private static List<Result> variants(SystemModel model) {
         List<Result> variants = new ArrayList<>();
+
         for (Params.CrossCount c : Params.CrossCount.values()) {
             for (Params.LowerScope l : Params.LowerScope.values()) {
                 variants.add(MScore.evaluate(model, new Params(c, l, Params.UpwardPolicy.EXCLUDE)));
             }
         }
-        Result derived = null;
-        if (declaredProject) {
-            SystemModel d = model.withLayers(Graphs.derivedLayers(model), Map.of());
-            derived = MScore.evaluate(d, o.params().with(Params.UpwardPolicy.EXCLUDE));
-        }
 
-        MeasureWriter.Measures measures = null;
-        TextRun text = null;
-        if (o.measures()) {
-            boolean cpp = language != null ? language.startsWith("C++") : TestReach.looksLikeCpp(model);
-            Grouping grouping = o.grouping() != null ? o.grouping() : Grouping.defaultFor(cpp);
-            if (o.findings().equals("off")) {
-                measures = measures(model, o.params(), grouping, cpp);
-            } else if (spec == null) {
-                measures = measures(model, o.params(), grouping, cpp, List.of(), null,
-                        NOT_AVAILABLE);
-            } else {
-                text = TextRun.of(o, spec, x, model, main);
-                measures = measures(model, o.params(), grouping, cpp, text.moves(), text.totals(),
-                        text.sections());
-            }
-        }
-        String report = ReportWriter.text(new ReportWriter.Input(main, variants,
-                o.input().toString(), language, layering, dropped, notes, derived, o.top(),
-                Diagnosis.of(main, o.explain()), measures));
-        Path out = o.out() != null ? o.out() : Path.of("aji-out", safe(model.name()));
+        return variants;
+    }
+
+    /** Writes the output files; returns the names of those beyond the five that every run has. */
+    private static List<String> write(Options options, Path out, Loaded in, Result main,
+            String report, MeasureWriter.Measures measures, TextRun text)
+            throws IOException {
         Files.createDirectories(out);
         Files.writeString(out.resolve("report.txt"), report, StandardCharsets.UTF_8);
         Files.writeString(out.resolve("modules.csv"), ReportWriter.modulesCsv(main),
                 StandardCharsets.UTF_8);
+
         if (measures != null) {
+            String textRows;
+
+            if (text != null) {
+                textRows = SlopWriter.measuresRows(text.input())
+                        + StyleWriter.measuresRows(text.style());
+            } else {
+                textRows = "";
+            }
+
             Files.writeString(out.resolve("measures.csv"),
-                    MeasureWriter.measuresCsv(measures, main.mScore())
-                            + (text != null ? aji.io.SlopWriter.measuresRows(text.input())
-                            + aji.io.StyleWriter.measuresRows(text.style()) : ""),
+                    MeasureWriter.measuresCsv(measures, main.mScore()) + textRows,
                     StandardCharsets.UTF_8);
-            Files.writeString(out.resolve("moves.csv"), MeasureWriter.movesCsv(measures.trials()),
+            Files.writeString(out.resolve("moves.csv"), MovesWriter.movesCsv(measures.trials()),
                     StandardCharsets.UTF_8);
         }
-        List<String> more = text != null ? text.write(out, o.findings().equals("fixes"))
-                : List.of();
-        XmlFiles.writeSystem(model, out.resolve("model.xml"),
-                "written by aji from " + o.input().getFileName() + "; layers " + layering);
-        if (!o.quiet()) {
-            System.out.print(report);
+
+        List<String> more;
+
+        if (text != null) {
+            more = text.write(out, options.findings().equals("fixes"));
+        } else {
+            more = List.of();
         }
-        System.out.println("Wrote report.txt, modules.csv" + (measures != null
-                ? ", measures.csv, moves.csv" : "")
-                + (more.isEmpty() ? "" : ", " + String.join(", ", more)) + " and model.xml in "
-                + out.toAbsolutePath().normalize());
-        return 0;
+
+        XmlFiles.writeSystem(in.model(), out.resolve("model.xml"),
+                "written by aji from " + options.input().getFileName() + "; layers "
+                + in.layering());
+        return more;
     }
 
     /**
@@ -421,9 +329,11 @@ public final class Main {
         suggested.addAll(reach.moves());
         suggested.addAll(direction.moves());
         suggested.addAll(fit.moves());
+
         if (tests != null) {
             suggested.addAll(tests.moves());
         }
+
         suggested.addAll(ruleMoves);
         Trials trials = Trials.of(model, params, grouping, cpp, suggested, totals);
         return new MeasureWriter.Measures(reach, direction, fit, tests, grouping, trials,

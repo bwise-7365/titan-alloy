@@ -1,6 +1,7 @@
 package aji.spec;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -72,7 +73,8 @@ public record ProjectSpec(String name, Path root, Language language, List<String
         if (!defaultExcludes) {
             return excludes;
         }
-        List<Glob> all = new java.util.ArrayList<>();
+
+        List<Glob> all = new ArrayList<>();
         DEFAULT_EXCLUDES.forEach(p -> all.add(Glob.of(p)));
         all.addAll(excludes);
         return all;
@@ -80,7 +82,7 @@ public record ProjectSpec(String name, Path root, Language language, List<String
 
     /** The default exclusions alone (when on): what the search for tests skips. */
     public List<Glob> defaultExcludesOnly() {
-        List<Glob> all = new java.util.ArrayList<>();
+        List<Glob> all = new ArrayList<>();
         if (defaultExcludes) {
             DEFAULT_EXCLUDES.forEach(p -> all.add(Glob.of(p)));
         }

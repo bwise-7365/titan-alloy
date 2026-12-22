@@ -6,6 +6,7 @@ import aji.model.SystemModel;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -79,20 +80,26 @@ public record TestReach(int tests, boolean headersOnly, int countable, int reach
         return of(m, headersOnly, false);
     }
 
-    private static TestReach of(SystemModel m, boolean headersOnly, boolean full) {
+    private static TestReach of(SystemModel model, boolean headersOnly, boolean full) {
         Map<String, List<String>> out = new HashMap<>();
         Map<String, Integer> users = new HashMap<>();
-        for (Dep d : m.deps()) {
+
+        for (Dep d : model.deps()) {
             out.computeIfAbsent(d.from(), k -> new ArrayList<>()).add(d.to());
             users.merge(d.to(), 1, Integer::sum);
         }
+
         Set<String> reached = new HashSet<>();
         Deque<String> queue = new ArrayDeque<>();
-        for (Dep d : m.testDeps()) {
+
+        // The search starts from what the tests name and follows the dependencies of the production
+        // files.
+        for (Dep d : model.testDeps()) {
             if (reached.add(d.to())) {
                 queue.add(d.to());
             }
         }
+
         while (!queue.isEmpty()) {
             for (String b : out.getOrDefault(queue.poll(), List.of())) {
                 if (reached.add(b)) {
@@ -100,12 +107,14 @@ public record TestReach(int tests, boolean headersOnly, int countable, int reach
                 }
             }
         }
+
         int countable = 0;
         int hit = 0;
         Map<Integer, int[]> layers = new TreeMap<>();
         Map<String, int[]> folders = new TreeMap<>();
         List<Wanted> wanted = new ArrayList<>();
-        for (FileNode f : m.files()) {
+
+        for (FileNode f : model.files()) {
             if (headersOnly && !HEADER_EXTENSIONS.contains(extension(f.id()))) {
                 continue;
             }
@@ -123,10 +132,12 @@ public record TestReach(int tests, boolean headersOnly, int countable, int reach
                 wanted.add(new Wanted(f.id(), users.getOrDefault(f.id(), 0)));
             }
         }
+
         if (!full) {
-            return new TestReach(m.tests().size(), headersOnly, countable, hit, List.of(),
+            return new TestReach(model.tests().size(), headersOnly, countable, hit, List.of(),
                     List.of(), List.of());
         }
+
         List<LayerShare> byLayer = new ArrayList<>();
         layers.forEach((layer, c) -> byLayer.add(new LayerShare(layer, c[0], c[1])));
         List<FolderShare> byFolder = new ArrayList<>();
@@ -135,11 +146,10 @@ public record TestReach(int tests, boolean headersOnly, int countable, int reach
                 byFolder.add(new FolderShare(folder, c[0], c[1]));
             }
         });
-        byFolder.sort((x, y) -> x.unreached() != y.unreached()
-                ? Integer.compare(y.unreached(), x.unreached()) : x.folder().compareTo(y.folder()));
-        wanted.sort((x, y) -> x.users() != y.users() ? Integer.compare(y.users(), x.users())
-                : x.file().compareTo(y.file()));
-        return new TestReach(m.tests().size(), headersOnly, countable, hit, byLayer, byFolder,
+        byFolder.sort(Comparator.comparingInt((FolderShare f) -> -f.unreached())
+                .thenComparing(FolderShare::folder));
+        wanted.sort(Comparator.comparingInt((Wanted w) -> -w.users()).thenComparing(Wanted::file));
+        return new TestReach(model.tests().size(), headersOnly, countable, hit, byLayer, byFolder,
                 wanted.subList(0, Math.min(LISTED, wanted.size())));
     }
 
@@ -151,6 +161,7 @@ public record TestReach(int tests, boolean headersOnly, int countable, int reach
     /** A test for each folder none of whose countable files is reached, largest first. */
     public List<Move> moves() {
         List<Move> moves = new ArrayList<>();
+
         for (FolderShare f : byFolder) {
             if (f.unreached() == f.countable()) {
                 moves.add(new Move(Move.Kind.TEST, f.folder() + "/", "", "tests",
@@ -158,6 +169,7 @@ public record TestReach(int tests, boolean headersOnly, int countable, int reach
                                 + (f.countable() == 1 ? " file" : " files")));
             }
         }
+
         return moves;
     }
 }

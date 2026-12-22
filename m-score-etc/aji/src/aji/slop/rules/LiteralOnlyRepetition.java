@@ -3,11 +3,11 @@ package aji.slop.rules;
 import aji.lex.Token;
 import aji.shape.Function;
 import aji.shape.SourceFile;
-import aji.slop.Blocks;
 import aji.slop.Finding;
 import aji.slop.Fix;
 import aji.slop.Rule;
 import aji.slop.Rules;
+import aji.text.Blocks;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -46,77 +46,86 @@ public final class LiteralOnlyRepetition implements Rule {
         if (file.test()) {
             return;
         }
+
         int run = (int) Rule.option(context, INFO.id(), "statements", RUN);
-        List<Token> c = file.code();
-        int[] match = Blocks.partners(c);
+        List<Token> code = file.code();
+        int[] match = Blocks.partners(code);
+
         for (Function fn : file.shape().functions()) {
             if (fn.test()) {
                 continue;
             }
-            for (int open : Blocks.blocksIn(c, match, fn.bodyOpen(), fn.bodyClose())) {
-                inBlock(file, fn, Blocks.statements(c, match, open, match[open]), run, sink);
+            for (int open : Blocks.blocksIn(code, match, fn.bodyOpen(), fn.bodyClose())) {
+                inBlock(file, fn, Blocks.statements(code, match, open, match[open]), run, sink);
             }
         }
     }
 
     private static void inBlock(SourceFile file, Function fn, List<Blocks.Span> s, int run,
                                 Sink sink) {
-        List<Token> c = file.code();
+        List<Token> code = file.code();
         int i = 0;
+
         while (i < s.size()) {
-            String shape = shape(c, s.get(i));
+            String shape = shape(code, s.get(i));
             int j = i + 1;
-            while (shape != null && j < s.size() && shape.equals(shape(c, s.get(j)))) {
+            while (shape != null && j < s.size() && shape.equals(shape(code, s.get(j)))) {
                 j++;
             }
-            if (shape != null && j - i >= run && differ(c, s.subList(i, j))) {
+            if (shape != null && j - i >= run && differ(code, s.subList(i, j))) {
                 Blocks.Span a = s.get(i);
                 Blocks.Span z = s.get(j - 1);
-                sink.report(new Finding(INFO.id(), file.path(), c.get(a.first()).line(),
-                                c.get(z.last()).endLine(), fn.name(), 1.0, (j - i)
+                sink.report(new Finding(INFO.id(), file.path(), code.get(a.first()).line(),
+                                code.get(z.last()).endLine(), fn.name(), 1.0, (j - i)
                                 + " statements in a row differ only in their literals"),
                         Fix.advice("put the literals in a table and run one loop over it",
-                                sketch(c, s.subList(i, j), shape)));
+                                sketch(code, s.subList(i, j), shape)));
             }
             i = Math.max(j, i + 1);
         }
     }
 
     /** A statement with its literals replaced, or null for one that is no candidate. */
-    private static String shape(List<Token> c, Blocks.Span s) {
-        if (s.last() - s.first() + 1 < TOKENS || !c.get(s.last()).isPunct(";")
-                || c.get(s.first()).isIdent("case") || c.get(s.first()).isIdent("default")) {
-            return null;                                // too short, or a table already
+    private static String shape(List<Token> code, Blocks.Span s) {
+        if (s.last() - s.first() + 1 < TOKENS || !code.get(s.last()).isPunct(";")
+                || code.get(s.first()).isIdent("case") || code.get(s.first()).isIdent("default")) {
+            return null;                                // Too short, or a table already
         }
+
         boolean literal = false;
         StringBuilder b = new StringBuilder();
+
         for (int k = s.first(); k <= s.last(); k++) {
-            Token t = c.get(k);
+            Token t = code.get(k);
             if (t.isPunct("{")) {
-                return null;                            // a block, not a plain statement
+                return null;                            // A block, not a plain statement
             }
             literal |= t.kind() == Token.Kind.STRING || t.kind() == Token.Kind.NUMBER;
             b.append(Blocks.plain(t)).append(' ');
         }
+
         return literal ? b.toString().trim() : null;
     }
 
     /** Whether some literal is not the same in all the statements. */
-    private static boolean differ(List<Token> c, List<Blocks.Span> run) {
+    private static boolean differ(List<Token> code, List<Blocks.Span> run) {
         Blocks.Span a = run.get(0);
+
         for (Blocks.Span s : run) {
             for (int k = 0; k <= a.last() - a.first(); k++) {
-                if (!c.get(a.first() + k).text().equals(c.get(s.first() + k).text())) {
+                if (!code.get(a.first() + k).text().equals(code.get(s.first() + k).text())) {
                     return true;
                 }
             }
         }
+
         return false;
     }
 
-    private static String sketch(List<Token> c, List<Blocks.Span> run, String shape) {
+    private static String sketch(List<Token> code, List<Blocks.Span> run, String shape) {
         StringBuilder b = new StringBuilder("the table, one row for each statement:\n");
         int shown = 0;
+
         for (Blocks.Span s : run) {
             if (shown++ == 6) {
                 b.append("  and ").append(run.size() - 6).append(" more\n");
@@ -124,13 +133,14 @@ public final class LiteralOnlyRepetition implements Rule {
             }
             List<String> row = new ArrayList<>();
             for (int k = s.first(); k <= s.last(); k++) {
-                Token t = c.get(k);
+                Token t = code.get(k);
                 if (t.kind() == Token.Kind.STRING || t.kind() == Token.Kind.NUMBER) {
                     row.add(t.text());
                 }
             }
             b.append("  ").append(String.join(", ", row)).append('\n');
         }
+
         b.append("the statement of the loop, with S for a string and 0 for a number of the"
                 + " row:\n  ").append(shape).append('\n');
         return b.toString();

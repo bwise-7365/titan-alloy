@@ -21,7 +21,7 @@ import java.util.TreeSet;
  *
  * <p>The rule is a matter of the author's style and runs only where the baseline shows the
  * habit: at least half of the baseline's functions of that length have a blank line inside
- * (README Section 13). The option {@code always="true"} makes it run without a baseline.
+ * (README Section 14). The option {@code always="true"} makes it run without a baseline.
  *
  * <p>The fix is a patch that puts a blank line where a phase begins, among the statements at
  * the top level of the body:
@@ -52,7 +52,9 @@ public final class NoBlankLines implements Rule {
         if (!Rule.habit(context, INFO.id(), Feature.FUNCTIONS_WITH_BLANK)) {
             return;
         }
+
         String eol = file.text().contains("\r\n") ? "\r\n" : "\n";
+
         for (Function fn : file.shape().functions()) {
             int open = file.code().get(fn.bodyOpen()).line();
             if (fn.codeLines() < FROM || blankInside(file, open, fn.toLine())) {
@@ -84,6 +86,7 @@ public final class NoBlankLines implements Rule {
                 return true;
             }
         }
+
         return false;
     }
 
@@ -92,6 +95,7 @@ public final class NoBlankLines implements Rule {
         List<Token> code = file.code();
         List<Function.Statement> statements = fn.statements();
         Set<Integer> at = new TreeSet<>();
+
         for (int k = 1; k < statements.size(); k++) {
             Function.Statement before = statements.get(k - 1);
             Function.Statement here = statements.get(k);
@@ -106,13 +110,15 @@ public final class NoBlankLines implements Rule {
                     comment = b.fromLine();
                 }
             }
-            boolean block = before.toLine() > before.fromLine() && code.get(before.last()).isPunct("}");
+            boolean block = before.toLine() > before.fromLine()
+                    && code.get(before.last()).isPunct("}");
             if (comment > 0) {
                 at.add(comment);
             } else if (block || (control(code, here) && !control(code, before))) {
                 at.add(here.fromLine());
             }
         }
+
         return at;
     }
 

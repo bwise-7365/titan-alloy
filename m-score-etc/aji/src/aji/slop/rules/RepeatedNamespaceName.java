@@ -2,36 +2,28 @@ package aji.slop.rules;
 
 import aji.lex.Lexer;
 import aji.lex.Token;
+import aji.names.CppNames;
 import aji.shape.Function;
 import aji.shape.SourceFile;
-import aji.slop.Blocks;
-import aji.slop.CppNames;
-import aji.slop.Edits;
 import aji.slop.Finding;
 import aji.slop.Fix;
 import aji.slop.Rule;
 import aji.slop.Rules;
-import aji.spec.Settings;
+import aji.slop.edits.Edits;
 import aji.style.Feature;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Rule 32, which Ben asked for on 6 December 2026: a name that C++ code writes with its
- * namespace where {@code using} would do, as {@code std::vector}. The fix writes the name
- * bare, and declares it with {@code using} where no declaration is there. Three cases are
- * read:
+ * Rule 32 (README Section 24): a name that C++ code writes with its namespace where {@code using}
+ * would do, as {@code std::vector}. The fix writes the name bare, and declares it with {@code
+ * using} where no declaration is there. Three cases are read:
  *
  * <ul>
  * <li>a using statement of the file covers the name already: a using declaration for it, or
@@ -80,7 +72,7 @@ import java.util.TreeSet;
  *
  * <p>The rule is a matter of the author's style and runs only where the baseline shows the
  * habit: at most half of the namespaces that a file of the baseline writes out are written
- * out more than five times in it (README Section 23). The option {@code always="true"} makes
+ * out more than five times in it (README Section 24). The option {@code always="true"} makes
  * it run without a baseline, and {@code limit} sets another number than five.
  *
  * <p>A patch changes code tokens and is checked on tokens. The declarations are read from
@@ -105,47 +97,10 @@ public final class RepeatedNamespaceName implements Rule {
     private static final String WARNING = " (compile afterwards: what a library outside the"
             + " project declares is not seen)";
 
-    private static final Set<String> SPECIFIERS = Set.of("new", "const", "typename", "typedef",
-            "static", "constexpr", "mutable", "extern", "inline", "volatile");
-    private static final Set<String> NO_TYPE = Set.of("return", "throw", "case", "else", "do",
-            "co_return", "co_yield", "delete", "sizeof", "goto", "using", "namespace", "operator");
-
-    /**
-     * A using statement that the file has.
-     *
-     * @param name      the name of a declaration, or the namespace of a directive
-     * @param directive whether it is {@code using namespace}
-     * @param at        its first code token
-     * @param reach     the last code token of the block that holds it: it covers up to there
-     * @param function  the function whose body holds it, or -1
-     */
-    private record Using(String name, boolean directive, int at, int reach, int function) {
-    }
-
-    /**
-     * One use of a name.
-     *
-     * @param full     the name with every namespace from outside all of them, aliases
-     *                 followed; null when it is not known
-     * @param first    the code token of the first namespace
-     * @param keep     the code token of the last name, which stays
-     * @param function the function whose head or body holds the use, or -1
-     * @param body     whether the use stands in the body of that function
-     * @param called   whether the use is a call
-     * @param typed    whether the use shows the name to be a type
-     * @param around   the namespaces around the use, joined by {@code ::}
-     * @param member   whether the use stands in a class or in a function of one
-     * @param cover    the using statement that covers the use, or null
-     */
-    private record Use(String name, String namespace, String last, String full, int first,
-                       int keep, int function, boolean body, boolean called, boolean typed,
-                       String around, boolean member, Using cover) {
-    }
-
     /** What a scope decides for one name. */
     private static final class Choice {
         private final String name;
-        private final List<Use> uses = new ArrayList<>();
+        private final List<NamespaceUses.Use> uses = new ArrayList<>();
         private boolean advice;
 
         Choice(String name) {
@@ -168,14 +123,15 @@ public final class RepeatedNamespaceName implements Rule {
                 || !Rule.rare(context, INFO.id(), Feature.REPEATED_QUALIFIER)) {
             return;
         }
+
         new Reading(context, file, sink).run();
     }
 
     /** The namespaces from outside the project that the rule's line in the project file names. */
     private static Set<String> named(Context context) {
-        Settings.RuleSetting set = context.settings().rule(INFO.id());
-        String value = set == null ? null : set.options().get("namespaces");
+        String value = context.option(INFO.id(), "namespaces");
         Set<String> out = new TreeSet<>();
+
         if (value != null) {
             for (String part : value.split("[,\\s]+")) {
                 if (!part.isEmpty()) {
@@ -183,354 +139,28 @@ public final class RepeatedNamespaceName implements Rule {
                 }
             }
         }
+
         return out;
     }
 
-    /** One file as the rule reads it. */
-    private static final class Reading {
-        private final SourceFile file;
+    /** One file as the rule reads it, and what it decides on. */
+    private static final class Reading extends NamespaceUses {
         private final Sink sink;
-        private final List<Token> c;
-        private final int[] match;
-        private final CppNames.Index ix;
         private final int limit;
-        private final boolean header;
-        private final List<Function> fns = new ArrayList<>();
-        private final int[] owner;
-        private final boolean[] inBody;
-        private final int[] enclosing;
-        private final List<Use> uses = new ArrayList<>();
-        private final List<Using> usings = new ArrayList<>();
-        private final Map<Integer, Map<String, String>> localAliases = new HashMap<>();
-        private final Map<String, String> seen;
 
         Reading(Context context, SourceFile file, Sink sink) {
-            this.file = file;
+            super(file, CppNames.index(context.corpus(), named(context)));
             this.sink = sink;
-            this.c = file.code();
-            this.match = Blocks.partners(c);
-            this.ix = CppNames.index(context.corpus(), named(context));
-            this.seen = ix.aliasesSeen(file.path());
             this.limit = (int) Rule.option(context, INFO.id(), "limit", LIMIT);
-            this.header = file.path().toLowerCase(Locale.ROOT)
-                    .matches(".*\\.(?:h|hh|hpp|hxx|inl|ipp|tcc)");
-            this.owner = new int[c.size()];
-            this.inBody = new boolean[c.size()];
-            this.enclosing = new int[c.size()];
         }
 
         void run() {
-            scopes();
-            usings();
-            uses();
+            read();
             covered();
             List<Use> open = new ArrayList<>(uses);
             open.removeIf(u -> u.cover() != null);
             Set<String> settled = header ? new HashSet<>() : wholeFile(open);
             functions(open, settled);
-        }
-
-        /** Finds the function of every token (the outermost one) and the brace around it. */
-        private void scopes() {
-            Arrays.fill(owner, -1);
-            int last = -1;
-            for (Function fn : file.shape().functions()) {
-                if (fn.head() <= last || fn.bodyClose() >= c.size()) {
-                    continue;                           // inside another function
-                }
-                for (int k = fn.head(); k <= fn.bodyClose(); k++) {
-                    owner[k] = fns.size();
-                    inBody[k] = k > fn.bodyOpen();
-                }
-                fns.add(fn);
-                last = fn.bodyClose();
-            }
-            Deque<Integer> open = new ArrayDeque<>();
-            for (int k = 0; k < c.size(); k++) {
-                if (c.get(k).isPunct("}") && !open.isEmpty()) {
-                    open.pop();
-                }
-                enclosing[k] = open.isEmpty() ? -1 : open.peek();
-                if (c.get(k).isPunct("{")) {
-                    open.push(k);
-                }
-            }
-            for (int k = 0; k + 2 < c.size(); k++) {            // the aliases inside functions
-                if (inBody[k] && c.get(k).isIdent("namespace") && c.get(k + 1).isIdent()
-                        && c.get(k + 2).isPunct("=")) {
-                    StringBuilder target = new StringBuilder();
-                    for (int j = k + 3; j < c.size() && !c.get(j).isPunct(";"); j++) {
-                        target.append(c.get(j).text());
-                    }
-                    localAliases.computeIfAbsent(owner[k], n -> new HashMap<>())
-                            .put(c.get(k + 1).text(), target.toString());
-                }
-            }
-        }
-
-        /**
-         * The full name of a use at a token, or null. In the body of a function, an alias that
-         * the body declares gives way to its target, which is looked up from the namespaces
-         * around the function.
-         */
-        private String full(int k, String around, String name) {
-            String first = name.split("::", 2)[0];
-            String target = inBody[k]
-                    ? localAliases.getOrDefault(owner[k], Map.of()).get(first) : null;
-            String out;
-            if (target == null) {
-                out = ix.resolve(seen, around, name);
-            } else {
-                String rest = name.substring(first.length());
-                out = ix.resolve(seen, target.startsWith("::") ? "" : around,
-                        target.replaceFirst("^::", "") + rest);
-            }
-            return out;
-        }
-
-        /**
-         * Reads the using declarations and directives of the file. An alias is none, and
-         * neither is a using declaration in the body of a class, which names a member of a
-         * base class.
-         */
-        private void usings() {
-            for (int k = 0; k + 1 < c.size(); k++) {
-                if (!c.get(k).isIdent("using") || c.get(k + 1).isIdent("enum")
-                        || (!inBody[k] && CppNames.inClass(file, k))) {
-                    continue;
-                }
-                boolean directive = c.get(k + 1).isIdent("namespace");
-                int end = directive ? k + 2 : k + 1;
-                StringBuilder b = new StringBuilder();
-                boolean plain = true;
-                while (end < c.size() && !c.get(end).isPunct(";")) {
-                    Token t = c.get(end);
-                    plain &= t.isIdent() || t.isPunct("::");
-                    b.append(t.isIdent("typename") ? "" : t.text());
-                    end++;
-                }
-                if (plain && end < c.size()) {
-                    int block = enclosing[k];
-                    int reach = block < 0 || match[block] < 0 ? c.size() - 1 : match[block];
-                    usings.add(new Using(b.toString().replaceFirst("^::", ""), directive, k, reach,
-                            inBody[k] ? owner[k] : -1));
-                }
-            }
-        }
-
-        /**
-         * The using statement that covers a name at a token: a declaration before a directive.
-         * A statement may write the name as the use does or with all its namespaces.
-         */
-        private Using cover(String name, String namespace, String full, int at) {
-            String fullSpace = full == null ? null : full.substring(0, full.lastIndexOf("::"));
-            Using found = null;
-            for (Using u : usings) {
-                boolean reaches = u.at() < at && at <= u.reach();
-                boolean named = u.name().equals(name) || u.name().equals(full);
-                boolean spaced = u.name().equals(namespace) || u.name().equals(fullSpace);
-                if (reaches && !u.directive() && named) {
-                    return u;
-                }
-                if (reaches && u.directive() && spaced && found == null) {
-                    found = u;
-                }
-            }
-            return found;
-        }
-
-        /** Reads the names written with their namespace. */
-        private void uses() {
-            for (int k = 0; k + 2 < c.size(); k++) {
-                if (!c.get(k).isIdent() || !c.get(k + 1).isPunct("::")
-                        || (k > 0 && c.get(k - 1).isPunct("::"))) {
-                    continue;
-                }
-                List<String> names = new ArrayList<>(List.of(c.get(k).text()));
-                int at = k;
-                while (at + 2 < c.size() && c.get(at + 1).isPunct("::") && c.get(at + 2).isIdent()) {
-                    names.add(c.get(at + 2).text());
-                    at += 2;
-                }
-                int deep = ix.namespace(names.get(0)) ? 1 : 0;
-                while (deep > 0 && deep < names.size() - 1 && inner(names, deep)) {
-                    deep++;
-                }
-                deep = deep < names.size() && inner(names, deep) ? 0 : deep;    // a namespace alone
-                Token before = k > 0 ? c.get(k - 1) : null;
-                boolean stated = before != null && (before.isIdent("using")
-                        || before.isIdent("namespace") || (before.isIdent("typename")
-                        && k > 1 && c.get(k - 2).isIdent("using")));
-                if (deep > 0 && !stated && !defined(k, at)) {
-                    int keep = k + 2 * deep;
-                    String name = String.join("::", names.subList(0, deep + 1));
-                    String namespace = String.join("::", names.subList(0, deep));
-                    String around = CppNames.namespaceAt(file, k);
-                    boolean member = CppNames.inClass(file, k);
-                    if (owner[k] >= 0) {                    // the qualifiers of the function's name
-                        int fnName = fns.get(owner[k]).nameToken();
-                        List<String> outer = new ArrayList<>();
-                        for (int j = fnName; j >= 2 && c.get(j - 1).isPunct("::")
-                                && c.get(j - 2).isIdent(); j -= 2) {
-                            outer.add(0, c.get(j - 2).text());
-                        }
-                        for (String q : outer) {
-                            if (ix.namespace(q) && !member) {
-                                around = around.isEmpty() ? q : around + "::" + q;
-                            } else {
-                                member = true;
-                            }
-                        }
-                    }
-                    String full = full(k, around, name);
-                    uses.add(new Use(name, namespace, names.get(deep), full, k, keep, owner[k],
-                            inBody[k], called(keep), typed(k, keep), around, member,
-                            cover(name, namespace, full, k)));
-                }
-                k = at;
-            }
-        }
-
-        /** Whether the name at a position behind the first is a namespace too. */
-        private boolean inner(List<String> names, int at) {
-            return ix.namespace(names.get(at)) || (names.get(0).equals("std")
-                    && CppNames.STD.contains(names.get(at)));
-        }
-
-        /**
-         * Whether a dotted name is the one that a definition gives its qualifier to: the name
-         * of a function in its own head, or, outside the functions, a name that a type
-         * precedes and that {@code =}, {@code ;}, a bracket or a parenthesis follows.
-         */
-        private boolean defined(int first, int last) {
-            if (owner[first] >= 0) {
-                return !inBody[first] && last == fns.get(owner[first]).nameToken();
-            }
-            Token before = first > 0 ? c.get(first - 1) : null;
-            Token after = last + 1 < c.size() ? c.get(last + 1) : null;
-            boolean typed = before != null && ((before.isIdent()
-                    && !SPECIFIERS.contains(before.text()) && !NO_TYPE.contains(before.text()))
-                    || before.isPunct(">") || before.isPunct("*") || before.isPunct("&"));
-            return typed && after != null && (after.isPunct("=") || after.isPunct(";")
-                    || after.isPunct("(") || after.isPunct("[") || after.isPunct("{"));
-        }
-
-        /** The token behind the template arguments that begin at k, or k when none begin. */
-        private int pastArguments(int k) {
-            if (k >= c.size() || !c.get(k).isPunct("<")) {
-                return k;
-            }
-            int open = 0;
-            for (int j = k; j < c.size() && j < k + 80; j++) {
-                Token t = c.get(j);
-                if (t.isPunct("<")) {
-                    open++;
-                } else if (t.isPunct(">")) {
-                    open--;
-                    if (open == 0) {
-                        return j + 1;
-                    }
-                } else if (t.isPunct(";") || t.isPunct("{") || t.isPunct("}")) {
-                    return k;
-                }
-            }
-            return k;
-        }
-
-        private boolean called(int keep) {
-            int after = pastArguments(keep + 1);
-            return after < c.size() && c.get(after).isPunct("(");
-        }
-
-        /** Whether a use shows a type: a specifier before it, or a declared name behind it. */
-        private boolean typed(int first, int keep) {
-            if (first > 0 && c.get(first - 1).isIdent()
-                    && SPECIFIERS.contains(c.get(first - 1).text())) {
-                return true;
-            }
-            int after = pastArguments(keep + 1);
-            if (after + 1 >= c.size()) {
-                return false;
-            }
-            Token t = c.get(after);
-            Token next = c.get(after + 1);
-            boolean name = t.isIdent() && !NO_TYPE.contains(t.text());
-            boolean pointed = (t.isPunct("*") || t.isPunct("&")) && (next.isIdent()
-                    || next.isPunct(")") || next.isPunct(",") || next.isPunct(">")
-                    || next.isPunct("*") || next.isPunct("&"));
-            boolean closed = after > keep + 1 && (t.isPunct(">") || t.isPunct(",")
-                    || t.isPunct(")") || t.isPunct(";"));
-            return name || pointed || closed || t.isPunct("::");
-        }
-
-        /** Whether a token is a name that stands bare: no qualifier and no object before it. */
-        private boolean bareAt(String last, int k) {
-            if (k == 0 || !c.get(k).isIdent(last)) {
-                return false;
-            }
-            Token before = c.get(k - 1);
-            return !(before.isPunct("::") || before.isPunct(".")
-                    || (before.isPunct(">") && k > 1 && c.get(k - 2).isPunct("-")));
-        }
-
-        /** Whether a name stands bare somewhere in a range of code tokens. */
-        private boolean bare(String last, int from, int to) {
-            for (int k = from; k <= to && k < c.size(); k++) {
-                if (bareAt(last, k)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        /**
-         * Whether the function of a use declares the last name itself, as a parameter or a
-         * local name: a type stands before the bare name, and {@code =}, {@code ;}, a
-         * bracket, a parenthesis, a comma or a colon follows. The namespace is needed there.
-         */
-        private boolean local(Use u) {
-            if (u.function() < 0) {
-                return false;
-            }
-            Function fn = fns.get(u.function());
-            for (int k = fn.head() + 1; k < fn.bodyClose(); k++) {
-                if (!bareAt(u.last(), k)) {
-                    continue;
-                }
-                Token before = c.get(k - 1);
-                Token after = c.get(k + 1);
-                boolean typed = (before.isIdent() && !SPECIFIERS.contains(before.text())
-                        && !NO_TYPE.contains(before.text())) || before.isPunct(">")
-                        || before.isPunct("*") || before.isPunct("&");
-                if (typed && (after.isPunct("=") || after.isPunct(";") || after.isPunct("[")
-                        || after.isPunct("(") || after.isPunct(")") || after.isPunct(",")
-                        || after.isPunct("{") || after.isPunct(":"))) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        /**
-         * Whether a declaration of the last name is found at a use before one that stands
-         * outside every function: the use stands in a namespace that declares the last name
-         * itself, or in a class or a function of one while some class of the project
-         * declares the last name.
-         */
-        private boolean hiddenAt(Use u) {
-            Set<String> where = ix.scopes(u.last());
-            if (u.member() && where.contains(CppNames.IN_CLASS)) {
-                return true;
-            }
-            String path = u.around();
-            while (!path.isEmpty()) {
-                if (where.contains(path) && !path.equals(u.namespace())) {
-                    return true;
-                }
-                int cut = path.lastIndexOf("::");
-                path = cut < 0 ? "" : path.substring(0, cut);
-            }
-            return false;
         }
 
         // ---- a using statement is there already ---------------------------------------------
@@ -545,39 +175,31 @@ public final class RepeatedNamespaceName implements Rule {
          */
         private void covered() {
             Set<String> directed = new HashSet<>();
+
             for (Using u : usings) {
                 if (u.directive()) {
                     directed.add(u.name());
                 }
             }
+
             Map<String, Choice> byName = new LinkedHashMap<>();
+
             for (Use u : uses) {
                 if (u.cover() != null && !local(u)
                         && !(u.cover().function() < 0 && hiddenAt(u))) {
                     byName.computeIfAbsent(u.name(), Choice::new).uses.add(u);
                 }
             }
+
             List<Choice> patched = new ArrayList<>();
             List<Choice> advised = new ArrayList<>();
+
             for (Choice ch : byName.values()) {
-                Use one = ch.uses.get(0);
-                boolean directive = false;
-                boolean called = false;
-                boolean typed = type(one);
-                for (Use u : ch.uses) {
-                    directive |= u.cover().directive();
-                    called |= u.called();
-                    typed |= u.typed();
-                }
-                boolean twoWays = directive && ix.globalVisible(file.path(), one.last());
-                for (String other : directed) {
-                    twoWays |= directive && !other.equals(one.namespace())
-                            && ix.scopes(one.last()).contains(other);
-                }
-                if (!twoWays) {
-                    (called && !typed ? advised : patched).add(ch);
+                if (!twoWays(ch, directed)) {
+                    (onlyCalled(ch) ? advised : patched).add(ch);
                 }
             }
+
             boolean one = patched.size() == 1;
             report(patched, new ArrayList<>(), "",
                     (one ? "a name is" : patched.size() + " names are") + " written with "
@@ -594,10 +216,32 @@ public final class RepeatedNamespaceName implements Rule {
                     + " file covers the name");
         }
 
-        /** Whether a name is known to be a type without looking at its uses. */
-        private boolean type(Use one) {
-            return ix.type(one.last()) || (one.namespace().equals("std")
-                    && CppNames.STD_TYPES.contains(one.last()));
+        /**
+         * Whether a name that a directive covers could be taken two ways when it stands bare:
+         * the file sees a declaration of it outside every namespace, or has a directive for
+         * another namespace that declares it.
+         */
+        private boolean twoWays(Choice ch, Set<String> directed) {
+            Use one = ch.uses.get(0);
+
+            if (ch.uses.stream().noneMatch(u -> u.cover().directive())) {
+                return false;
+            }
+
+            boolean twoWays = ix.globalVisible(file.path(), one.last());
+
+            for (String other : directed) {
+                twoWays |= !other.equals(one.namespace())
+                        && ix.scopes(one.last()).contains(other);
+            }
+
+            return twoWays;
+        }
+
+        /** Whether a name is called at some use and no use shows it to be a type. */
+        private boolean onlyCalled(Choice ch) {
+            return ch.uses.stream().anyMatch(Use::called) && !type(ch.uses.get(0))
+                    && ch.uses.stream().noneMatch(Use::typed);
         }
 
         // ---- a declaration is put in --------------------------------------------------------
@@ -615,13 +259,16 @@ public final class RepeatedNamespaceName implements Rule {
         private List<Choice> decide(List<Use> scope, int from, int to, int inside,
                                     Set<String> skip) {
             Map<String, Choice> byName = new LinkedHashMap<>();
+
             for (Use u : scope) {
                 String key = inside < 0 ? u.full() : u.name();
                 if (key != null) {
                     byName.computeIfAbsent(key, Choice::new).uses.add(u);
                 }
             }
+
             List<Choice> out = new ArrayList<>();
+
             for (Choice ch : byName.values()) {
                 Use one = ch.uses.get(0);
                 boolean twin = false;
@@ -629,22 +276,23 @@ public final class RepeatedNamespaceName implements Rule {
                     twin |= other != ch && other.uses.get(0).last().equals(one.last());
                 }
                 boolean settled = one.full() != null && skip.contains(one.full());
-                boolean placed = inside < 0 ? declaredForTop(one.full())
-                        : !localAliases.getOrDefault(inside, Map.of())
-                        .containsKey(one.namespace().split("::", 2)[0]);
+                boolean placed;
+
+                if (inside < 0) {
+                    placed = declaredForTop(one.full());
+                } else {
+                    placed = !localAliases.getOrDefault(inside, Map.of())
+                            .containsKey(one.namespace().split("::", 2)[0]);
+                }
+
                 if (ch.uses.size() <= limit || twin || settled || !placed
                         || bare(one.last(), from, to) || (inside < 0 && hidden(ch))) {
                     continue;
                 }
-                boolean called = false;
-                boolean typed = type(one);
-                for (Use u : ch.uses) {
-                    called |= u.called();
-                    typed |= u.typed();
-                }
-                ch.advice = called && !typed;
+                ch.advice = onlyCalled(ch);
                 out.add(ch);
             }
+
             return out;
         }
 
@@ -669,11 +317,13 @@ public final class RepeatedNamespaceName implements Rule {
             if (ix.globalVisible(file.path(), ch.uses.get(0).last())) {
                 return true;
             }
+
             for (Use u : ch.uses) {
                 if (hiddenAt(u)) {
                     return true;
                 }
             }
+
             return false;
         }
 
@@ -685,22 +335,27 @@ public final class RepeatedNamespaceName implements Rule {
             patched.removeIf(ch -> ch.advice);
             int firstUse = Integer.MAX_VALUE;
             TreeSet<String> lines = new TreeSet<>();
+
             for (Choice ch : patched) {
                 firstUse = Math.min(firstUse, ch.uses.get(0).first());
                 lines.add("using " + ch.name + ";");
             }
+
             List<Fix.Edit> edits = new ArrayList<>();
             Fix.Edit top = lines.isEmpty() ? null : top(firstUse, lines);
+
             if (top == null) {
-                patched.clear();                        // no place for the declarations
+                patched.clear();                        // No place for the declarations
             } else {
                 edits.add(top);
             }
+
             for (Choice ch : chosen) {
                 if (ch.advice || patched.contains(ch)) {
                     settled.add(ch.name);
                 }
             }
+
             boolean one = patched.size() == 1;
             report(patched, edits, "",
                     (one ? "a name is" : patched.size() + " names are") + " written with "
@@ -728,11 +383,18 @@ public final class RepeatedNamespaceName implements Rule {
             int anchorEnd = -1;
             int open = 0;
             int openAtAnchor = 0;
+
             for (int k = 0; k < firstUse && k < c.size(); k++) {
                 Token t = c.get(k);
                 if (t.kind() == Token.Kind.DIRECTIVE) {
                     String text = t.text().replaceFirst("^#\\s*", "");
-                    open += text.startsWith("if") ? 1 : text.startsWith("endif") ? -1 : 0;
+
+                    if (text.startsWith("if")) {
+                        open++;
+                    } else if (text.startsWith("endif")) {
+                        open--;
+                    }
+
                     if (text.startsWith("include") && enclosing[k] < 0) {
                         anchor = k;
                         anchorEnd = k;
@@ -750,17 +412,23 @@ public final class RepeatedNamespaceName implements Rule {
                     }
                 }
             }
+
+            // Inside a conditional of the preprocessor the declaration would hold in some builds
+            // only.
             if (anchor < 0 || openAtAnchor != 0) {
                 return null;
             }
+
             String eol = Edits.eol(file);
             StringBuilder text = new StringBuilder(
                     c.get(anchor).kind() == Token.Kind.DIRECTIVE ? eol : "");
             lines.forEach(l -> text.append(l).append(eol));
             int line = c.get(anchorEnd).endLine();
+
             if (line >= file.lineStarts().length) {
                 return new Fix.Edit(file.text().length(), file.text().length(), eol + text);
             }
+
             int at = file.lineStarts()[line];
             return new Fix.Edit(at, at, text.toString());
         }
@@ -769,11 +437,13 @@ public final class RepeatedNamespaceName implements Rule {
         private void functions(List<Use> open, Set<String> settled) {
             List<List<Use>> byFunction = new ArrayList<>();
             fns.forEach(fn -> byFunction.add(new ArrayList<>()));
+
             for (Use u : open) {
                 if (u.function() >= 0 && u.body()) {
                     byFunction.get(u.function()).add(u);
                 }
             }
+
             for (int n = 0; n < fns.size(); n++) {
                 Function fn = fns.get(n);
                 List<Choice> chosen = decide(byFunction.get(n), fn.head(), fn.bodyClose(), n,
@@ -783,8 +453,9 @@ public final class RepeatedNamespaceName implements Rule {
                 Token brace = c.get(fn.bodyOpen());
                 Token inner = c.get(fn.bodyOpen() + 1);
                 List<Fix.Edit> edits = new ArrayList<>();
+                // The body begins on the line of its brace.
                 if (inner.line() <= brace.endLine()) {
-                    patched.clear();                    // no line for the declarations
+                    patched.clear();                    // No line for the declarations
                 } else if (!patched.isEmpty()) {
                     String indent = Edits.indent(file, inner.line());
                     String eol = Edits.eol(file);
@@ -816,8 +487,10 @@ public final class RepeatedNamespaceName implements Rule {
             if (patched.isEmpty()) {
                 return;
             }
+
             int line = Integer.MAX_VALUE;
             List<String> shown = new ArrayList<>();
+
             for (Choice ch : patched) {
                 shown.add(ch.shown());
                 for (Use u : ch.uses) {
@@ -825,6 +498,7 @@ public final class RepeatedNamespaceName implements Rule {
                     line = Math.min(line, c.get(u.first()).line());
                 }
             }
+
             sink.report(new Finding(INFO.id(), file.path(), line, line, function, 1.0,
                             why + ": " + String.join(", ", shown)),
                     Fix.patch(edits, advice + WARNING, checked, LEFT));
@@ -838,15 +512,18 @@ public final class RepeatedNamespaceName implements Rule {
         private void advise(List<Choice> chosen, boolean all, String function, String why) {
             List<String> shown = new ArrayList<>();
             int line = Integer.MAX_VALUE;
+
             for (Choice ch : chosen) {
                 if (all || ch.advice) {
                     shown.add(ch.shown());
                     line = Math.min(line, c.get(ch.uses.get(0).first()).line());
                 }
             }
+
             if (shown.isEmpty()) {
                 return;
             }
+
             sink.report(new Finding(INFO.id(), file.path(), line, line, function, 1.0,
                             why + ": " + String.join(", ", shown)),
                     Fix.advice("decide by hand whether to write the call bare: a call without"

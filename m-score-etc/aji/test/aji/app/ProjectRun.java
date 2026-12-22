@@ -1,9 +1,10 @@
 package aji.app;
 
 import aji.diagnose.Diagnosis;
+import aji.diagnose.Explainer;
 import aji.graph.Graphs;
+import aji.io.ExplanationWriter;
 import aji.io.MeasureWriter;
-import aji.io.ReportWriter;
 import aji.io.XmlFiles;
 import aji.measure.Direction;
 import aji.measure.Fit;
@@ -70,6 +71,7 @@ record ProjectRun(String report, String csv, SystemModel model, Result result, R
                      BiConsumer<ProjectRun, Checks> architecture) {
         Path file = Path.of(args.length > 0 ? args[0] : defaultFile);
         ProjectRun run;
+
         try {
             run = of(file);
         } catch (IOException ex) {
@@ -77,14 +79,17 @@ record ProjectRun(String report, String csv, SystemModel model, Result result, R
             System.exit(1);
             return;
         }
+
         Checks c = new Checks();
         System.out.println();
         System.out.println("aji on " + run.model().name() + " (" + file + ")");
         run.describe(c);
+
         if (!run.explained().isEmpty()) {
             System.out.println();
-            System.out.print(ReportWriter.explanation(run.explained()));
+            System.out.print(ExplanationWriter.text(run.explained()));
         }
+
         System.out.println();
         System.out.println("Checks that hold for every project");
         run.checkOutputs(c);
@@ -110,13 +115,16 @@ record ProjectRun(String report, String csv, SystemModel model, Result result, R
             throw new IOException("project file not found: " + file.toAbsolutePath()
                     + " (run from the aji folder or pass the path)");
         }
+
         String name = file.getFileName().toString().replaceFirst("(\\.aji)?\\.xml$", "");
         Path out = Path.of("aji-out", name);
-        int status = Main.run(Main.parse(
+        int status = Main.run(Options.parse(
                 new String[] {file.toString(), "--out", out.toString(), "--quiet"}));
+
         if (status != 0) {
             throw new IOException("aji ended with status " + status + " on " + file);
         }
+
         String report = Files.readString(out.resolve("report.txt"), StandardCharsets.UTF_8);
         String csv = Files.readString(out.resolve("modules.csv"), StandardCharsets.UTF_8);
         SystemModel model = XmlFiles.readSystem(out.resolve("model.xml"));
@@ -124,7 +132,7 @@ record ProjectRun(String report, String csv, SystemModel model, Result result, R
         Result derived = MScore.evaluate(
                 model.withLayers(Graphs.derivedLayers(model), Map.of()), Params.defaults());
         return new ProjectRun(report, csv, model, result, derived,
-                Diagnosis.of(result, Main.DEFAULT_EXPLAIN));
+                Explainer.of(result, Options.DEFAULT_EXPLAIN));
     }
 
     // ---- checks that hold for every project ----------------------------------------------
@@ -163,7 +171,7 @@ record ProjectRun(String report, String csv, SystemModel model, Result result, R
 
         c.check("report.txt explains the modules that lose the most as model.xml does when"
                         + " scored again",
-                explained.isEmpty() || report.contains(ReportWriter.explanation(explained)), "");
+                explained.isEmpty() || report.contains(ExplanationWriter.text(explained)), "");
     }
 
     /** The pieces named in the explanation account for every file of the module. */

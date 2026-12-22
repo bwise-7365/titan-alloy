@@ -4,8 +4,10 @@ import aji.model.Dep;
 import aji.model.SystemModel;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -49,8 +51,8 @@ public record Fit(int edges, int inside, double q, List<Shift> shifts, List<Prof
     /**
      * One file moved to another group.
      *
-     * @param there the file's neighbours in the destination group
-     * @param here  its neighbours in its own group
+     * @param there the file's neighbors in the destination group
+     * @param here  its neighbors in its own group
      */
     public record Shift(String file, String from, String to, double qAfter, int there, int here) {
     }
@@ -70,10 +72,12 @@ public record Fit(int edges, int inside, double q, List<Shift> shifts, List<Prof
     public double hiddenShare() {
         int files = 0;
         int hidden = 0;
+
         for (Profile p : profiles) {
             files += p.files();
             hidden += p.hidden();
         }
+
         return files == 0 ? Double.NaN : (double) hidden / files;
     }
 
@@ -85,13 +89,13 @@ public record Fit(int edges, int inside, double q, List<Shift> shifts, List<Prof
         return of(m, groupOf, false);
     }
 
-    private static Fit of(SystemModel m, Map<String, String> groupOf, boolean full) {
-        // The undirected graph: neighbours of each file, a pair once.
+    private static Fit of(SystemModel model, Map<String, String> groupOf, boolean full) {
+        // The undirected graph: neighbors of each file, a pair once.
         Map<String, Set<String>> nb = new HashMap<>();
         for (String f : groupOf.keySet()) {
             nb.put(f, new TreeSet<>());
         }
-        for (Dep d : m.deps()) {
+        for (Dep d : model.deps()) {
             nb.get(d.from()).add(d.to());
             nb.get(d.to()).add(d.from());
         }
@@ -110,7 +114,8 @@ public record Fit(int edges, int inside, double q, List<Shift> shifts, List<Prof
             }
         }
         inside /= 2;
-        List<Profile> profiles = profiles(m, groupOf);
+        List<Profile> profiles = profiles(model, groupOf);
+        // The trials of moves need the grades alone, and the lists are what takes the time.
         if (!full) {
             return new Fit(edges, inside, q, List.of(), profiles, List.of());
         }
@@ -118,15 +123,17 @@ public record Fit(int edges, int inside, double q, List<Shift> shifts, List<Prof
         List<Shift> shifts = new ArrayList<>();
         for (String f : groupOf.keySet()) {
             String own = groupOf.get(f);
-            Map<String, Integer> neighbourGroups = new TreeMap<>();
+            Map<String, Integer> neighborGroups = new TreeMap<>();
             for (String g : nb.get(f)) {
-                neighbourGroups.merge(groupOf.get(g), 1, Integer::sum);
+                neighborGroups.merge(groupOf.get(g), 1, Integer::sum);
             }
-            int here = neighbourGroups.getOrDefault(own, 0);
-            for (Map.Entry<String, Integer> e : neighbourGroups.entrySet()) {
+            int here = neighborGroups.getOrDefault(own, 0);
+            for (Map.Entry<String, Integer> e : neighborGroups.entrySet()) {
                 if (e.getKey().equals(own)) {
                     continue;
                 }
+                // Q is worked out in full for each candidate. A formula for the change alone would
+                // be faster and harder to check.
                 Map<String, String> moved = new HashMap<>(groupOf);
                 moved.put(f, e.getKey());
                 double after = modularity(nb, moved, twoM);
@@ -135,17 +142,18 @@ public record Fit(int edges, int inside, double q, List<Shift> shifts, List<Prof
                 }
             }
         }
-        shifts.sort((x, y) -> x.qAfter() != y.qAfter() ? Double.compare(y.qAfter(), x.qAfter())
-                : x.file().compareTo(y.file()));
+        shifts.sort(Comparator.comparingDouble((Shift s) -> -s.qAfter())
+                .thenComparing(Shift::file));
 
         List<Transit> transits = new ArrayList<>();
-        Map<String, int[]> crossing = crossingCounts(m, groupOf);
+        Map<String, int[]> crossing = crossingCounts(model, groupOf);
         for (Map.Entry<String, int[]> e : crossing.entrySet()) {
             int[] c = e.getValue();
             if (c[0] > 0 && c[1] > 0) {
                 transits.add(new Transit(e.getKey(), groupOf.get(e.getKey()), c[0], c[1]));
             }
         }
+        // The product ranks a file that joins many to many above one with traffic in one direction.
         transits.sort((x, y) -> {
             long px = (long) x.in() * x.out();
             long py = (long) y.in() * y.out();
@@ -155,13 +163,15 @@ public record Fit(int edges, int inside, double q, List<Shift> shifts, List<Prof
                 profiles, transits.subList(0, Math.min(LISTED, transits.size())));
     }
 
-    /** Q for a grouping, from the neighbour sets of the undirected graph. */
+    /** Q for a grouping, from the neighbor sets of the undirected graph. */
     static double modularity(Map<String, Set<String>> nb, Map<String, String> groupOf, int twoM) {
         if (twoM == 0) {
             return 0;
         }
+
         Map<String, Long> degreeOfGroup = new HashMap<>();
         long insideTwice = 0;
+
         for (Map.Entry<String, Set<String>> e : nb.entrySet()) {
             String g = groupOf.get(e.getKey());
             degreeOfGroup.merge(g, (long) e.getValue().size(), Long::sum);
@@ -171,59 +181,80 @@ public record Fit(int edges, int inside, double q, List<Shift> shifts, List<Prof
                 }
             }
         }
+
         // Q = sum over groups of (e_gg - a_g^2), with e_gg the share of edge ends inside the
         // group over 2m, and a_g the group's share of all edge ends.
         double q = (double) insideTwice / twoM;
+
         for (long d : degreeOfGroup.values()) {
             double a = (double) d / twoM;
             q -= a * a;
         }
+
         return q;
     }
 
     /** For each file, the dependencies on it from other groups and from it to other groups. */
-    private static Map<String, int[]> crossingCounts(SystemModel m, Map<String, String> groupOf) {
+    private static Map<String, int[]> crossingCounts(SystemModel model, Map<String,
+            String> groupOf) {
         Map<String, int[]> crossing = new TreeMap<>();
+
         for (String f : groupOf.keySet()) {
             crossing.put(f, new int[2]);
         }
-        for (Dep d : m.deps()) {
+
+        for (Dep d : model.deps()) {
             if (!groupOf.get(d.from()).equals(groupOf.get(d.to()))) {
                 crossing.get(d.to())[0]++;
                 crossing.get(d.from())[1]++;
             }
         }
+
         return crossing;
     }
 
-    private static List<Profile> profiles(SystemModel m, Map<String, String> groupOf) {
-        Map<String, int[]> crossing = crossingCounts(m, groupOf);
+    private static List<Profile> profiles(SystemModel model, Map<String, String> groupOf) {
+        Map<String, int[]> crossing = crossingCounts(model, groupOf);
         Map<String, int[]> counts = new TreeMap<>();
+
         for (Map.Entry<String, int[]> e : crossing.entrySet()) {
             int[] c = counts.computeIfAbsent(groupOf.get(e.getKey()), k -> new int[5]);
             int in = e.getValue()[0];
             int out = e.getValue()[1];
             c[0]++;
-            c[in == 0 && out == 0 ? 1 : in > 0 && out == 0 ? 2 : in == 0 ? 3 : 4]++;
+            c[column(in, out)]++;
         }
+
         List<Profile> profiles = new ArrayList<>();
         counts.forEach((g, c) -> profiles.add(new Profile(g, c[0], c[1], c[2], c[3], c[4])));
         return profiles;
     }
 
+    /** The place of a file in the counts of its group: hidden, inbound, outbound or transit. */
+    private static int column(int in, int out) {
+        if (in == 0) {
+            return out == 0 ? 1 : 3;
+        }
+
+        return out == 0 ? 2 : 4;
+    }
+
     /** The shifts as moves and the transit files as splits. */
     public List<Move> moves() {
         List<Move> moves = new ArrayList<>();
+
         for (Shift s : shifts) {
             moves.add(new Move(Move.Kind.MOVE, s.file(), s.to(), "fit",
-                    String.format(java.util.Locale.ROOT, "Q %.3f -> %.3f; %d neighbours there, %d here",
+                    String.format(Locale.ROOT, "Q %.3f -> %.3f; %d neighbours there, %d here",
                             q, s.qAfter(), s.there(), s.here())));
         }
+
         for (Transit t : transits) {
             moves.add(new Move(Move.Kind.SPLIT, t.file(), "", "fit",
                     "transit: used from outside " + t.group() + " by " + t.in()
                             + " dependencies, uses outside by " + t.out()));
         }
+
         return moves;
     }
 }

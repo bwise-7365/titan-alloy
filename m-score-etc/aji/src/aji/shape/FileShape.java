@@ -30,6 +30,7 @@ public record FileShape(List<CommentBlock> comments, List<Function> functions, i
                 return f;
             }
         }
+
         return null;
     }
 }

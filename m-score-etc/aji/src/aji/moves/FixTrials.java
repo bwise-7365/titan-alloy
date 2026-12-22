@@ -4,12 +4,12 @@ import aji.lex.Token;
 import aji.model.Dep;
 import aji.shape.Corpus;
 import aji.shape.SourceFile;
-import aji.slop.Edits;
-import aji.slop.Engine;
 import aji.slop.Findings;
 import aji.slop.Fix;
 import aji.slop.Rule;
 import aji.slop.Rules;
+import aji.slop.edits.Edits;
+import aji.slop.grades.Engine;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -25,7 +25,8 @@ import java.util.Set;
  * must be gone and no new finding may appear in the file, as the one-file rules see it. Then:
  * <ul>
  * <li>when the code tokens are the same before and after, the patch changed comments or
- *     spacing alone, and the code cannot behave differently: the patch is <em>proved safe</em>;</li>
+ *     spacing alone, and the code cannot behave differently: the patch is <em>proved
+ * safe</em>;</li>
  * <li>otherwise the braces must still match and the dependencies of the file must be as they
  *     were (unless the fix says that it changes them): the patch <em>passed</em>. It was
  *     checked on tokens and not compiled.</li>
@@ -77,34 +78,41 @@ public final class FixTrials {
         List<Outcome> outcomes = new ArrayList<>();
         Map<String, Map<String, Integer>> before = new HashMap<>();
         Set<Dep>[] baseDeps = newHolder();
-        for (Findings.Found x : findings.found()) {
-            if (x.fix().kind() != Fix.Kind.PATCH) {
-                offered.add(x);
+
+        for (Findings.Found found : findings.found()) {
+            if (found.fix().kind() != Fix.Kind.PATCH) {
+                offered.add(found);
                 continue;
             }
-            SourceFile file = context.corpus().get(x.finding().file());
+            SourceFile file = context.corpus().get(found.finding().file());
             String fault = null;
             Status status = Status.PROVED_SAFE;
             String note = "the code tokens are the same before and after";
             try {
-                SourceFile changed = file.withText(Edits.apply(file.text(), x.fix().edits()),
+                SourceFile changed = file.withText(Edits.apply(file.text(), found.fix().edits()),
                         context.corpus().dialect());
                 Corpus corpus = context.corpus().with(changed);
-                Rule.Context after = new Rule.Context(context.model(), corpus, context.settings(),
+                Rule.Context after = new Rule.Context(context.model(), corpus, context.options(),
                         context.provenance(), context.baseline());
+                // The rules are run again on the changed file alone. The counts before the change
+                // are kept, since one file may have many patches.
                 Map<String, Integer> was = before.computeIfAbsent(file.path(),
                         k -> counts(Engine.inFile(context, rules, file)));
-                fault = compare(x.finding().rule(), was, counts(Engine.inFile(after, rules, changed)));
+                fault = compare(found.finding().rule(), was,
+                        counts(Engine.inFile(after, rules, changed)));
                 if (fault == null && !sameCode(file.code(), changed.code())) {
                     status = Status.PASSED;
                     note = "checked on tokens, not compiled";
                     if (file.shape().unitsFound() && !changed.shape().unitsFound()) {
                         fault = "the braces no longer match";
-                    } else if (!x.fix().changesDependencies() && !marksAlone(x.fix())) {
+                    } else if (!found.fix().changesDependencies() && !marksAlone(found.fix())) {
+                        // Finding the dependencies reads every file, so it waits until a patch
+                        // needs them.
                         if (baseDeps[0] == null) {
                             baseDeps[0] = deps.of(context.corpus());
                         }
-                        if (!from(baseDeps[0], file.path()).equals(from(deps.of(corpus), file.path()))) {
+                        if (!from(baseDeps[0], file.path()).equals(from(deps.of(corpus),
+                                file.path()))) {
                             fault = "the dependencies of the file would change";
                         }
                     }
@@ -113,20 +121,22 @@ public final class FixTrials {
                 fault = ex.getMessage();
             }
             if (fault == null) {
-                offered.add(x);
-                outcomes.add(new Outcome(x, status, note));
+                offered.add(found);
+                outcomes.add(new Outcome(found, status, note));
             } else {
-                Findings.Found demoted = x.withFix(x.fix().demoted(fault));
+                // A patch that fails its trial is still worth telling, as advice.
+                Findings.Found demoted = found.withFix(found.fix().demoted(fault));
                 offered.add(demoted);
                 outcomes.add(new Outcome(demoted, Status.DEMOTED, fault));
             }
         }
+
         return new Result(findings.withFixes(offered), outcomes);
     }
 
     /**
-     * Whether a patch only puts in parentheses, braces and blanks. Such a patch names nothing, so the
-     * dependencies of its file cannot change, and they need not be found again.
+     * Whether a patch only puts in parentheses, braces and blanks. Such a patch names nothing, so
+     * the dependencies of its file cannot change, and they need not be found again.
      */
     private static boolean marksAlone(Fix fix) {
         for (Fix.Edit e : fix.edits()) {
@@ -134,6 +144,7 @@ public final class FixTrials {
                 return false;
             }
         }
+
         return true;
     }
 
@@ -154,12 +165,14 @@ public final class FixTrials {
         if (after.getOrDefault(rule, 0) >= before.getOrDefault(rule, 0)) {
             return "the finding is still there after the patch";
         }
+
         for (Map.Entry<String, Integer> e : after.entrySet()) {
             if (e.getValue() > before.getOrDefault(e.getKey(), 0) && !(style(rule)
                     && style(e.getKey()))) {
                 return "the patch brings a new finding of " + e.getKey();
             }
         }
+
         return null;
     }
 
@@ -178,21 +191,25 @@ public final class FixTrials {
         if (a.size() != b.size()) {
             return false;
         }
+
         for (int k = 0; k < a.size(); k++) {
             if (a.get(k).kind() != b.get(k).kind() || !a.get(k).text().equals(b.get(k).text())) {
                 return false;
             }
         }
+
         return true;
     }
 
     private static Set<Dep> from(Set<Dep> deps, String file) {
         Set<Dep> out = new LinkedHashSet<>();
+
         for (Dep d : deps) {
             if (d.from().equals(file)) {
                 out.add(d);
             }
         }
+
         return out;
     }
 }

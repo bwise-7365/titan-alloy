@@ -6,11 +6,12 @@ import aji.measure.Move;
 import aji.model.Dep;
 import aji.shape.Function;
 import aji.shape.SourceFile;
-import aji.slop.Blocks;
 import aji.slop.Finding;
 import aji.slop.Fix;
 import aji.slop.Rule;
 import aji.slop.Rules;
+import aji.text.Blocks;
+import aji.text.Words;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -90,68 +91,33 @@ public final class MisplacedFunction implements Rule {
     @Override
     public void findAcross(Context context, Sink sink) {
         boolean java = context.corpus().dialect() == Lexer.Dialect.JAVA;
-        Map<String, List<String>> named = new HashMap<>();          // type name -> files
-        Map<String, Set<String>> declaredIn = new HashMap<>();      // function name -> files
-        for (SourceFile f : context.corpus().inScope()) {
-            if (f.test()) {
-                continue;
-            }
-            named.computeIfAbsent(stem(f.path()), k -> new ArrayList<>()).add(f.path());
-            for (Function fn : f.shape().functions()) {
-                declaredIn.computeIfAbsent(fn.name(), k -> new TreeSet<>()).add(stem(f.path()));
-            }
-        }
-        Map<String, String> homeOf = new HashMap<>();                // type name -> its file
-        named.forEach((stem, paths) -> {
-            long headers = paths.stream().filter(MisplacedFunction::header).count();
-            if (paths.size() == 1) {
-                homeOf.put(stem, paths.get(0));
-            } else if (paths.size() == 2 && headers == 1) {      // a header and its source
-                homeOf.put(stem, header(paths.get(0)) ? paths.get(1) : paths.get(0));
-            }                                               // else the name says too little
-        });
-        Map<String, List<Used>> byFile = new LinkedHashMap<>();
-        for (SourceFile f : context.corpus().inScope()) {
-            if (f.test()) {
-                continue;
-            }
-            Set<String> own = new HashSet<>();
-            f.shape().functions().forEach(fn -> own.add(fn.name()));
-            List<Token> c = f.code();
-            for (int k = 0; k + 1 < c.size(); k++) {            // the types the file declares
-                Token t = c.get(k);
-                if ((t.isIdent("class") || t.isIdent("enum") || t.isIdent("record")
-                        || t.isIdent("interface") || t.isIdent("struct"))
-                        && c.get(k + 1).isIdent()) {
-                    own.add(c.get(k + 1).text());
-                }
-            }
-            for (Function fn : f.shape().functions()) {
-                byFile.computeIfAbsent(stem(f.path()), k -> new ArrayList<>())
-                        .add(new Used(f, fn, uses(f, fn, own, homeOf, declaredIn)));
-            }
-        }
+        Map<String, Set<String>> declaredIn = declaredIn(context);
+        Map<String, String> homeOf = homes(context);
+        Map<String, List<Used>> byFile = usesByFile(context, homeOf, declaredIn);
         Map<String, Integer> layerOf = context.model().layerOf();
         Map<String, Set<String>> depends = new HashMap<>();
         for (Dep d : context.model().deps()) {
             depends.computeIfAbsent(d.from(), k -> new HashSet<>()).add(d.to());
         }
+
         for (List<Used> functions : byFile.values()) {
             for (Used u : functions) {
-                Function fn = u.fn();
                 String here = stem(u.file().path());
-                boolean free = java ? fn.marks().contains("static") : fn.owner().isEmpty();
-                if (!free || fn.test() || fn.codeLines() < LINES || fn.name().equals("main")
-                        || u.files().isEmpty() || u.file().entry() || u.files().contains(here)
-                        || calledHere(u) || functions.size() <= OTHERS) {
+                if (!movable(u, java, here, functions.size())) {
                     continue;
                 }
                 double own = similarity(u, byFile.get(here));
                 String best = null;
                 double most = 0;
                 for (String other : u.files()) {
-                    double s = other.equals(here) || !homeOf.containsKey(other) ? 0
-                            : similarity(u, byFile.get(other));
+                    double s;
+
+                    if (other.equals(here) || !homeOf.containsKey(other)) {
+                        s = 0;
+                    } else {
+                        s = similarity(u, byFile.get(other));
+                    }
+
                     if (s > most) {
                         most = s;
                         best = other;
@@ -166,19 +132,105 @@ public final class MisplacedFunction implements Rule {
         }
     }
 
+    /** For each function name, the stems of the production files that declare it. */
+    private static Map<String, Set<String>> declaredIn(Context context) {
+        Map<String, Set<String>> declaredIn = new HashMap<>();
+
+        for (SourceFile file : context.corpus().inScope()) {
+            if (file.test()) {
+                continue;
+            }
+            for (Function fn : file.shape().functions()) {
+                declaredIn.computeIfAbsent(fn.name(), k -> new TreeSet<>()).add(stem(file.path()));
+            }
+        }
+
+        return declaredIn;
+    }
+
+    /**
+     * For each type name, the file it stands for: the one file of that stem, or the source
+     * of a header and its source. A stem that more files share says too little.
+     */
+    private static Map<String, String> homes(Context context) {
+        Map<String, List<String>> named = new HashMap<>();
+
+        for (SourceFile f : context.corpus().inScope()) {
+            if (!f.test()) {
+                named.computeIfAbsent(stem(f.path()), k -> new ArrayList<>()).add(f.path());
+            }
+        }
+
+        Map<String, String> homeOf = new HashMap<>();
+        named.forEach((stem, paths) -> {
+            long headers = paths.stream().filter(MisplacedFunction::header).count();
+            if (paths.size() == 1) {
+                homeOf.put(stem, paths.get(0));
+            } else if (paths.size() == 2 && headers == 1) {
+                homeOf.put(stem, header(paths.get(0)) ? paths.get(1) : paths.get(0));
+            }
+        });
+        return homeOf;
+    }
+
+    /** The functions of each production file, by the file's stem, each with the files it uses. */
+    private static Map<String, List<Used>> usesByFile(Context context, Map<String, String> homeOf,
+                                                      Map<String, Set<String>> declaredIn) {
+        Map<String, List<Used>> byFile = new LinkedHashMap<>();
+
+        for (SourceFile file : context.corpus().inScope()) {
+            if (file.test()) {
+                continue;
+            }
+            Set<String> own = new HashSet<>();
+            file.shape().functions().forEach(fn -> own.add(fn.name()));
+            List<Token> code = file.code();
+            for (int k = 0; k + 1 < code.size(); k++) {            // The types the file declares
+                Token t = code.get(k);
+                if ((t.isIdent("class") || t.isIdent("enum") || t.isIdent("record")
+                        || t.isIdent("interface") || t.isIdent("struct"))
+                        && code.get(k + 1).isIdent()) {
+                    own.add(code.get(k + 1).text());
+                }
+            }
+            for (Function fn : file.shape().functions()) {
+                byFile.computeIfAbsent(stem(file.path()), k -> new ArrayList<>())
+                        .add(new Used(file, fn, uses(file, fn, own, homeOf, declaredIn)));
+            }
+        }
+
+        return byFile;
+    }
+
+    /**
+     * Whether a function could move at all: it needs no object, is no test and no main, is
+     * long enough, uses other files and nothing of its own, is not called by its own file,
+     * and its file was not made for it.
+     */
+    private static boolean movable(Used u, boolean java, String here, int functionsInFile) {
+        Function fn = u.fn();
+        boolean free = java ? fn.marks().contains("static") : fn.owner().isEmpty();
+        return free && !fn.test() && fn.codeLines() >= LINES && !fn.name().equals("main")
+                && !u.files().isEmpty() && !u.file().entry() && !u.files().contains(here)
+                && !calledHere(u) && functionsInFile > OTHERS;
+    }
+
     private void report(Context context, Sink sink, Used u, String to, String group, double own,
                         double most, Map<String, Integer> layerOf,
                         Map<String, Set<String>> depends, Map<String, String> homeOf) {
         Function fn = u.fn();
         String from = u.file().path();
         List<Dep> gained = new ArrayList<>();
+
         for (String other : u.files()) {
             String target = homeOf.getOrDefault(other, other);
             if (!other.equals(group) && !depends.getOrDefault(to, Set.of()).contains(target)) {
                 gained.add(new Dep(to, target));
             }
         }
+
         int callers = 0;
+
         for (Dep d : context.model().deps()) {
             SourceFile user = context.corpus().get(d.from());
             if (!d.to().equals(from) || user == null || !Blocks.calls(user, fn.name())) {
@@ -189,21 +241,27 @@ public final class MisplacedFunction implements Rule {
                 gained.add(new Dep(d.from(), to));
             }
         }
+
         if (callers == 0) {
-            return;                                     // nothing outside its file calls it
+            return;                                     // Nothing outside its file calls it
         }
+
+        // A function that would pull a layer upward stands where it is for a reason.
         for (Dep d : gained) {
             if (!Rule.may(d.from(), d.to(), layerOf, depends)) {
-                return;                                 // the layers put it where it is
+                return;                                 // The layers put it where it is
             }
         }
+
         List<Dep> lost = new ArrayList<>();
+
         for (String other : u.files()) {
             String target = homeOf.getOrDefault(other, other);
             if (!target.equals(from) && !namedOutside(u, stem(target))) {
                 lost.add(new Dep(from, target));
             }
         }
+
         Move move = new Move(Move.Kind.RELOCATE, from, fn.name() + ":" + fn.fromLine() + ">" + to,
                 INFO.id(), "uses what " + to + " uses", new Move.Delta(List.of(), List.of(),
                 gained, lost, Move.TextChange.NONE));
@@ -211,10 +269,7 @@ public final class MisplacedFunction implements Rule {
                         String.format(Locale.ROOT, "it uses what the functions of %s use"
                                 + " (similarity %.2f) more than what the functions of its own"
                                 + " file use (%.2f)", to, most, own)),
-                Fix.move(move, "move " + fn.name() + " to " + to + (gained.isEmpty() ? ""
-                                : "; " + gained.size() + (gained.size() == 1 ? " dependency is"
-                                : " dependencies are") + " gained") + (lost.isEmpty() ? ""
-                                : " and " + lost.size() + " lost"),
+                Fix.move(move, "move " + fn.name() + " to " + to + changed(gained, lost),
                         List.of("the function needs no object of its own class, and the move"
                                 + " makes no upward dependency and no cycle"),
                         List.of("that the function is where it is for a reason the names do"
@@ -222,33 +277,35 @@ public final class MisplacedFunction implements Rule {
     }
 
     /** The files that a function uses, each as the name that stands for it. */
-    private static Set<String> uses(SourceFile f, Function fn, Set<String> own,
+    private static Set<String> uses(SourceFile file, Function fn, Set<String> own,
                                     Map<String, String> homeOf,
                                     Map<String, Set<String>> declaredIn) {
-        List<Token> c = f.code();
+        List<Token> code = file.code();
         Set<String> out = new LinkedHashSet<>();
+
         for (int k = fn.head(); k < fn.bodyClose(); k++) {
-            Token t = c.get(k);
+            Token t = code.get(k);
             if (!t.isIdent() || k == fn.nameToken()) {
                 continue;
             }
             String x = t.text();
             if (Character.isUpperCase(x.charAt(0)) && own.contains(x)) {
-                out.add(stem(f.path()));
+                out.add(stem(file.path()));
             } else if (Character.isUpperCase(x.charAt(0)) && homeOf.containsKey(x)) {
                 out.add(x);
-            } else if (k > fn.bodyOpen() && c.get(k + 1).isPunct("(")) {
-                Token before = c.get(k - 1);
+            } else if (k > fn.bodyOpen() && code.get(k + 1).isPunct("(")) {
+                Token before = code.get(k - 1);
                 boolean bare = !before.isPunct(".") && !before.isPunct("::")
-                        && !(before.isPunct(">") && c.get(k - 2).isPunct("-"));
+                        && !(before.isPunct(">") && code.get(k - 2).isPunct("-"));
                 Set<String> homes = declaredIn.getOrDefault(x, Set.of());
                 if (bare && own.contains(x)) {
-                    out.add(stem(f.path()));
+                    out.add(stem(file.path()));
                 } else if (homes.size() == 1) {
                     out.add(homes.iterator().next());
                 }
             }
         }
+
         return out;
     }
 
@@ -259,6 +316,7 @@ public final class MisplacedFunction implements Rule {
     static double similarity(Used u, List<Used> functions) {
         double sum = 0;
         int n = 0;
+
         for (Used other : functions == null ? List.<Used>of() : functions) {
             if (other.fn() == u.fn() && other.file() == u.file()) {
                 continue;
@@ -266,6 +324,7 @@ public final class MisplacedFunction implements Rule {
             n++;
             sum += jaccard(u.files(), other.files());
         }
+
         return n == 0 ? 0 : sum / n;
     }
 
@@ -278,24 +337,28 @@ public final class MisplacedFunction implements Rule {
 
     /** Whether the function's own file calls it from outside its body. */
     private static boolean calledHere(Used u) {
-        List<Token> c = u.file().code();
-        for (int k = 0; k + 1 < c.size(); k++) {
-            if (c.get(k).isIdent(u.fn().name()) && c.get(k + 1).isPunct("(")
+        List<Token> code = u.file().code();
+
+        for (int k = 0; k + 1 < code.size(); k++) {
+            if (code.get(k).isIdent(u.fn().name()) && code.get(k + 1).isPunct("(")
                     && (k < u.fn().head() || k > u.fn().bodyClose())) {
                 return true;
             }
         }
+
         return false;
     }
 
     /** Whether a file names a type outside one of its functions. */
     private static boolean namedOutside(Used u, String name) {
-        List<Token> c = u.file().code();
-        for (int k = 0; k < c.size(); k++) {
-            if (c.get(k).isIdent(name) && (k < u.fn().head() || k > u.fn().bodyClose())) {
+        List<Token> code = u.file().code();
+
+        for (int k = 0; k < code.size(); k++) {
+            if (code.get(k).isIdent(name) && (k < u.fn().head() || k > u.fn().bodyClose())) {
                 return true;
             }
         }
+
         return false;
     }
 
@@ -311,5 +374,21 @@ public final class MisplacedFunction implements Rule {
 
     private static boolean header(String path) {
         return path.endsWith(".h") || path.endsWith(".hpp") || path.endsWith(".hh");
+    }
+
+    /** The dependencies that a move adds and takes away, in words; empty for none. */
+    private static String changed(List<Dep> gained, List<Dep> lost) {
+        StringBuilder b = new StringBuilder();
+
+        if (!gained.isEmpty()) {
+            b.append("; ").append(Words.counted(gained.size(), "dependency is", "dependencies are"))
+                    .append(" gained");
+        }
+
+        if (!lost.isEmpty()) {
+            b.append(" and ").append(lost.size()).append(" lost");
+        }
+
+        return b.toString();
     }
 }

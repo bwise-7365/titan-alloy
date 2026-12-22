@@ -3,13 +3,13 @@ package aji.slop.rules;
 import aji.shape.CommentBlock;
 import aji.shape.Function;
 import aji.shape.SourceFile;
-import aji.slop.Comments;
-import aji.slop.Edits;
 import aji.slop.Finding;
 import aji.slop.Fix;
 import aji.slop.Rule;
 import aji.slop.Rules;
-import aji.slop.Words;
+import aji.slop.edits.Comments;
+import aji.slop.edits.Edits;
+import aji.text.Words;
 
 import java.util.List;
 import java.util.Locale;
@@ -51,7 +51,7 @@ public final class NarrationComment implements Rule {
         for (CommentBlock block : file.shape().comments()) {
             List<String> prose = block.prose();
             if (block.trailing() || Words.statesReason(prose)
-                    || Words.namesLicence(prose)
+                    || Words.namesLicense(prose)
                     || Words.IGNORE.matcher(block.joined()).find()) {
                 continue;
             }
@@ -66,14 +66,18 @@ public final class NarrationComment implements Rule {
 
     private static void opener(SourceFile file, CommentBlock block, Sink sink) {
         List<String> sentences = Words.sentences(block.joined());
+
         if (sentences.isEmpty()) {
             return;
         }
+
         String first = sentences.get(0).replaceFirst("^(?:<[^>]+>\\s*)+", "");
         Words.Phrase found = Words.phrase(Words.NARRATION, first);
+
         if (found == null) {
             return;
         }
+
         sink.report(new Finding(INFO.id(), file.path(), block.fromLine(), block.toLine(), "",
                         1.0, "it opens by narrating what the declaration"
                         + " is (\"" + found.text() + "\")"),
@@ -86,30 +90,48 @@ public final class NarrationComment implements Rule {
         List<Comments.Line> lines = Comments.lines(file, block);
         Comments.Line first = lines.get(0);
         int mark = Words.stepMark(first.text());
+
         if (mark == 0 || body.complexity() > COMPLEX) {
             return;
         }
+
         String written = first.text().substring(0, mark).strip();
         boolean numbered = written.chars().anyMatch(Character::isDigit);
+
         if (numbered && !written.toLowerCase(Locale.ROOT).matches("^(?:step|phase|stage|part)\\b.*")
                 && lines.size() > 1) {
-            return;                                     // a numbered list inside a longer comment
+            return;                                     // A numbered list inside a longer comment
         }
+
         String rest = first.text().substring(mark).strip();
         Finding finding = new Finding(INFO.id(), file.path(), block.fromLine(), block.toLine(),
                 body.name(), numbered ? 1.0 : WEAK, "it opens with the mark of a step (\""
                 + written + "\")");
-        Fix.Edit edit = rest.isEmpty() && lines.size() == 1 ? Edits.deleteComment(file, block)
-                : Comments.replace(file, first, capitalised(rest));
-        sink.report(finding, Fix.patch(List.of(edit), rest.isEmpty()
-                        ? "delete the step mark" : "take the step mark out and keep the words",
+        Fix.Edit edit;
+
+        if (rest.isEmpty() && lines.size() == 1) {
+            edit = Edits.deleteComment(file, block);
+        } else {
+            edit = Comments.replace(file, first, capitalized(rest));
+        }
+
+        String advice = "take the step mark out and keep the words";
+
+        if (rest.isEmpty()) {
+            advice = "delete the step mark";
+        }
+
+        sink.report(finding, Fix.patch(List.of(edit), advice,
                 List.of("the comment states no reason and cites no ticket",
                         "the function is not one that rule 20 would cut at this comment"),
                 List.of()));
     }
 
-    private static String capitalised(String words) {
-        return words.isEmpty() ? words
-                : words.substring(0, 1).toUpperCase(Locale.ROOT) + words.substring(1);
+    private static String capitalized(String words) {
+        if (words.isEmpty()) {
+            return words;
+        }
+
+        return words.substring(0, 1).toUpperCase(Locale.ROOT) + words.substring(1);
     }
 }

@@ -41,13 +41,18 @@ public final class Tally {
     }
 
     /** The feature as text: a share in percent, a rate or a mean with two decimals. */
-    public String text(Feature f) {
-        double v = value(f);
+    public String text(Feature feature) {
+        double v = value(feature);
+
         if (Double.isNaN(v)) {
             return "n/a";
         }
-        return f.kind() == Feature.Kind.SHARE ? String.format(Locale.ROOT, "%.1f %%", 100 * v)
-                : String.format(Locale.ROOT, "%.2f", v);
+
+        if (feature.kind() == Feature.Kind.SHARE) {
+            return String.format(Locale.ROOT, "%.1f %%", 100 * v);
+        }
+
+        return String.format(Locale.ROOT, "%.2f", v);
     }
 
     /** Whether anything at all was counted. */
@@ -57,6 +62,7 @@ public final class Tally {
                 return false;
             }
         }
+
         return true;
     }
 }

@@ -3,12 +3,12 @@ package aji.slop.rules;
 import aji.model.Dep;
 import aji.shape.CommentBlock;
 import aji.shape.SourceFile;
-import aji.slop.Comments;
 import aji.slop.Finding;
 import aji.slop.Fix;
 import aji.slop.Rule;
 import aji.slop.Rules;
-import aji.slop.Words;
+import aji.slop.edits.Comments;
+import aji.text.Words;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -48,9 +48,10 @@ public final class PlaceholderRemark implements Rule {
     @Override
     public void find(Context context, SourceFile file, Sink sink) {
         int users = -1;
+
         for (CommentBlock block : file.shape().comments()) {
             String joined = block.joined();
-            if (Words.namesLicence(block.prose())
+            if (Words.namesLicense(block.prose())
                     || Words.IGNORE.matcher(joined).find()) {
                 continue;
             }
@@ -62,22 +63,34 @@ public final class PlaceholderRemark implements Rule {
                     break;
                 }
             }
-            String mark = phrase != null || Words.TICKET.matcher(joined).find() ? null
-                    : mark(file, block);
+            String mark;
+
+            if (phrase != null || Words.TICKET.matcher(joined).find()) {
+                mark = null;
+            } else {
+                mark = mark(file, block);
+            }
+
             if (phrase == null && mark == null) {
                 continue;
             }
             if (users < 0) {
                 users = users(context, file.path());
             }
-            String why = phrase != null ? "it says that the code is not finished (\"" + phrase + "\")"
-                    : "it marks work left to do and cites no ticket (\"" + mark + "\")";
+            String why;
+
+            if (phrase != null) {
+                why = "it says that the code is not finished (\"" + phrase + "\")";
+            } else {
+                why = "it marks work left to do and cites no ticket (\"" + mark + "\")";
+            }
+
+            double strength = phrase != null ? 1.0 : MARK;
             sink.report(new Finding(INFO.id(), file.path(), block.fromLine(), block.toLine(),
-                            Rule.functionAt(file, block.fromLine()), phrase != null ? 1.0 : MARK,
-                            why),
+                            Rule.functionAt(file, block.fromLine()), strength, why),
                     Fix.advice("finish the work, or record it as a work item and cite the item in"
-                            + " the comment; " + (users == 1 ? "1 file depends" : users
-                            + " files depend") + " on this file", ""));
+                            + " the comment; " + Words.counted(users, "file depends",
+                            "files depend") + " on this file", ""));
         }
     }
 
@@ -93,17 +106,20 @@ public final class PlaceholderRemark implements Rule {
                 return m.group();
             }
         }
+
         return null;
     }
 
     /** The number of files that depend on a file. */
     private static int users(Context context, String path) {
         Set<String> from = new HashSet<>();
+
         for (Dep d : context.model().deps()) {
             if (d.to().equals(path)) {
                 from.add(d.from());
             }
         }
+
         return from.size();
     }
 }

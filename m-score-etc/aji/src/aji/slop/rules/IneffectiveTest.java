@@ -5,12 +5,12 @@ import aji.measure.Move;
 import aji.model.Dep;
 import aji.shape.Function;
 import aji.shape.SourceFile;
-import aji.slop.Blocks;
-import aji.slop.Edits;
 import aji.slop.Finding;
 import aji.slop.Fix;
 import aji.slop.Rule;
 import aji.slop.Rules;
+import aji.slop.edits.Edits;
+import aji.text.Blocks;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -33,8 +33,8 @@ import java.util.regex.Pattern;
  * GoogleTest, Catch2 and Boost.Test. A function of the file counts as called when the test
  * names it, since a test may hand it to a runner. A test declared to expect a failure
  * ({@code @Test(expected = ...)}) is left alone, and so is one that is switched off
- * ({@code DISABLED_}, {@code @Disabled}, {@code @Ignore}). The fix names the production files that the
- * test file depends on, the most used first, as the places an assertion should speak of.</li>
+ * ({@code DISABLED_}, {@code @Disabled}, {@code @Ignore}). The fix names the production files that
+ * the test file depends on, the most used first, as the places an assertion should speak of.</li>
  * <li>An assertion of a test framework whose arguments are all literals, such as
  * {@code assertTrue(true)} or {@code EXPECT_EQ(1, 1)}, and which therefore always holds. One
  * that never holds, such as {@code assertTrue("nothing was thrown", false)}, fails on
@@ -67,49 +67,56 @@ public final class IneffectiveTest implements Rule {
 
     @Override
     public void find(Context context, SourceFile file, Sink sink) {
-        List<Token> c = file.code();
+        List<Token> code = file.code();
         List<Function> functions = file.shape().functions();
+
         if (functions.stream().noneMatch(Function::test)) {
             return;
         }
+
         Set<String> declared = new HashSet<>();
         functions.forEach(fn -> declared.add(fn.name()));
         Set<String> holders = new HashSet<>();
         boolean grew = true;
-        while (grew) {                                  // a function that asserts, or calls one
+
+        while (grew) {                                  // A function that asserts, or calls one
             grew = false;
             for (Function fn : functions) {
-                if (!holders.contains(fn.name()) && asserts(c, fn, holders)) {
+                if (!holders.contains(fn.name()) && asserts(code, fn, holders)) {
                     holders.add(fn.name());
                     grew = true;
                 }
             }
         }
+
+        int[] match = Blocks.partners(code);
+
         for (Function fn : functions) {
             if (!fn.test()) {
                 continue;
             }
             boolean off = fn.name().contains("DISABLED_")
                     || fn.marks().contains("@Disabled") || fn.marks().contains("@Ignore");
-            if (!off && !asserts(c, fn, holders) && !Blocks.names(c, fn.head(), fn.bodyOpen(),
+            if (!off && !asserts(code, fn, holders) && !Blocks.names(code, fn.head(), fn.bodyOpen(),
                     "expected")) {
                 sink.report(new Finding(INFO.id(), file.path(), fn.fromLine(), fn.toLine(),
                         fn.name(), 1.0, "the test calls no assertion, and no function of its"
                         + " file that holds one"), exercise(context, file, fn));
             }
-            literals(file, fn, declared, sink);
+            literals(file, match, fn, declared, sink);
         }
     }
 
     /** Whether a function calls an assertion, or one of the functions that hold one. */
-    private static boolean asserts(List<Token> c, Function fn, Set<String> holders) {
+    private static boolean asserts(List<Token> code, Function fn, Set<String> holders) {
         for (int k = fn.bodyOpen() + 1; k < fn.bodyClose(); k++) {
-            Token t = c.get(k);
+            Token t = code.get(k);
             if (t.isIdent("assert") || t.isIdent() && (holders.contains(t.text())
-                    || assertion(t) && c.get(k + 1).isPunct("("))) {
-                return true;                            // called, or handed on by its name
+                    || assertion(t) && code.get(k + 1).isPunct("("))) {
+                return true;                            // Called, or handed on by its name
             }
         }
+
         return false;
     }
 
@@ -120,21 +127,27 @@ public final class IneffectiveTest implements Rule {
     /** The fix for a test without an assertion: the production files it should speak of. */
     private static Fix exercise(Context context, SourceFile file, Function fn) {
         Map<String, Integer> used = new HashMap<>();
+
         for (Dep d : context.model().deps()) {
             used.merge(d.to(), 1, Integer::sum);
         }
+
         List<String> targets = new ArrayList<>();
+
         for (Dep d : context.model().testDeps()) {
             if (d.from().equals(file.path()) && !targets.contains(d.to())) {
                 targets.add(d.to());
             }
         }
+
         targets.sort(Comparator.comparing((String t) -> -used.getOrDefault(t, 0))
                 .thenComparing(Comparator.naturalOrder()));
         String advice = "assert what the test is to establish";
+
         if (targets.isEmpty()) {
             return Fix.advice(advice, "");
         }
+
         Move move = new Move(Move.Kind.TEST, targets.get(0), "", INFO.id(), "the test "
                 + fn.name() + " of " + file.path() + " asserts nothing");
         return Fix.move(move, advice + "; its file depends on "
@@ -151,87 +164,125 @@ public final class IneffectiveTest implements Rule {
      */
     private static boolean holds(String name, List<String> arguments) {
         String n = name.toLowerCase(Locale.ROOT);
+
         if (n.endsWith("notnull")) {
             return !arguments.contains("null") && !arguments.contains("nullptr");
         }
+
         if (n.endsWith("null")) {
             return arguments.contains("null") || arguments.contains("nullptr");
         }
+
         if (n.endsWith("false")) {
             return arguments.contains("false") && !arguments.contains("true");
         }
+
         if (n.endsWith("equals") || n.endsWith("same") || n.endsWith("eq") || n.endsWith("equal")
                 || n.endsWith("qcompare")) {
-            if (n.contains("not")) {
-                return false;
-            }
-            for (int i = 0; i + 1 < arguments.size(); i++) {
-                if (arguments.get(i).equals(arguments.get(i + 1))) {
-                    return true;
-                }
-            }
-            return false;
+            return !n.contains("not") && neighborsEqual(arguments);
         }
+
         boolean truth = n.endsWith("true") || n.equals("require") || n.equals("check")
                 || n.equals("qverify") || n.startsWith("boost_");
         return truth && arguments.contains("true") && !arguments.contains("false");
     }
 
+    private static boolean neighborsEqual(List<String> arguments) {
+        for (int i = 0; i + 1 < arguments.size(); i++) {
+            if (arguments.get(i).equals(arguments.get(i + 1))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** Reports the assertions of a test whose arguments are all literals. */
-    private static void literals(SourceFile file, Function fn, Set<String> declared,
+    private static void literals(SourceFile file, int[] match, Function fn, Set<String> declared,
                                  Sink sink) {
-        List<Token> c = file.code();
-        int[] match = null;
+        List<Token> code = file.code();
+
         for (int k = fn.bodyOpen() + 1; k < fn.bodyClose(); k++) {
-            Token t = c.get(k);
-            int first = k;
-            int last;
-            if (t.isIdent("assert") && Blocks.literal(c.get(k + 1)) && c.get(k + 2).isPunct(";")) {
-                last = k + 2;
-            } else if (t.isIdent() && FRAMEWORK.matcher(t.text()).matches()
-                    && !declared.contains(t.text()) && c.get(k + 1).isPunct("(")) {
-                match = match == null ? Blocks.partners(c) : match;
-                int close = match[k + 1];
-                if (close < k + 3 || !c.get(close + 1).isPunct(";")) {
-                    continue;
-                }
-                List<String> arguments = new ArrayList<>(List.of(""));
-                boolean all = true;
-                for (int a = k + 2; a < close; a++) {
-                    all &= Blocks.literal(c.get(a)) || c.get(a).isPunct(",")
-                            || c.get(a).isPunct("-");
-                    if (c.get(a).isPunct(",")) {
-                        arguments.add("");
-                    } else {
-                        arguments.set(arguments.size() - 1, arguments.get(arguments.size() - 1)
-                                + c.get(a).text());
-                    }
-                }
-                if (!all || !holds(t.text(), arguments)) {
-                    continue;                           // not all literals, or meant to fail
-                }
-                last = close + 1;
-                while (first >= 2 && c.get(first - 1).isPunct(".") && c.get(first - 2).isIdent()) {
-                    first -= 2;                         // Assertions.assertTrue
-                }
-            } else {
+            Blocks.Span assertion = onLiterals(code, match, k, declared);
+            if (assertion == null) {
                 continue;
             }
-            Token before = c.get(first - 1);
+            int first = assertion.first();
+            int last = assertion.last();
+            Token before = code.get(first - 1);
             if (!before.isPunct(";") && !before.isPunct("{") && !before.isPunct("}")) {
-                continue;                               // not a statement of its own
+                continue;                               // Not a statement of its own
             }
-            Finding finding = new Finding(INFO.id(), file.path(), c.get(first).line(),
-                    c.get(last).endLine(), fn.name(), 1.0, "the assertion compares literals, so"
+            Finding finding = new Finding(INFO.id(), file.path(), code.get(first).line(),
+                    code.get(last).endLine(), fn.name(), 1.0, "the assertion compares literals, so"
                     + " it says nothing about the code");
             String advice = "delete the assertion, or assert something about the code under"
                     + " test";
-            sink.report(finding, !Edits.wholeLines(file, first, last) ? Fix.advice(advice, "")
-                    : Fix.patch(List.of(Edits.deleteLines(file, c.get(first).line(),
-                            c.get(last).endLine())), advice,
-                    List.of("every argument is a literal"),
-                    List.of("that the project builds and its tests pass")));
+
+            if (Edits.wholeLines(file, first, last)) {
+                sink.report(finding, Fix.patch(List.of(Edits.deleteLines(file,
+                        code.get(first).line(), code.get(last).endLine())), advice,
+                        List.of("every argument is a literal"),
+                        List.of("that the project builds and its tests pass")));
+            } else {
+                sink.report(finding, Fix.advice(advice, ""));
+            }
             k = last;
         }
+    }
+
+    /**
+     * The statement of an assertion whose name stands at k and that holds on its literals
+     * alone, or null: {@code assert true;}, or a call of a test framework's assertion.
+     */
+    private static Blocks.Span onLiterals(List<Token> code, int[] match, int k,
+                                          Set<String> declared) {
+        Token t = code.get(k);
+
+        if (t.isIdent("assert") && Blocks.literal(code.get(k + 1))
+                && code.get(k + 2).isPunct(";")) {
+            return new Blocks.Span(k, k + 2);
+        }
+
+        boolean call = t.isIdent() && FRAMEWORK.matcher(t.text()).matches()
+                && !declared.contains(t.text()) && code.get(k + 1).isPunct("(");
+        int close = call ? match[k + 1] : -1;
+
+        if (close < k + 3 || !code.get(close + 1).isPunct(";")) {
+            return null;
+        }
+
+        List<String> arguments = arguments(code, k + 2, close);
+
+        if (arguments == null || !holds(t.text(), arguments)) {
+            return null;                                // Not all literals, or meant to fail
+        }
+
+        int first = k;
+
+        while (first >= 2 && code.get(first - 1).isPunct(".") && code.get(first - 2).isIdent()) {
+            first -= 2;                                 // Assertions.assertTrue
+        }
+
+        return new Blocks.Span(first, close + 1);
+    }
+
+    /** The arguments of a call as texts when all of them are literals, else null. */
+    private static List<String> arguments(List<Token> code, int from, int close) {
+        List<String> arguments = new ArrayList<>(List.of(""));
+
+        for (int a = from; a < close; a++) {
+            Token t = code.get(a);
+            if (t.isPunct(",")) {
+                arguments.add("");
+            } else if (Blocks.literal(t) || t.isPunct("-")) {
+                int last = arguments.size() - 1;
+                arguments.set(last, arguments.get(last) + t.text());
+            } else {
+                return null;
+            }
+        }
+
+        return arguments;
     }
 }

@@ -4,6 +4,7 @@ import aji.deps.CppDeps;
 import aji.deps.JavaDeps;
 import aji.deps.SourceUnit;
 import aji.diagnose.Diagnosis;
+import aji.diagnose.Explainer;
 import aji.graph.Graphs;
 import aji.io.XmlFiles;
 import aji.lex.Lexer;
@@ -125,14 +126,18 @@ public final class SelfTest {
     /** Files a, b, ... with one layer each (not needed by the measure under test). */
     private static SystemModel model(String name, String files, String... deps) {
         List<FileNode> nodes = new ArrayList<>();
+
         for (String f : files.split(" ")) {
             nodes.add(new FileNode(f, 1));
         }
+
         Set<Dep> set = new HashSet<>();
+
         for (String d : deps) {
             String[] ends = d.split(">");
             set.add(new Dep(ends[0], ends[1]));
         }
+
         return new SystemModel(name, nodes, set);
     }
 
@@ -158,6 +163,7 @@ public final class SelfTest {
                 cycle.ccd() == 9 && cycle.cuts().size() == 3
                         && cycle.cuts().stream().allMatch(x -> x.ccdAfter() == 6),
                 cycle.cuts().toString());
+
         // With the chord a -> c, cutting a -> c changes nothing (a still reaches c through b);
         // cutting c -> a leaves a chain with the chord (6); cutting a -> b or b -> c leaves a
         // two-file cycle with a third file beside it (7). The guard against trying a cut that
@@ -223,6 +229,7 @@ public final class SelfTest {
                 "X/x2>X/x3", "X/x1>X/x3", "Y/y1>Y/y2", "Y/y2>Y/y3", "Y/y1>Y/y3");
         check("fit: two separate equal cliques have Q = 0.5",
                 Math.abs(Fit.of(cliques, Grouping.FOLDER.of(cliques)).q() - 0.5) < 1e-12, "");
+
         // x1 has one neighbour in X and three in Y. Before the move Q = 10/16 - (49 + 81)/256
         // = 0.1172; with x1 in Y, Q = 14/16 - (9 + 169)/256 = 0.1797.
         SystemModel stray = model("stray", "X/x1 X/x2 X/x3 Y/y1 Y/y2 Y/y3", "X/x1>X/x2",
@@ -237,6 +244,7 @@ public final class SelfTest {
                         && Math.abs(s.q() - (10.0 / 16 - 130.0 / 256)) < 1e-12
                         && Math.abs(s.shifts().get(0).qAfter() - (14.0 / 16 - 178.0 / 256)) < 1e-12,
                 s.shifts().toString() + " Q " + s.q());
+
         // The same six files with x1 tied to both triangles equally: the degree correction
         // keeps x1 at home, since Y is already the larger group.
         SystemModel tied = model("tied", "X/x1 X/x2 X/x3 Y/y1 Y/y2 Y/y3", "X/x1>X/x2",
@@ -265,6 +273,7 @@ public final class SelfTest {
                         && h.byFolder().get(0).unreached() == 1,
                 h.toString());
         Path tmp = Files.createTempFile("aji-selftest", ".xml");
+
         try {
             XmlFiles.writeSystem(cpp, tmp, "self-test");
             SystemModel back = XmlFiles.readSystem(tmp);
@@ -343,6 +352,7 @@ public final class SelfTest {
         List<FileNode> files = new ArrayList<>();
         Set<Dep> deps = new HashSet<>();
         files.add(new FileNode("f1", 1));
+
         for (int k = 2; k <= n; k++) {
             files.add(new FileNode("f" + k, 2));
             deps.add(new Dep("f" + k, "f1"));
@@ -350,9 +360,11 @@ public final class SelfTest {
                 deps.add(new Dep("f" + k, "f" + (k + 1)));
             }
         }
+
         if (isolated) {
             files.add(new FileNode("i1", 3));
         }
+
         return new SystemModel("fig2", files, deps);
     }
 
@@ -365,10 +377,12 @@ public final class SelfTest {
         List<FileNode> files = new ArrayList<>();
         Set<Dep> deps = new HashSet<>();
         files.add(new FileNode("f1", 1));
+
         for (int k = 2; k <= n; k++) {
             files.add(new FileNode("f" + k, 2));
             deps.add(new Dep("f" + k, "f1"));
         }
+
         for (int k = 3; k <= n; k++) {
             int next = k == n ? 3 : k + 1;
             deps.add(new Dep("f2", "f" + k));
@@ -378,6 +392,7 @@ public final class SelfTest {
                 deps.add(new Dep("f" + next, "f" + k));
             }
         }
+
         return new SystemModel("fig4", files, deps);
     }
 
@@ -385,20 +400,25 @@ public final class SelfTest {
     static SystemModel fig3(int crossPairs) {
         List<FileNode> files = new ArrayList<>();
         Set<Dep> deps = new HashSet<>();
+
         for (int k = 1; k <= 8; k++) {
             files.add(new FileNode("f" + k, k % 2 == 1 ? 1 : 2));
         }
+
         for (int k = 1; k <= 5; k += 2) {
             deps.add(new Dep("f" + k, "f" + (k + 2)));
             deps.add(new Dep("f" + (k + 1), "f" + (k + 3)));
         }
+
         int made = 0;
+
         for (int low = 2; low <= 8 && made < crossPairs; low += 2) {
             for (int up = 1; up <= 7 && made < crossPairs; up += 2) {
                 deps.add(new Dep("f" + low, "f" + up));
                 made++;
             }
         }
+
         return new SystemModel("fig3", files, deps);
     }
 
@@ -447,9 +467,11 @@ public final class SelfTest {
 
     static void derivedLayering() {
         List<FileNode> files = new ArrayList<>();
+
         for (String id : List.of("a", "b", "c", "d", "e")) {
             files.add(new FileNode(id, 0));
         }
+
         Set<Dep> deps = Set.of(new Dep("a", "b"), new Dep("b", "c"), new Dep("d", "a"),
                 new Dep("d", "e"), new Dep("e", "d"));
         SystemModel m = new SystemModel("derived", files, deps);
@@ -476,11 +498,13 @@ public final class SelfTest {
                 r.edges().upward().size() == 1 && Math.abs(r.mScore() - 1.0) < 1e-12,
                 String.valueOf(r.mScore()));
         boolean threw = false;
+
         try {
             MScore.evaluate(m, Params.defaults().with(Params.UpwardPolicy.FAIL));
         } catch (MScore.UpwardDependencyException ex) {
             threw = true;
         }
+
         check("--upward FAIL refuses a system with an upward dependency", threw, "");
     }
 
@@ -495,11 +519,13 @@ public final class SelfTest {
         check("pieces left without each node of a triangle with a tail and two branches",
                 Arrays.deepEquals(found, expected), Arrays.deepToString(found));
         boolean same = true;
+
         for (int k = 0; k < 7; k++) {
             boolean[] removed = new boolean[7];
             removed[k] = true;
             same &= Arrays.equals(found[k], Graphs.pieceSizes(7, edges, removed));
         }
+
         check("the search for joining nodes agrees with taking each node out in turn", same, "");
     }
 
@@ -513,7 +539,7 @@ public final class SelfTest {
         Set<Dep> deps = Set.of(new Dep("a/x1", "a/x2"), new Dep("b/y1", "b/y2"),
                 new Dep("a/x1", "s/lib"), new Dep("b/y1", "s/lib"));
         Result r = MScore.evaluate(new SystemModel("joined", files, deps), Params.defaults());
-        List<Diagnosis> explained = Diagnosis.of(r, 3);
+        List<Diagnosis> explained = Explainer.of(r, 3);
         if (explained.size() != 1) {
             check("one module of five files is explained", false, explained.size() + " explained");
             return;
@@ -555,7 +581,7 @@ public final class SelfTest {
                 new Dep("c", "d"), new Dep("d", "e"), new Dep("e", "d"), new Dep("u", "a"),
                 new Dep("u", "b"), new Dep("v", "a"));
         Result r = MScore.evaluate(new SystemModel("cycles", files, deps), Params.defaults());
-        List<Diagnosis> explained = Diagnosis.of(r, 3);
+        List<Diagnosis> explained = Explainer.of(r, 3);
         if (explained.size() != 1 || explained.get(0).cycles().size() != 2) {
             check("one module with two cycles is explained", false, explained.size() + " explained");
             return;

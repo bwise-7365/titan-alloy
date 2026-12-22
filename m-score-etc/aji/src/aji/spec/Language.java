@@ -26,7 +26,8 @@ public enum Language {
 
     public boolean accepts(String fileName) {
         int dot = fileName.lastIndexOf('.');
-        return dot >= 0 && extensions.contains(fileName.substring(dot + 1).toLowerCase(Locale.ROOT));
+        return dot >= 0 && extensions.contains(fileName.substring(dot
+                + 1).toLowerCase(Locale.ROOT));
     }
 
     /** Accepts "java", "cpp", "c++" or "cxx", in any case. */

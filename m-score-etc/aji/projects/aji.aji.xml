@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- aji measuring itself. Each package is a layer, in the order the packages are
+<!-- aji measuring itself. Each package is in a layer, in the order the packages are
      meant to depend on one another (layer 1 is the most depended upon):
        1 model, lex         the system's files, dependencies and modules, and the
                             parameters of the score; the lexer
@@ -7,32 +7,31 @@
          shape              dependency finders; the comments, functions and line
                             counts of a file, and the text of a project
        3 score, extract,    the M-score; the extraction of a model from a project;
-         measure, style     the four measures beside the M-score; the style profile
-       4 slop: records      a finding, a fix, a rule, the rule table, the word lists,
-                            the edits, a comment line by line, the blocks and
-                            statements of a file, the trial of an extracted function,
-                            the names of a Java file, the names that C++ files declare
-       5 slop: rules        the rules, one class each; no rule depends on another
-       6 slop: engine and   the list of the rules and the engine that runs them; the
-         grades             three grades of the text; the calibration and the origin
-       7 diagnose, moves    why the modules that lose the most lose points; the
+         measure, style,    the four measures beside the M-score; the style profile;
+         text               the word lists, and the blocks, variables and catch
+                            blocks of a file
+       4 names, slop        the names that Java and C++ files declare and use; a
+                            finding, a fix, a rule and the table of the rules
+       5 slop.edits,        the edits that a fix consists of; the trial of an
+         slop.cuts          extracted function
+       6 slop.rules         the rules, one class each; no rule depends on another
+       7 slop.grades        the list of the rules and the engine that runs them; the
+                            three grades of the text; the calibration and the origin
+       8 diagnose, moves    why the modules that lose the most lose points; the
                             moves and the patches tried
-       8 io                 XML input and output; the text report; diffs
-       9 app                the command line
-      10 testing            what the tests share
-      11 tests              the self-test; the tests on HexKrieg and expert-goggles
+       9 io                 XML input and output; the text report; diffs
+      10 app                the command line
+      11 testing            what the tests share
+      12 tests              the self-test; the tests on HexKrieg and expert-goggles
      A file belongs to the first layer whose pattern it matches, so the rule for
-     test/aji/testing comes before the rule for the rest of test, and the eight records
-     of aji.slop and the package of the rules are named before the rule for the rest of
-     aji.slop. The layers 4 and 6 are one package; with all its files in one layer aji
-     scored itself 71.285 %, and with the two layers 75.973 % (4 December 2026).
-     The fixtures hold Java files that are test data, so they are left out. -->
+     test/aji/testing comes before the rule for the rest of test. The fixtures hold Java
+     files that are test data, so they are left out. -->
 <aji-project name="aji" root=".." language="java">
   <exclude glob="fixtures/**"/>
   <!-- Every line of Java and C++ in ghub-per from before July 2026 counts as written by
-       a person (Ben, 4 December 2026). aji reads the date when the provenance is asked for. -->
+       a person, as Dr. Wise directed. aji reads the date when the provenance is asked for. -->
   <provenance adopted="2026-07-01"/>
-  <!-- The style of this project is compared with Ben's own older Java (README Section 13). -->
+  <!-- The style of this project is compared with Dr. Wise's own older Java (README Section 14). -->
   <baseline file="../baselines/fluffy-robot.profile.csv"/>
   <!-- The other side of the estimate: lines that git records as AI-written, taken from
        other projects, so that the trial of the estimate on this one is a fair one. -->
@@ -53,47 +52,41 @@
     <path glob="src/aji/deps/**"/>
     <path glob="src/aji/shape/**"/>
   </layer>
-  <layer number="3" name="score, extract, measure, style">
+  <layer number="3" name="score, extract, measure, style, text">
     <path glob="src/aji/score/**"/>
     <path glob="src/aji/extract/**"/>
     <path glob="src/aji/measure/**"/>
     <path glob="src/aji/style/**"/>
+    <path glob="src/aji/text/**"/>
   </layer>
-  <layer number="4" name="slop: records">
-    <path glob="src/aji/slop/Finding.java"/>
-    <path glob="src/aji/slop/Fix.java"/>
-    <path glob="src/aji/slop/Rule.java"/>
-    <path glob="src/aji/slop/Rules.java"/>
-    <path glob="src/aji/slop/Words.java"/>
-    <path glob="src/aji/slop/Findings.java"/>
-    <path glob="src/aji/slop/Edits.java"/>
-    <path glob="src/aji/slop/Comments.java"/>
-    <path glob="src/aji/slop/Blocks.java"/>
-    <path glob="src/aji/slop/Extract.java"/>
-    <path glob="src/aji/slop/Slice.java"/>
-    <path glob="src/aji/slop/JavaNames.java"/>
-    <path glob="src/aji/slop/CppNames.java"/>
+  <layer number="4" name="names, slop">
+    <path glob="src/aji/names/**"/>
+    <path glob="src/aji/slop/*.java"/>
   </layer>
-  <layer number="5" name="slop: rules">
+  <layer number="5" name="slop.edits, slop.cuts">
+    <path glob="src/aji/slop/edits/**"/>
+    <path glob="src/aji/slop/cuts/**"/>
+  </layer>
+  <layer number="6" name="slop.rules">
     <path glob="src/aji/slop/rules/**"/>
   </layer>
-  <layer number="6" name="slop: engine and grades">
-    <path glob="src/aji/slop/**"/>
+  <layer number="7" name="slop.grades">
+    <path glob="src/aji/slop/grades/**"/>
   </layer>
-  <layer number="7" name="diagnose, moves">
+  <layer number="8" name="diagnose, moves">
     <path glob="src/aji/diagnose/**"/>
     <path glob="src/aji/moves/**"/>
   </layer>
-  <layer number="8" name="io">
+  <layer number="9" name="io">
     <path glob="src/aji/io/**"/>
   </layer>
-  <layer number="9" name="app">
+  <layer number="10" name="app">
     <path glob="src/aji/app/**"/>
   </layer>
-  <layer number="10" name="testing">
+  <layer number="11" name="testing">
     <path glob="test/aji/testing/**"/>
   </layer>
-  <layer number="11" name="tests">
+  <layer number="12" name="tests">
     <path glob="test/**"/>
   </layer>
 </aji-project>

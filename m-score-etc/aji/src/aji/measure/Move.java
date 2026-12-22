@@ -20,10 +20,11 @@ import java.util.List;
  * {@code file} use the copy of a duplicated function kept in {@code target}. A {@code DELETE}
  * removes {@code file}. An {@code EXTRACT} moves a run of statements of a function of
  * {@code file} into a function of its own. A {@code RELOCATE} moves a function of
- * {@code file} to another file; its target is the function, a {@code >} and that file. The rule that suggests one of these works out what
- * it does to the model and to the text and states it as a {@link Delta}; with a delta the move
- * can be tried, and without one it is advice. For {@code INLINE} and {@code EXTRACT} the
- * target names the function, so that two moves in one file stay apart.
+ * {@code file} to another file; its target is the function, a {@code >} and that file. The rule
+ * that suggests one of these works out what it does to the model and to the text and states it as a
+ * {@link Delta}; with a delta the move can be tried, and without one it is advice. For {@code
+ * INLINE} and {@code EXTRACT} the target names the function, so that two moves in one file stay
+ * apart.
  *
  * @param kind    what the change is
  * @param file    the file (or folder, for a {@code TEST}) the change acts on

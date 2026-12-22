@@ -67,14 +67,17 @@ public final class Extractor {
         Lexer.Dialect dialect = spec.language().dialect();
         Settings set = spec.settings();
         List<SourceFile> files = new ArrayList<>();
+
         for (SourceUnit u : x.sources()) {
             files.add(SourceFile.of(u.path(), u.text(), dialect, false, set.isGenerated(u.path()),
                     set.isVendored(u.path()), set.isEntry(u.path())));
         }
+
         for (SourceUnit u : x.testSources()) {
             files.add(SourceFile.of(u.path(), u.text(), dialect, true, set.isGenerated(u.path()),
                     set.isVendored(u.path()), set.isEntry(u.path())));
         }
+
         return new Corpus(dialect, files);
     }
 
@@ -87,15 +90,18 @@ public final class Extractor {
         Map<String, Integer> declared = new HashMap<>();
         List<String> unlayered = new ArrayList<>();
         List<String> kept = new ArrayList<>();
+
         for (String p : paths) {
             if (spec.isTest(p)) {
-                continue;   // read below, with the other tests
+                continue;   // Read below, with the other tests
             }
             if (!spec.declaresLayers()) {
                 kept.add(p);
                 continue;
             }
-            LayerRule rule = spec.layers().stream().filter(r -> r.matches(p)).findFirst().orElse(null);
+            LayerRule rule = spec.layers().stream().filter(r -> r.matches(p)).findFirst()
+                    .orElse(null);
+            // With declared layers a file outside all of them is left out of the score and listed.
             if (rule == null) {
                 unlayered.add(p);
             } else {
@@ -103,25 +109,39 @@ public final class Extractor {
                 kept.add(p);
             }
         }
+
         List<SourceUnit> units = new ArrayList<>();
+
         for (String p : kept) {
             units.add(new SourceUnit(p, read(spec.root().resolve(p))));
         }
-        Found found = spec.language() == Language.JAVA
-                ? JavaDeps.find(units)
-                : CppDeps.find(units, spec.includeDirs());
+
+        Found found;
+
+        if (spec.language() == Language.JAVA) {
+            found = JavaDeps.find(units);
+        } else {
+            found = CppDeps.find(units, spec.includeDirs());
+        }
+
+        // Derived layers need the dependencies first, so the files stay unassigned until the caller
+        // has them.
         boolean useDeclared = spec.declaresLayers() && !derive;
         List<FileNode> nodes = new ArrayList<>();
+
         for (String p : kept) {
             nodes.add(new FileNode(p, useDeclared ? declared.get(p) : FileNode.UNASSIGNED));
         }
+
         SystemModel model = new SystemModel(spec.name(), nodes, found.deps(),
                 useDeclared ? layerNames(spec) : Map.of());
         List<String> notes = new ArrayList<>(found.notes());
         List<SourceUnit> testUnits = new ArrayList<>();
+
         if (spec.declaresTests()) {
             model = withTests(spec, model, units, notes, testUnits);
         }
+
         return new Extraction(model, useDeclared ? "declared" : "none", unlayered, notes, units,
                 testUnits);
     }
@@ -136,27 +156,38 @@ public final class Extractor {
                                          List<SourceUnit> production, List<String> notes,
                                          List<SourceUnit> testUnits) throws IOException {
         List<String> testPaths = listTests(spec);
+
         if (testPaths.isEmpty()) {
             notes.add("no file matches the <tests> patterns");
             return model;
         }
+
         Set<String> tests = new LinkedHashSet<>(testPaths);
         List<SourceUnit> all = new ArrayList<>(production);
+
         for (String p : testPaths) {
             testUnits.add(new SourceUnit(p, read(spec.root().resolve(p))));
         }
+
         all.addAll(testUnits);
-        Found found = spec.language() == Language.JAVA
-                ? JavaDeps.find(all)
-                : CppDeps.find(all, spec.includeDirs());
+        Found found;
+
+        if (spec.language() == Language.JAVA) {
+            found = JavaDeps.find(all);
+        } else {
+            found = CppDeps.find(all, spec.includeDirs());
+        }
+
         Set<String> productionIds = new HashSet<>();
         production.forEach(u -> productionIds.add(u.path()));
         Set<Dep> testDeps = new LinkedHashSet<>();
+
         for (Dep d : found.deps()) {
             if (tests.contains(d.from()) && productionIds.contains(d.to())) {
                 testDeps.add(d);
             }
         }
+
         return model.withTests(new ArrayList<>(tests), testDeps);
     }
 
@@ -169,15 +200,18 @@ public final class Extractor {
         if (!spec.declaresTests()) {
             return List.of();
         }
+
         ProjectSpec testsOnly = new ProjectSpec(spec.name(), spec.root(), spec.language(),
                 spec.sourceDirs(), spec.includeDirs(), List.of(), spec.defaultExcludes(),
                 spec.tests(), List.of());
         List<String> tests = new ArrayList<>();
+
         for (String p : listSources(testsOnly)) {
             if (spec.isTest(p)) {
                 tests.add(p);
             }
         }
+
         return tests;
     }
 
@@ -196,6 +230,8 @@ public final class Extractor {
                 starts.add(root.resolve(d).normalize());
             }
         }
+        // A sorted set, since two source folders may overlap and the order of the files must not
+        // depend on the disk.
         TreeSet<String> found = new TreeSet<>();
         for (Path start : starts) {
             if (!Files.isDirectory(start)) {
@@ -214,7 +250,8 @@ public final class Extractor {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
                     String rel = relative(root, file);
-                    if (attrs.isRegularFile() && spec.language().accepts(file.getFileName().toString())
+                    if (attrs.isRegularFile() && spec.language().accepts(file.getFileName()
+                            .toString())
                             && !excluded(excludes, rel)) {
                         found.add(rel);
                     }
@@ -240,11 +277,13 @@ public final class Extractor {
 
     private static Map<Integer, String> layerNames(ProjectSpec spec) {
         Map<Integer, String> names = new TreeMap<>();
+
         for (LayerRule r : spec.layers()) {
             if (!r.name().isBlank()) {
                 names.merge(r.layer(), r.name(), (a, b) -> a.equals(b) ? a : a + ", " + b);
             }
         }
+
         return names;
     }
 }

@@ -12,7 +12,7 @@ import aji.model.Params;
 import aji.model.SystemModel;
 import aji.score.MScore;
 import aji.score.Result;
-import aji.slop.Slop;
+import aji.slop.grades.Slop;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -81,8 +81,12 @@ public record Trials(Grades base, List<Trial> trials, List<Move> advice, int col
 
         /** The six grades of the model, with the three text grades of another set. */
         Grades withText(Slop.Totals text) {
-            return text == null ? this : new Grades(mScore, nccd, direction, q, hidden, tests,
-                    text.density(), text.erosion(), text.duplication());
+            if (text == null) {
+                return this;
+            }
+
+            return new Grades(mScore, nccd, direction, q, hidden, tests, text.density(),
+                    text.erosion(), text.duplication());
         }
     }
 
@@ -114,9 +118,11 @@ public record Trials(Grades base, List<Trial> trials, List<Move> advice, int col
     public static int sign(Grades before, Grades after, int column) {
         double b = value(before, column);
         double a = value(after, column);
+
         if (Double.isNaN(a) || Double.isNaN(b) || Math.abs(a - b) <= EPS) {
             return 0;
         }
+
         boolean lowerIsBetter = column == 1 || column >= 6;
         return (a > b) != lowerIsBetter ? 1 : -1;
     }
@@ -145,20 +151,22 @@ public record Trials(Grades base, List<Trial> trials, List<Move> advice, int col
      * Tries the moves.
      *
      * @param m           the model, with layers
-     * @param p           the M-score's switches
+     * @param params           the M-score's switches
      * @param grouping    how the files are grouped
      * @param headersOnly whether test reach counts headers alone
      * @param suggested   every move the measures and rules suggested, in the order of the report
      * @param text        the counts behind the text grades, or null when no text was read
      */
-    public static Trials of(SystemModel m, Params p, Grouping grouping, boolean headersOnly,
+    public static Trials of(SystemModel m, Params params, Grouping grouping, boolean headersOnly,
                             List<Move> suggested, Slop.Totals text) {
         int columns = text == null ? COLUMNS.size() : ALL_COLUMNS.size();
         Map<String, String> groupOf = grouping.of(m);
-        Grades base = grades(m, p, groupOf, headersOnly).withText(text);
+        Grades base = grades(m, params, groupOf, headersOnly).withText(text);
         Map<Move, Set<String>> askedBy = new TreeMap<>(Move.SAME);
         Map<Move, Move> first = new TreeMap<>(Move.SAME);
         List<Move> advice = new ArrayList<>();
+
+        // Two measures may ask for the same move. It is tried once and lists both.
         for (Move mv : suggested) {
             boolean modelOnly = mv.kind() == Move.Kind.CUT || mv.kind() == Move.Kind.MOVE;
             if (mv.triable() && (modelOnly || text != null || mv.delta().changesModel())) {
@@ -168,9 +176,13 @@ public record Trials(Grades base, List<Trial> trials, List<Move> advice, int col
                 advice.add(mv);
             }
         }
-        int upwardBefore = MScore.evaluate(m, p.with(Params.UpwardPolicy.EXCLUDE)).edges()
+
+        // The upward dependencies are left out of the score, so a move that adds one would look
+        // better than it is; the count shows it.
+        int upwardBefore = MScore.evaluate(m, params.with(Params.UpwardPolicy.EXCLUDE)).edges()
                 .upward().size();
         List<Trial> trials = new ArrayList<>();
+
         for (Map.Entry<Move, Set<String>> e : askedBy.entrySet()) {
             Move mv = first.get(e.getKey());
             SystemModel changed = m;
@@ -178,14 +190,15 @@ public record Trials(Grades base, List<Trial> trials, List<Move> advice, int col
             Grades after;
             if (mv.kind() == Move.Kind.CUT) {
                 changed = m.without(new Dep(mv.file(), mv.target()));
-                after = grades(changed, p, groups, headersOnly).withText(text);
+                after = grades(changed, params, groups, headersOnly).withText(text);
             } else if (mv.kind() == Move.Kind.MOVE) {
                 groups = new HashMap<>(groupOf);
                 groups.put(mv.file(), mv.target());
                 Map<String, Integer> layers = m.layerOf();
                 layers.put(mv.file(), layerOfGroup(m, grouping, groupOf, mv.target()));
                 changed = m.withLayers(layers, m.layerNames());
-                after = grades(changed, p, groups, headersOnly);
+                after = grades(changed, params, groups, headersOnly);
+                // A move changes no dependency, so the tests reach what they reached before.
                 after = new Grades(after.mScore(), after.nccd(), after.direction(), after.q(),
                         after.hidden(), base.tests(), Double.NaN, Double.NaN, Double.NaN)
                         .withText(text);
@@ -194,15 +207,26 @@ public record Trials(Grades base, List<Trial> trials, List<Move> advice, int col
                 Grades model = base;
                 if (delta.changesModel()) {
                     changed = apply(m, delta);
-                    model = grades(changed, p, grouping.of(changed), headersOnly);
+                    model = grades(changed, params, grouping.of(changed), headersOnly);
                 }
-                after = text == null ? model.withText(null) : new Grades(model.mScore(),
-                        model.nccd(), model.direction(), model.q(), model.hidden(), model.tests(),
-                        Double.NaN, Double.NaN, Double.NaN).withText(text.plus(delta.text()));
+
+                if (text == null) {
+                    after = model.withText(null);
+                } else {
+                    after = new Grades(model.mScore(), model.nccd(), model.direction(), model.q(),
+                            model.hidden(), model.tests(), Double.NaN, Double.NaN,
+                            Double.NaN).withText(text.plus(delta.text()));
+                }
             }
-            int upward = changed == m ? upwardBefore
-                    : MScore.evaluate(changed, p.with(Params.UpwardPolicy.EXCLUDE)).edges()
-                    .upward().size();
+            int upward;
+
+            if (changed == m) {
+                upward = upwardBefore;
+            } else {
+                upward = MScore.evaluate(changed, params.with(Params.UpwardPolicy.EXCLUDE)).edges()
+                        .upward().size();
+            }
+
             int improved = 0;
             int worsened = 0;
             for (int c = 0; c < columns; c++) {
@@ -213,6 +237,8 @@ public record Trials(Grades base, List<Trial> trials, List<Move> advice, int col
             trials.add(new Trial(mv, e.getValue(), after, upward > upwardBefore, improved,
                     worsened));
         }
+
+        // The order of the list: most measures improved, fewest worsened, largest gain in M-score.
         trials.sort((x, y) -> {
             if (x.improved() != y.improved()) {
                 return Integer.compare(y.improved(), x.improved());
@@ -232,50 +258,62 @@ public record Trials(Grades base, List<Trial> trials, List<Move> advice, int col
      * the removed dependencies gone, the added files and dependencies in. An added dependency
      * that names an unknown file, or a file itself, is left out.
      */
-    public static SystemModel apply(SystemModel m, Move.Delta delta) {
+    public static SystemModel apply(SystemModel model, Move.Delta delta) {
         Set<String> gone = new HashSet<>(delta.removeFiles());
         List<FileNode> files = new ArrayList<>();
         Set<String> ids = new HashSet<>();
-        for (FileNode f : m.files()) {
+
+        for (FileNode f : model.files()) {
             if (!gone.contains(f.id())) {
                 files.add(f);
                 ids.add(f.id());
             }
         }
+
         for (FileNode f : delta.addFiles()) {
             if (ids.add(f.id())) {
                 files.add(f);
             }
         }
+
+        // A removed file takes its dependencies along, so the ends are checked against what is
+        // left.
         Set<Dep> cut = new HashSet<>(delta.removeDeps());
         Set<Dep> deps = new LinkedHashSet<>();
-        for (Dep d : m.deps()) {
+
+        for (Dep d : model.deps()) {
             if (ids.contains(d.from()) && ids.contains(d.to()) && !cut.contains(d)) {
                 deps.add(d);
             }
         }
+
         for (Dep d : delta.addDeps()) {
             if (ids.contains(d.from()) && ids.contains(d.to()) && !d.from().equals(d.to())) {
                 deps.add(d);
             }
         }
+
         Set<Dep> testDeps = new LinkedHashSet<>();
-        for (Dep d : m.testDeps()) {
+
+        for (Dep d : model.testDeps()) {
             if (ids.contains(d.to())) {
                 testDeps.add(d);
             }
         }
-        return new SystemModel(m.name(), files, deps, m.layerNames(), m.tests(), testDeps);
+
+        return new SystemModel(model.name(), files, deps, model.layerNames(), model.tests(),
+                testDeps);
     }
 
     /** The layer a file gets when it joins a group. */
-    private static int layerOfGroup(SystemModel m, Grouping grouping, Map<String, String> groupOf,
-                                    String group) {
+    private static int layerOfGroup(SystemModel model, Grouping grouping, Map<String,
+            String> groupOf, String group) {
         if (grouping == Grouping.LAYER) {
             return Integer.parseInt(group.substring("layer ".length()));
         }
+
         Map<Integer, Integer> count = new TreeMap<>();
-        Map<String, Integer> layerOf = m.layerOf();
+        Map<String, Integer> layerOf = model.layerOf();
         groupOf.forEach((f, g) -> {
             if (g.equals(group)) {
                 count.merge(layerOf.get(f), 1, Integer::sum);
@@ -283,22 +321,32 @@ public record Trials(Grades base, List<Trial> trials, List<Move> advice, int col
         });
         int best = -1;
         int most = -1;
+
         for (Map.Entry<Integer, Integer> e : count.entrySet()) {
             if (e.getValue() > most) {
                 most = e.getValue();
                 best = e.getKey();
             }
         }
+
         return best;
     }
 
     /** The six grades of a model under one grouping; the three text grades are left undefined. */
-    public static Grades grades(SystemModel m, Params p, Map<String, String> groupOf,
+    public static Grades grades(SystemModel model, Params params, Map<String, String> groupOf,
                                 boolean headersOnly) {
-        Result r = MScore.evaluate(m, p.with(Params.UpwardPolicy.EXCLUDE));
-        Fit fit = Fit.grade(m, groupOf);
-        double tests = m.tests().isEmpty() ? Double.NaN : TestReach.grade(m, headersOnly).grade();
-        return new Grades(r.mScore(), Reach.grade(m).nccd(), Direction.grade(m, groupOf).grade(),
+        Result r = MScore.evaluate(model, params.with(Params.UpwardPolicy.EXCLUDE));
+        Fit fit = Fit.grade(model, groupOf);
+        double tests;
+
+        if (model.tests().isEmpty()) {
+            tests = Double.NaN;
+        } else {
+            tests = TestReach.grade(model, headersOnly).grade();
+        }
+
+        return new Grades(r.mScore(), Reach.grade(model).nccd(),
+        Direction.grade(model, groupOf).grade(),
                 fit.q(), fit.hiddenShare(), tests, Double.NaN, Double.NaN, Double.NaN);
     }
 }

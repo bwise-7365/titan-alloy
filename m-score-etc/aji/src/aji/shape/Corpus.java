@@ -28,6 +28,7 @@ public record Corpus(Lexer.Dialect dialect, List<SourceFile> files) {
                 return f;
             }
         }
+
         return null;
     }
 

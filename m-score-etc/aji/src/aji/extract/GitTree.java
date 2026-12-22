@@ -47,7 +47,10 @@ public final class GitTree {
     public static Snapshot asOf(ProjectSpec spec, String date) {
         Lexer.Dialect dialect = spec.language().dialect();
         Path root = spec.root().toAbsolutePath().normalize();
+
         try {
+            // The project may be a folder of a larger repository. Git names files from the top of
+            // the repository, and the prefix is what stands before the project's own paths.
             String prefix = line(root, "rev-parse", "--show-prefix");
             if (prefix == null) {
                 return none(dialect, "the project root is not inside a git repository: " + root);
@@ -95,9 +98,11 @@ public final class GitTree {
      */
     public static boolean chosen(ProjectSpec spec, String path) {
         String name = path.substring(path.lastIndexOf('/') + 1);
+
         if (!spec.language().accepts(name) || spec.isTest(path)) {
             return false;
         }
+
         if (!spec.sourceDirs().isEmpty()) {
             boolean under = false;
             for (String dir : spec.sourceDirs()) {
@@ -108,11 +113,13 @@ public final class GitTree {
                 return false;
             }
         }
+
         for (Glob g : spec.allExcludes()) {
             if (g.matches(path)) {
                 return false;
             }
         }
+
         return true;
     }
 
@@ -120,11 +127,15 @@ public final class GitTree {
     private static List<String> contents(Path root, String revision, String prefix,
                                          List<String> paths) throws IOException {
         List<String> out = new ArrayList<>();
+
         if (paths.isEmpty()) {
             return out;
         }
+
+        // One process answers for all the files, since starting git for each would take minutes.
         Process p = new ProcessBuilder("git", "-C", root.toString(), "cat-file", "--batch")
                 .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+
         try (OutputStream to = p.getOutputStream();
              InputStream from = new BufferedInputStream(p.getInputStream())) {
             for (String path : paths) {
@@ -134,28 +145,32 @@ public final class GitTree {
                 String[] parts = header.split(" ");
                 if (parts.length != 3 || !parts[1].equals("blob")) {
                     out.add(null);              // "... missing", or not a file
+                    // A thing that is no file still sends its contents, which must be read past.
                     if (parts.length == 3) {
                         from.readNBytes(Integer.parseInt(parts[2]) + 1);
                     }
                     continue;
                 }
                 byte[] bytes = from.readNBytes(Integer.parseInt(parts[2]));
-                from.read();                    // the line end after the contents
+                from.read();                    // The line end after the contents
                 String text = new String(bytes, StandardCharsets.UTF_8);
                 out.add(text.startsWith("﻿") ? text.substring(1) : text);
             }
         } finally {
             p.destroy();
         }
+
         return out;
     }
 
     private static String readLine(InputStream in) throws IOException {
         StringBuilder b = new StringBuilder();
         int ch;
+
         while ((ch = in.read()) >= 0 && ch != '\n') {
             b.append((char) ch);
         }
+
         return b.toString();
     }
 
@@ -170,6 +185,7 @@ public final class GitTree {
         command.addAll(List.of(arguments));
         Process p = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD)
                 .start();
+
         try {
             p.getOutputStream().close();
             byte[] out = p.getInputStream().readAllBytes();

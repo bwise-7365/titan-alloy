@@ -3,11 +3,13 @@ package aji.slop.rules;
 import aji.lex.Token;
 import aji.model.Dep;
 import aji.shape.SourceFile;
-import aji.slop.Blocks;
 import aji.slop.Finding;
 import aji.slop.Fix;
 import aji.slop.Rule;
 import aji.slop.Rules;
+import aji.text.Blocks;
+import aji.text.Catches;
+import aji.text.Words;
 
 import java.util.List;
 import java.util.Set;
@@ -43,27 +45,30 @@ public final class CatchReturnsDefault implements Rule {
 
     @Override
     public void find(Context context, SourceFile file, Sink sink) {
-        List<Token> c = file.code();
-        int[] match = Blocks.partners(c);
-        for (Blocks.Clause clause : Blocks.catches(file)) {
-            List<Blocks.Span> statements = Blocks.statements(c, match, clause.bodyOpen(),
+        List<Token> code = file.code();
+        int[] match = Blocks.partners(code);
+
+        for (Catches.Clause clause : Catches.of(file)) {
+            List<Blocks.Span> statements = Blocks.statements(code, match, clause.bodyOpen(),
                     clause.bodyClose());
             if (statements.isEmpty()
-                    || Blocks.names(c, clause.bodyOpen(), clause.bodyClose(), "throw")) {
+                    || Blocks.names(code, clause.bodyOpen(), clause.bodyClose(), "throw")) {
                 continue;
             }
             Blocks.Span last = statements.get(statements.size() - 1);
-            boolean reports = Blocks.commentInside(file, c.get(clause.bodyOpen()),
-                    c.get(clause.bodyClose()));
+            // A comment counts as a report: the author states why the default is an answer.
+            boolean reports = Blocks.commentInside(file, code.get(clause.bodyOpen()),
+                    code.get(clause.bodyClose()));
             for (int k = clause.bodyOpen() + 1; k < last.first(); k++) {
-                reports |= c.get(k).isIdent() && c.get(k + 1).isPunct("(");     // a call
+                reports |= code.get(k).isIdent() && code.get(k + 1).isPunct("(");     // A call
             }
-            if (reports || !c.get(last.first()).isIdent("return") || last.last() <= last.first() + 1
-                    || !c.get(last.last()).isPunct(";")) {
+            if (reports || !code.get(last.first()).isIdent("return") || last.last() <= last.first()
+                    + 1
+                    || !code.get(last.last()).isPunct(";")) {
                 continue;
             }
-            String value = file.text().substring(c.get(last.first() + 1).start(),
-                    c.get(last.last() - 1).end()).replaceAll("\\s+", "");
+            String value = file.text().substring(code.get(last.first() + 1).start(),
+                    code.get(last.last() - 1).end()).replaceAll("\\s+", "");
             if (!DEFAULTS.contains(value)) {
                 continue;
             }
@@ -73,16 +78,25 @@ public final class CatchReturnsDefault implements Rule {
                     users.add(d.from());
                 }
             }
-            List<String> named = users.stream().limit(LISTED).toList();
-            int line = c.get(clause.catchToken()).line();
-            sink.report(new Finding(INFO.id(), file.path(), line, c.get(clause.bodyClose()).line(),
+            int line = code.get(clause.catchToken()).line();
+            sink.report(new Finding(INFO.id(), file.path(), line,
+                    code.get(clause.bodyClose()).line(),
                             Rule.functionAt(file, line), 1.0, "the catch returns " + value
                             + " and reports nothing, so the caller cannot tell a failure from an"
                             + " answer"),
                     Fix.advice("let the failure reach the caller, or return a type that carries"
-                            + " it" + (users.isEmpty() ? "" : "; " + users.size() + (users.size() == 1
-                            ? " file uses" : " files use") + " this file" + (users.size() > LISTED
-                            ? ", among them " : ": ") + String.join(", ", named)), ""));
+                            + " it" + usedBy(users), ""));
         }
+    }
+
+    /** The files that would see a new type: their number and the names of the first. */
+    private static String usedBy(Set<String> users) {
+        if (users.isEmpty()) {
+            return "";
+        }
+
+        return "; " + Words.counted(users.size(), "file uses", "files use") + " this file"
+                + (users.size() > LISTED ? ", among them " : ": ")
+                + String.join(", ", users.stream().limit(LISTED).toList());
     }
 }

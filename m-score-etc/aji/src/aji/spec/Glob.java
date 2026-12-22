@@ -19,15 +19,19 @@ public record Glob(String pattern, Pattern regex) {
 
     public static Glob of(String pattern) {
         String p = pattern.trim().replace('\\', '/');
+
         if (p.startsWith("./")) {
             p = p.substring(2);
         }
+
         if (p.endsWith("/")) {
             p = p + "**";
         }
+
         if (!p.contains("/")) {
             p = "**/" + p;
         }
+
         return new Glob(pattern, Pattern.compile(toRegex(p),
                 Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE));
     }
@@ -39,6 +43,7 @@ public record Glob(String pattern, Pattern regex) {
     private static String toRegex(String p) {
         StringBuilder b = new StringBuilder();
         int i = 0;
+
         while (i < p.length()) {
             char c = p.charAt(i);
             if (c == '*' && i + 1 < p.length() && p.charAt(i + 1) == '*') {
@@ -60,6 +65,7 @@ public record Glob(String pattern, Pattern regex) {
                 i++;
             }
         }
+
         return b.toString();
     }
 }

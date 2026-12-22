@@ -37,6 +37,18 @@ The first comes before the others because the second and the fourth change code 
 
 Two candidates that were left out of the five: a measure of the member names that several classes share (`DataField`, `Stop`), and a measure of functions that are nearly the same, which waits for the two papers of Tsantalis that have not been read.
 
+### A task recorded and done on 22 December 2026: one check of the project tests failed
+
+`ExpertGogglesTest` passed 51 checks and failed 1, and `HexKriegTest` passed 53 and failed 1. It was the same check in both: "style: the report has the section STYLE, and for each of the 35 features the counts of the AI-written, the person's and the other lines add up to the profile of the files as they stand". It failed before the restructuring of 22 December 2026 as well as after it. With the correction below the tests pass all 52 and all 54 checks.
+
+**The cause.** Only one of the 35 features was at fault, `erosion`. The other 34 count whole things, so their sums are exact. The counts of erosion are sums of square roots, and `StyleFiles.number` writes them with six decimals. The check added three such numbers and compared the sum with a fourth by `==`. The figures of aji were right; the check was wrong.
+
+**The correction.** `TextChecks.addsUp` allows a difference below 1e-5. Rounding can cause 2e-6 at most, and a real fault is at least 1, since no function has a mass below 1. The check was tried on tables of HexKrieg with one fault planted in each, and it failed as it should for a mass of 1 taken from the hits, a mass of 1 taken from the base, a base off by 0.0001, and one conditional operator too many.
+
+**The next check.** It compares by `==` as well, and rightly. It reads a number that aji has written, read and written again, and the second writing changes nothing: 1,500,000 random counts from 1 to 1e9 all came back the same.
+
+**When it began to fail.** The day is not known, and nothing in aji need have changed. By a simulation with counts of the present size, the comparison by `==` holds in about 31 % of cases for expert-goggles and 20 % for HexKrieg, as the rounding falls. Any commit in either project could turn it one way or the other, so the pass recorded on 4 December 2026 was probably luck.
+
 ## 2. Five things for DCVRP and LogAdj, in the order proposed
 
 1. **`ItineraryBuilder` and its pairs of a classic and a Long form.** The file has 2209 lines. It holds 10 of the 46 eroded functions, both duplicate blocks that remain, and five of the ten heaviest functions (about 700 points of mass). Three pairs run in parallel: `itineraryFromSortedSerials` and `itineraryFromSortedSerialsLong`, `bestSplice` and `bestSpliceLong`, `potentialIntermediateEdges` and `potentialIntermediateEdgesLong`. aji measures only the 21 lines that are the same in both. The pairs have not been read side by side; that reading is the first step. Whether to merge a pair is Ben's decision, since the two modes may be kept apart on purpose.

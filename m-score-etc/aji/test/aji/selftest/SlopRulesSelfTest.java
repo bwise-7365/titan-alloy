@@ -9,17 +9,17 @@ import aji.moves.FixTrials;
 import aji.shape.Corpus;
 import aji.shape.Provenance;
 import aji.shape.SourceFile;
-import aji.slop.Edits;
-import aji.slop.Engine;
 import aji.slop.Findings;
 import aji.slop.Fix;
 import aji.slop.Rule;
-import aji.slop.Rulebook;
 import aji.slop.Rules;
-import aji.slop.Slice;
-import aji.slop.Words;
+import aji.slop.cuts.Slice;
+import aji.slop.edits.Edits;
+import aji.slop.grades.Engine;
+import aji.slop.grades.Rulebook;
 import aji.spec.Settings;
 import aji.testing.Checks;
+import aji.text.Words;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -109,7 +109,7 @@ final class SlopRulesSelfTest {
         others.remove(file);
         others.forEach(other -> nodes.add(new FileNode(other, 2)));
         Rule.Context context = new Rule.Context(new SystemModel("fixture", nodes, deps), corpus,
-                settings, Provenance.none(""), baseline);
+                settings.options(), Provenance.none(""), baseline);
         List<Rule> rules = together(Engine.enabled(Rulebook.implemented(), settings, d, null));
         return FixTrials.tryPatches(context, rules, Engine.run(context, rules), c -> Set.of());
     }
@@ -130,10 +130,12 @@ final class SlopRulesSelfTest {
     /** Each finding in one line: its first line, its rule, the class of its fix, its strength. */
     private static List<String> lines(FixTrials.Result r) {
         List<String> out = new ArrayList<>();
+
         for (Findings.Found x : r.findings().found()) {
             out.add(String.format(Locale.ROOT, "%d %s %s %.3f", x.finding().fromLine(),
                     x.finding().rule(), x.fix().kind(), x.finding().strength()));
         }
+
         return out;
     }
 
@@ -172,11 +174,13 @@ final class SlopRulesSelfTest {
         List<String> ids = new ArrayList<>();
         boolean inTable = true;
         int last = 0;
+
         for (Rule r : Rulebook.implemented()) {
             ids.add(r.info().id());
             inTable &= Rules.info(r.info().id()) == r.info() && r.info().number() != last;
             last = r.info().number();
         }
+
         check("the implemented rules are entries of the rule table, in its order",
                 inTable && ids.equals(List.of("process-comment", "restating-comment",
                         "narration-comment", "section-decoration", "doc-restates-name",
@@ -551,7 +555,7 @@ final class SlopRulesSelfTest {
             nodes.add(new FileNode(file, layers.get(file)));
         });
         Rule.Context context = new Rule.Context(new SystemModel("fixture", nodes, deps),
-                new Corpus(d, sources), Settings.NONE, Provenance.none(""), null);
+                new Corpus(d, sources), Map.of(), Provenance.none(""), null);
         return Engine.run(context, together(Engine.enabled(Rulebook.implemented(),
                 Settings.NONE, d, null)));
     }
@@ -794,7 +798,7 @@ final class SlopRulesSelfTest {
         deps.forEach(x -> (tests.contains(x.from()) ? fromTests : production).add(x));
         SystemModel model = new SystemModel("fixture", nodes, production, Map.of(),
                 List.copyOf(tests), fromTests);
-        Rule.Context context = new Rule.Context(model, new Corpus(d, sources), Settings.NONE,
+        Rule.Context context = new Rule.Context(model, new Corpus(d, sources), Map.of(),
                 Provenance.none(""), null);
         return Engine.run(context, Engine.enabled(Rulebook.implemented(), Settings.NONE, d, null));
     }
@@ -1107,16 +1111,18 @@ final class SlopRulesSelfTest {
                 new Settings.RuleSetting("package-qualified-name", null,
                         Map.of("always", "true"))));
         Rule.Context context = new Rule.Context(new SystemModel("fixture", nodes, Set.of()),
-                new Corpus(d, sources), settings, Provenance.none(""));
+                new Corpus(d, sources), settings.options(), Provenance.none(""));
         List<Rule> rules = Rulebook.implemented().stream()
                 .filter(r -> r.info().number() >= 30).toList();
         List<String[]> out = new ArrayList<>();
+
         for (Findings.Found x : FixTrials.tryPatches(context, rules, Engine.run(context, rules),
                 c -> Set.of()).findings().found()) {
             out.add(new String[] {x.finding().file(), x.finding().why(),
                     x.fix().kind() == Fix.Kind.PATCH
                             ? Edits.apply(texts.get(x.finding().file()), x.fix().edits()) : ""});
         }
+
         return out;
     }
 
@@ -1272,16 +1278,18 @@ final class SlopRulesSelfTest {
         });
         Settings settings = option("repeated-namespace-name", "always", "true");
         Rule.Context context = new Rule.Context(new SystemModel("fixture", nodes, Set.of()),
-                new Corpus(d, sources), settings, Provenance.none(""));
+                new Corpus(d, sources), settings.options(), Provenance.none(""));
         List<Rule> rules = Rulebook.implemented().stream()
                 .filter(r -> r.info().number() == 32).toList();
         List<String[]> out = new ArrayList<>();
+
         for (Findings.Found x : FixTrials.tryPatches(context, rules, Engine.run(context, rules),
                 c -> Set.of()).findings().found()) {
             out.add(new String[] {x.finding().file(), x.finding().function(), x.finding().why(),
                     x.fix().kind() == Fix.Kind.PATCH
                             ? Edits.apply(texts.get(x.finding().file()), x.fix().edits()) : ""});
         }
+
         return out;
     }
 

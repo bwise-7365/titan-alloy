@@ -30,8 +30,8 @@ public final class HexKriegTest {
 
     /**
      * The games that play another game's rules and counters, by source root: Panzergruppe
-     * Kleist plays Panzergruppe Guderian's on another map (HexKrieg's CLAUDE.md, Ben,
-     * 2026-11-06), so it uses {@code src-pgg/} and reaches the engine through it. The Russian
+     * Kleist plays Panzergruppe Guderian's on another map (HexKrieg's CLAUDE.md),
+     * so it uses {@code src-pgg/} and reaches the engine through it. The Russian
      * Campaign plays neither PGG's rules nor its counters and uses the engine alone. A new game
      * on another game's rules is added here.
      */

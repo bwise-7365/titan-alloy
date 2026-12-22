@@ -79,30 +79,33 @@ public final class Style {
         private final Tally[] tallies;
         private final List<Token> c;
         private final int lines;
-        private final int[] match;              // for "(", the index of its ")"; -1 otherwise
-        private final boolean[] code;           // lines that hold code
-        private final boolean[] inBody;         // lines strictly inside a function body
-        private final boolean[] inHead;         // tokens from a function's first to its brace
+        private final int[] match;              // For "(", the index of its ")"; -1 otherwise
+        private final boolean[] code;           // Lines that hold code
+        private final boolean[] inBody;         // Lines strictly inside a function body
+        private final boolean[] inHead;         // Tokens from a function's first to its brace
         private final int[] labelOfLine;
         private final int[] perTally;
 
-        Counter(SourceFile f, boolean java, Buckets buckets, Tally[] tallies) {
-            this.f = f;
+        Counter(SourceFile file, boolean java, Buckets buckets, Tally[] tallies) {
+            this.f = file;
             this.java = java;
             this.buckets = buckets;
             this.tallies = tallies;
-            this.c = f.code();
-            this.lines = f.shape().lines();
+            this.c = file.code();
+            this.lines = file.shape().lines();
             this.match = new int[c.size()];
             this.code = new boolean[lines + 2];
             this.inBody = new boolean[lines + 2];
             this.inHead = new boolean[c.size()];
             this.labelOfLine = new int[lines + 2];
             this.perTally = new int[tallies.length];
+
             for (int n = 1; n <= lines; n++) {
                 labelOfLine[n] = buckets.of(n);
             }
+
             Deque<Integer> open = new ArrayDeque<>();
+
             for (int k = 0; k < c.size(); k++) {
                 Token t = c.get(k);
                 match[k] = -1;
@@ -115,7 +118,8 @@ public final class Style {
                     match[open.pop()] = k;
                 }
             }
-            for (Function fn : f.shape().functions()) {
+
+            for (Function fn : file.shape().functions()) {
                 for (int n = c.get(fn.bodyOpen()).line() + 1; n < fn.toLine(); n++) {
                     inBody[n] = true;
                 }
@@ -134,19 +138,24 @@ public final class Style {
             int[] n = perTally;
             int from = Math.max(1, fromLine);
             int to = Math.min(toLine, lines);
+
             for (int line = from; line <= to; line++) {
                 if (!f.line(line).isBlank()) {
                     n[labelOfLine[line]]++;
                 }
             }
-            int best = 0;                                   // of equals, the lowest number
+
+            int best = 0;                                   // Of equals, the lowest number
+
             for (int line = from; line <= to; line++) {
                 int k = labelOfLine[line];
                 best = n[k] > n[best] || (n[k] == n[best] && k < best) ? k : best;
             }
+
             for (int line = from; line <= to; line++) {
                 n[labelOfLine[line]] = 0;
             }
+
             return tallies[best];
         }
 
@@ -173,6 +182,7 @@ public final class Style {
 
         private void perLine() {
             boolean[] comment = new boolean[lines + 2];
+
             for (Token t : f.tokens()) {
                 if (t.isComment()) {
                     for (int n = t.line(); n <= Math.min(t.endLine(), lines); n++) {
@@ -180,6 +190,7 @@ public final class Style {
                     }
                 }
             }
+
             for (int n = 1; n <= lines; n++) {
                 String text = f.line(n);
                 boolean blank = text.isBlank();
@@ -212,40 +223,8 @@ public final class Style {
         private void controlStatements() {
             for (int k = 0; k + 1 < c.size(); k++) {
                 Token t = c.get(k);
-                if (!t.isIdent()) {
-                    continue;
-                }
-                int body = -1;                  // the first token of the body
-                if (CONTROL.contains(t.text())) {
-                    int open = c.get(k + 1).isIdent("constexpr") ? k + 2 : k + 1;
-                    if (open >= c.size() || !c.get(open).isPunct("(") || match[open] < 0) {
-                        continue;
-                    }
-                    add(Feature.SPACE_AFTER_KEYWORD, t.line(),
-                            c.get(open - 1).end() < c.get(open).start() ? 1 : 0, 1);
-                    body = match[open] + 1;
-                    if (t.text().equals("switch") || body >= c.size()
-                            || c.get(body).isPunct(";")) {
-                        continue;               // no body, or the end of a do-while
-                    }
-                    if (t.text().equals("if")) {
-                        int first = c.get(body).isPunct("{") ? body + 1 : body;
-                        add(Feature.EARLY_EXITS, t.line(), first < c.size()
-                                && c.get(first).isIdent() && EXITS.contains(c.get(first).text())
-                                ? 1 : 0, 0);
-                    }
-                } else if (t.text().equals("else")) {
-                    if (k > 0 && c.get(k - 1).isPunct("}")) {
-                        add(Feature.CUDDLED_ELSE, t.line(),
-                                c.get(k - 1).endLine() == t.line() ? 1 : 0, 1);
-                    }
-                    if (c.get(k + 1).isIdent("if")) {
-                        continue;               // the if is counted by itself
-                    }
-                    body = k + 1;
-                } else if (t.text().equals("do")) {
-                    body = k + 1;
-                } else {
+                int body = t.isIdent() ? bodyOf(k) : -1;
+                if (body < 0) {
                     continue;
                 }
                 boolean braced = c.get(body).isPunct("{");
@@ -256,21 +235,71 @@ public final class Style {
             }
         }
 
+        /**
+         * The first token of the body that the word at k leads, or -1 when the word leads
+         * none; what is counted on the word itself is counted on the way.
+         */
+        private int bodyOf(int k) {
+            Token t = c.get(k);
+
+            if (CONTROL.contains(t.text())) {
+                return bodyAfterCondition(k);
+            }
+
+            if (t.text().equals("else")) {
+                if (k > 0 && c.get(k - 1).isPunct("}")) {
+                    add(Feature.CUDDLED_ELSE, t.line(),
+                            c.get(k - 1).endLine() == t.line() ? 1 : 0, 1);
+                }
+                return c.get(k + 1).isIdent("if") ? -1 : k + 1; // The if is counted by itself
+            }
+
+            return t.text().equals("do") ? k + 1 : -1;
+        }
+
+        /** The same for a word with a condition: if, for, while or switch. */
+        private int bodyAfterCondition(int k) {
+            Token t = c.get(k);
+            int open = c.get(k + 1).isIdent("constexpr") ? k + 2 : k + 1;
+
+            if (open >= c.size() || !c.get(open).isPunct("(") || match[open] < 0) {
+                return -1;
+            }
+
+            add(Feature.SPACE_AFTER_KEYWORD, t.line(),
+                    c.get(open - 1).end() < c.get(open).start() ? 1 : 0, 1);
+            int body = match[open] + 1;
+
+            if (t.text().equals("switch") || body >= c.size() || c.get(body).isPunct(";")) {
+                return -1;                      // No body, or the end of a do-while
+            }
+
+            if (t.text().equals("if")) {
+                int first = c.get(body).isPunct("{") ? body + 1 : body;
+                boolean exits = first < c.size() && c.get(first).isIdent()
+                        && EXITS.contains(c.get(first).text());
+                add(Feature.EARLY_EXITS, t.line(), exits ? 1 : 0, 0);
+            }
+
+            return body;
+        }
+
         // ---- comments -----------------------------------------------------------------------
 
         private void comments() {
-            for (CommentBlock b : f.shape().comments()) {
-                int line = b.fromLine();
-                add(Feature.TRAILING_COMMENTS, line, b.trailing() ? 1 : 0, 1);
-                if (b.form() != CommentBlock.Form.DOC) {
-                    add(Feature.BLOCK_COMMENTS, line, b.form() == CommentBlock.Form.BLOCK ? 1 : 0, 1);
-                    String text = b.joined();
+            for (CommentBlock block : f.shape().comments()) {
+                int line = block.fromLine();
+                add(Feature.TRAILING_COMMENTS, line, block.trailing() ? 1 : 0, 1);
+                if (block.form() != CommentBlock.Form.DOC) {
+                    boolean inBlock = block.form() == CommentBlock.Form.BLOCK;
+                    add(Feature.BLOCK_COMMENTS, line, inBlock ? 1 : 0, 1);
+                    String text = block.joined();
                     if (!text.isEmpty() && Character.isLetter(text.charAt(0))) {
                         add(Feature.LOWER_CASE_COMMENTS, line,
                                 Character.isLowerCase(text.charAt(0)) ? 1 : 0, 1);
                     }
                 }
-                if (!b.trailing() && inBody[Math.min(line, lines)]) {
+                if (!block.trailing() && inBody[Math.min(line, lines)]) {
                     add(Feature.COMMENTS_IN_BODIES, line, 1, 0);
                 }
             }
@@ -280,36 +309,40 @@ public final class Style {
 
         private void functions() {
             Set<Integer> commentedLines = new HashSet<>();
+
             for (CommentBlock b : f.shape().comments()) {
                 if (!b.trailing() && b.nextCodeLine() == b.toLine() + 1) {
                     commentedLines.add(b.nextCodeLine());
                 }
             }
+
             for (Function fn : f.shape().functions()) {
-                Tally t = majority(fn.fromLine(), fn.toLine());
+                Tally tally = majority(fn.fromLine(), fn.toLine());
                 int openLine = c.get(fn.bodyOpen()).line();
                 boolean blankInside = false;
                 for (int n = openLine + 1; n < fn.toLine(); n++) {
                     blankInside |= f.line(n).isBlank();
                 }
-                t.add(Feature.FUNCTION_BRACE_OWN_LINE, firstOnLine(fn.bodyOpen()) ? 1 : 0, 1);
+                tally.add(Feature.FUNCTION_BRACE_OWN_LINE, firstOnLine(fn.bodyOpen()) ? 1 : 0, 1);
                 if (fn.codeLines() >= PHASES_FROM) {
-                    t.add(Feature.FUNCTIONS_WITH_BLANK, blankInside ? 1 : 0, 1);
+                    tally.add(Feature.FUNCTIONS_WITH_BLANK, blankInside ? 1 : 0, 1);
                 }
-                t.add(Feature.COMMENTED_FUNCTIONS, commentedLines.contains(fn.fromLine()) ? 1 : 0, 1);
-                t.add(Feature.COMPLEX_FUNCTIONS, fn.complexity() > COMPLEX ? 1 : 0, 1);
-                t.add(Feature.EROSION, fn.complexity() > COMPLEX ? fn.mass() : 0, fn.mass());
-                t.add(Feature.DECISIONS, fn.complexity() - 1, fn.codeLines());
-                t.add(Feature.LONG_FUNCTIONS, fn.codeLines() > LONG_FUNCTION ? 1 : 0, 1);
-                t.add(Feature.DEEP_FUNCTIONS, fn.nesting() >= DEEP ? 1 : 0, 1);
-                t.add(Feature.FUNCTION_LENGTH, fn.codeLines(), 1);
-                names(fn, t);
+                boolean commented = commentedLines.contains(fn.fromLine());
+                tally.add(Feature.COMMENTED_FUNCTIONS, commented ? 1 : 0, 1);
+                tally.add(Feature.COMPLEX_FUNCTIONS, fn.complexity() > COMPLEX ? 1 : 0, 1);
+                tally.add(Feature.EROSION, fn.complexity() > COMPLEX ? fn.mass() : 0, fn.mass());
+                tally.add(Feature.DECISIONS, fn.complexity() - 1, fn.codeLines());
+                tally.add(Feature.LONG_FUNCTIONS, fn.codeLines() > LONG_FUNCTION ? 1 : 0, 1);
+                tally.add(Feature.DEEP_FUNCTIONS, fn.nesting() >= DEEP ? 1 : 0, 1);
+                tally.add(Feature.FUNCTION_LENGTH, fn.codeLines(), 1);
+                names(fn, tally);
             }
         }
 
         /** The names of a function: each identifier that begins with a small letter, once. */
-        private void names(Function fn, Tally t) {
+        private void names(Function fn, Tally tally) {
             Set<String> seen = new HashSet<>();
+
             for (int k = fn.head(); k <= fn.bodyClose(); k++) {
                 Token tok = c.get(k);
                 if (!tok.isIdent() || !Character.isLowerCase(tok.text().charAt(0))
@@ -321,15 +354,15 @@ public final class Style {
                 boolean member = k > 0 && (c.get(k - 1).isPunct(".") || pair(k - 2, "-", ">")
                         || c.get(k - 1).isPunct("::"));
                 if (call || qualifier || member || (java && javaQualifier(k) != null)) {
-                    seen.remove(tok.text());    // another use of the word may still be a name
+                    seen.remove(tok.text());    // Another use of the word may still be a name
                     continue;
                 }
                 String name = tok.text();
                 String inner = name.replaceAll("^_+|_+$", "");
-                t.add(Feature.NAME_LENGTH, name.length(), 1);
-                t.add(Feature.SHORT_NAMES, name.length() <= SHORT_NAME ? 1 : 0, 1);
-                t.add(Feature.UNDERSCORE_NAMES, inner.contains("_") ? 1 : 0, 1);
-                t.add(Feature.CAMEL_NAMES, name.matches(".*[a-z0-9][A-Z].*") ? 1 : 0, 1);
+                tally.add(Feature.NAME_LENGTH, name.length(), 1);
+                tally.add(Feature.SHORT_NAMES, name.length() <= SHORT_NAME ? 1 : 0, 1);
+                tally.add(Feature.UNDERSCORE_NAMES, inner.contains("_") ? 1 : 0, 1);
+                tally.add(Feature.CAMEL_NAMES, name.matches(".*[a-z0-9][A-Z].*") ? 1 : 0, 1);
             }
         }
 
@@ -339,27 +372,39 @@ public final class Style {
             for (int k = 0; k < c.size(); k++) {
                 Token t = c.get(k);
                 int line = t.line();
-                if ((pair(k, "&", "&") && (java || !Shapes.rvalueReference(c, k)))
-                        || pair(k, "|", "|")) {
+                if (logical(k)) {
                     boolean both = k > 0 && c.get(k - 1).isPunct(")") && k + 2 < c.size()
                             && c.get(k + 2).isPunct("(");
                     add(Feature.PARENTHESIZED_OPERANDS, line, both ? 1 : 0, 1);
                     k++;
                 } else if (t.isIdent("return") && k + 1 < c.size() && !c.get(k + 1).isPunct(";")) {
-                    int open = k + 1;
-                    boolean wrapped = c.get(open).isPunct("(") && match[open] >= 0
-                            && match[open] + 1 < c.size() && c.get(match[open] + 1).isPunct(";");
-                    add(Feature.RETURN_PARENTHESIZED, line, wrapped ? 1 : 0, 1);
+                    add(Feature.RETURN_PARENTHESIZED, line, wrapped(k + 1) ? 1 : 0, 1);
                 } else if (t.isPunct("?") && !(java && Shapes.wildcard(c, k))) {
                     add(Feature.TERNARIES, line, 1, 0);
                 } else if (t.isIdent("catch")) {
                     add(Feature.CATCH_BLOCKS, line, 1, 0);
                 } else if (t.isIdent() && NULLS.contains(t.text())) {
-                    boolean compared = pair(k - 2, "=", "=") || pair(k - 2, "!", "=")
-                            || pair(k + 1, "=", "=") || pair(k + 1, "!", "=");
-                    add(Feature.NULL_CHECKS, line, compared ? 1 : 0, 0);
+                    add(Feature.NULL_CHECKS, line, compared(k) ? 1 : 0, 0);
                 }
             }
+        }
+
+        /** Whether {@code &&} or {@code ||} stands at k, and no rvalue reference of C++. */
+        private boolean logical(int k) {
+            return (pair(k, "&", "&") && (java || !Shapes.rvalueReference(c, k)))
+                    || pair(k, "|", "|");
+        }
+
+        /** Whether the value at {@code open} stands in parentheses up to its semicolon. */
+        private boolean wrapped(int open) {
+            return c.get(open).isPunct("(") && match[open] >= 0
+                    && match[open] + 1 < c.size() && c.get(match[open] + 1).isPunct(";");
+        }
+
+        /** Whether {@code ==} or {@code !=} stands on either side of the token at k. */
+        private boolean compared(int k) {
+            return pair(k - 2, "=", "=") || pair(k - 2, "!", "=")
+                    || pair(k + 1, "=", "=") || pair(k + 1, "!", "=");
         }
 
         // ---- namespaces and packages --------------------------------------------------------
@@ -367,6 +412,7 @@ public final class Style {
         private void qualifiers() {
             Map<String, Integer> written = new LinkedHashMap<>();
             Map<String, Integer> outer = new LinkedHashMap<>();
+
             for (int k = 0; k < c.size(); k++) {
                 Token t = c.get(k);
                 if (java && (t.isIdent("import") || t.isIdent("package")) && firstOnLine(k)) {
@@ -390,10 +436,13 @@ public final class Style {
                     outer.merge(t.text() + "." + c.get(k + 2).text(), 1, Integer::sum);
                 }
             }
+
             Tally whole = majority(1, lines);
+
             for (int n : written.values()) {
                 whole.add(Feature.REPEATED_QUALIFIER, n > REPEATED ? 1 : 0, 1);
             }
+
             for (int n : outer.values()) {
                 whole.add(Feature.REPEATED_OUTER_NAMES, n > REPEATED ? n : 0, n);
             }
@@ -410,6 +459,7 @@ public final class Style {
                     || !c.get(k + 2).isIdent() || (k > 0 && c.get(k - 1).isPunct("."))) {
                 return false;
             }
+
             String first = c.get(k).text();
             String second = c.get(k + 2).text();
             boolean called = k + 3 < c.size() && c.get(k + 3).isPunct("(");
@@ -424,10 +474,12 @@ public final class Style {
          */
         private String cppQualifier(int k) {
             Token t = c.get(k);
+
             if (!t.isIdent() || inHead[k] || k + 1 >= c.size() || !c.get(k + 1).isPunct("::")
                     || (k > 0 && c.get(k - 1).isPunct("::"))) {
                 return null;
             }
+
             return t.text();
         }
 
@@ -440,9 +492,11 @@ public final class Style {
             if (k > 0 && c.get(k - 1).isPunct(".")) {
                 return null;
             }
+
             StringBuilder b = new StringBuilder();
             int parts = 0;
             int at = k;
+
             while (at + 1 < c.size() && c.get(at).isIdent() && c.get(at + 1).isPunct(".")
                     && Character.isLowerCase(c.get(at).text().charAt(0))
                     && !KEYWORDS.contains(c.get(at).text())) {
@@ -450,6 +504,7 @@ public final class Style {
                 parts++;
                 at += 2;
             }
+
             boolean type = at < c.size() && c.get(at).isIdent()
                     && Character.isUpperCase(c.get(at).text().charAt(0));
             return parts >= 2 && type ? b.toString() : null;

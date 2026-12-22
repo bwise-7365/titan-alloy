@@ -36,26 +36,40 @@ public record Difference(Feature feature, double effect, Level level) {
     public static final int FEW = 30;
     public static final int FEW_LINES = 300;
 
-    public static Difference between(Feature f, Tally code, Tally reference) {
-        double few = f.kind() == Feature.Kind.RATE ? FEW_LINES : FEW;
-        if (code.base(f) < few || reference.base(f) < few) {
-            return new Difference(f, Double.NaN, Level.TOO_FEW);
+    public static Difference between(Feature feature, Tally code, Tally reference) {
+        double few = feature.kind() == Feature.Kind.RATE ? FEW_LINES : FEW;
+
+        if (code.base(feature) < few || reference.base(feature) < few) {
+            return new Difference(feature, Double.NaN, Level.TOO_FEW);
         }
+
         double effect;
         double[] marks;
-        if (f.kind() == Feature.Kind.SHARE) {
-            effect = 2 * Math.asin(Math.sqrt(share(code, f)))
-                    - 2 * Math.asin(Math.sqrt(share(reference, f)));
+
+        if (feature.kind() == Feature.Kind.SHARE) {
+            effect = 2 * Math.asin(Math.sqrt(share(code, feature)))
+                    - 2 * Math.asin(Math.sqrt(share(reference, feature)));
             marks = new double[] {0.2, 0.5, 0.8};
         } else {
-            effect = Math.log((code.hits(f) + 0.5) / code.base(f))
-                    - Math.log((reference.hits(f) + 0.5) / reference.base(f));
+            effect = Math.log((code.hits(feature) + 0.5) / code.base(feature))
+                    - Math.log((reference.hits(feature) + 0.5) / reference.base(feature));
             marks = new double[] {Math.log(1.25), Math.log(1.5), Math.log(2)};
         }
+
         double size = Math.abs(effect);
-        Level level = size < marks[0] ? Level.SAME : size < marks[1] ? Level.SLIGHT
-                : size < marks[2] ? Level.CLEAR : Level.STRONG;
-        return new Difference(f, effect, level);
+        Level level;
+
+        if (size < marks[0]) {
+            level = Level.SAME;
+        } else if (size < marks[1]) {
+            level = Level.SLIGHT;
+        } else if (size < marks[2]) {
+            level = Level.CLEAR;
+        } else {
+            level = Level.STRONG;
+        }
+
+        return new Difference(feature, effect, level);
     }
 
     private static double share(Tally t, Feature f) {
@@ -64,7 +78,10 @@ public record Difference(Feature feature, double effect, Level level) {
 
     /** "strongly more", "clearly less", "the same" or "too few to compare". */
     public String words() {
-        return level == Level.TOO_FEW || level == Level.SAME ? level.words()
-                : level.words() + (effect > 0 ? " more" : " less");
+        if (level == Level.TOO_FEW || level == Level.SAME) {
+            return level.words();
+        }
+
+        return level.words() + (effect > 0 ? " more" : " less");
     }
 }

@@ -47,13 +47,15 @@ public record Profile(String project, String language, String asOf, String revis
     /** The sum of several profiles' rule counts. */
     public static Map<String, double[]> sumRules(List<Profile> profiles) {
         Map<String, double[]> all = new LinkedHashMap<>();
-        for (Profile p : profiles) {
-            p.rules().forEach((rule, c) -> {
+
+        for (Profile profile : profiles) {
+            profile.rules().forEach((rule, c) -> {
                 double[] sum = all.computeIfAbsent(rule, k -> new double[2]);
                 sum[0] += c[0];
                 sum[1] += c[1];
             });
         }
+
         return all;
     }
 
@@ -64,14 +66,16 @@ public record Profile(String project, String language, String asOf, String revis
         Tally[] one = {tally};
         int files = 0;
         long lines = 0;
-        for (SourceFile f : corpus.inScope()) {
-            if (f.test()) {
+
+        for (SourceFile file : corpus.inScope()) {
+            if (file.test()) {
                 continue;
             }
-            Style.count(f, java, line -> 0, one);
+            Style.count(file, java, line -> 0, one);
             files++;
-            lines += nonBlankLines(f);
+            lines += nonBlankLines(file);
         }
+
         return new Profile(project, java ? "java" : "cpp", asOf, revision, files, lines, tally);
     }
 
@@ -82,19 +86,25 @@ public record Profile(String project, String language, String asOf, String revis
         return all;
     }
 
-    public static long nonBlankLines(SourceFile f) {
+    public static long nonBlankLines(SourceFile file) {
         long n = 0;
-        for (int line = 1; line <= f.shape().lines(); line++) {
-            n += f.line(line).isBlank() ? 0 : 1;
+        for (int line = 1; line <= file.shape().lines(); line++) {
+            n += file.line(line).isBlank() ? 0 : 1;
         }
         return n;
     }
 
     /** Where the profile came from, in a few words. */
     public String label() {
-        return project + (asOf.equals("now") ? " as it stands" : asOf.equals(AI_LINES)
-                ? ", the lines recorded as AI-written" : " as of " + asOf) + " ("
-                + (language.equals("java") ? "Java" : "C++") + ", " + files + " files, " + lines
-                + " lines)";
+        String part = " as of " + asOf;
+
+        if (asOf.equals("now")) {
+            part = " as it stands";
+        } else if (asOf.equals(AI_LINES)) {
+            part = ", the lines recorded as AI-written";
+        }
+
+        return project + part + " (" + (language.equals("java") ? "Java" : "C++") + ", " + files
+                + " files, " + lines + " lines)";
     }
 }

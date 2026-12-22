@@ -51,11 +51,14 @@ public record SourceFile(String path, String text, List<Token> tokens, List<Toke
         if (number < 1 || number > lineStarts.length) {
             return "";
         }
+
         int from = lineStarts[number - 1];
         int to = number < lineStarts.length ? lineStarts[number] : text.length();
+
         while (to > from && (text.charAt(to - 1) == '\n' || text.charAt(to - 1) == '\r')) {
             to--;
         }
+
         return text.substring(from, to);
     }
 
@@ -63,6 +66,7 @@ public record SourceFile(String path, String text, List<Token> tokens, List<Toke
     public int lineOf(int offset) {
         int lo = 0;
         int hi = lineStarts.length - 1;
+
         while (lo < hi) {
             int mid = (lo + hi + 1) >>> 1;
             if (lineStarts[mid] <= offset) {
@@ -71,6 +75,7 @@ public record SourceFile(String path, String text, List<Token> tokens, List<Toke
                 hi = mid - 1;
             }
         }
+
         return lo + 1;
     }
 
@@ -80,6 +85,7 @@ public record SourceFile(String path, String text, List<Token> tokens, List<Toke
                 return true;
             }
         }
+
         String start = text.substring(0, Math.min(512, text.length())).toLowerCase(Locale.ROOT);
         return GENERATED_MARKERS.stream().anyMatch(start::contains);
     }
@@ -88,11 +94,13 @@ public record SourceFile(String path, String text, List<Token> tokens, List<Toke
         int lines = Shapes.countLines(text);
         int[] starts = new int[Math.max(lines, 1)];
         int n = 1;
+
         for (int k = 0; k < text.length() && n < starts.length; k++) {
             if (text.charAt(k) == '\n') {
                 starts[n++] = k + 1;
             }
         }
+
         return starts;
     }
 }

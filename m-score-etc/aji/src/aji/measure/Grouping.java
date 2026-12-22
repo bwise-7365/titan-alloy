@@ -3,9 +3,11 @@ package aji.measure;
 import aji.model.FileNode;
 import aji.model.SystemModel;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * How files are grouped for the measures that work on groups: by folder (the parent
@@ -18,8 +20,8 @@ import java.util.Map;
 public enum Grouping {
     FOLDER, COMPONENT, TOP, LAYER;
 
-    private static final java.util.Set<String> LAYOUT_FOLDERS =
-            java.util.Set.of("include", "src", "source", "test", "tests");
+    private static final Set<String> LAYOUT_FOLDERS =
+            Set.of("include", "src", "source", "test", "tests");
 
     public static Grouping parse(String s) {
         try {
@@ -35,9 +37,9 @@ public enum Grouping {
     }
 
     /** The group of every file, in the order of the model's files. */
-    public Map<String, String> of(SystemModel m) {
+    public Map<String, String> of(SystemModel model) {
         Map<String, String> groups = new LinkedHashMap<>();
-        for (FileNode f : m.files()) {
+        for (FileNode f : model.files()) {
             groups.put(f.id(), groupOf(f));
         }
         return groups;
@@ -52,7 +54,7 @@ public enum Grouping {
             }
             case COMPONENT -> {
                 String[] parts = id.split("/");
-                int end = parts.length - 1;   // the folders are parts[0 .. end-1]
+                int end = parts.length - 1;   // The folders are parts[0 .. end-1]
                 int cut = end;
                 for (int k = 0; k < end; k++) {
                     if (LAYOUT_FOLDERS.contains(parts[k].toLowerCase(Locale.ROOT))) {
@@ -71,7 +73,7 @@ public enum Grouping {
                         }
                     }
                 }
-                String g = String.join("/", java.util.Arrays.copyOfRange(parts, 0, cut));
+                String g = String.join("/", Arrays.copyOfRange(parts, 0, cut));
                 yield g.isEmpty() ? "(root)" : g;
             }
             case TOP -> {

@@ -3,13 +3,13 @@ package aji.slop.rules;
 import aji.lex.Token;
 import aji.shape.CommentBlock;
 import aji.shape.SourceFile;
-import aji.slop.Comments;
-import aji.slop.Edits;
 import aji.slop.Finding;
 import aji.slop.Fix;
 import aji.slop.Rule;
 import aji.slop.Rules;
-import aji.slop.Words;
+import aji.slop.edits.Comments;
+import aji.slop.edits.Edits;
+import aji.text.Words;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -68,6 +68,7 @@ public final class RestatingComment implements Rule {
         double overlap = Rule.option(context, INFO.id(), "overlap", OVERLAP);
         double share = Rule.option(context, INFO.id(), "share", SHARE);
         List<Restated> found = new ArrayList<>();
+
         for (CommentBlock block : file.shape().comments()) {
             if (candidate(block, maxLength) && Comments.bodyAt(file, block.fromLine()) != null) {
                 Restated r = restated(file, block);
@@ -76,10 +77,13 @@ public final class RestatingComment implements Rule {
                 }
             }
         }
+
         int codeLines = file.shape().codeLines();
+
         if (found.isEmpty() || found.size() <= share * codeLines) {
             return;
         }
+
         for (Restated r : found) {
             String why = String.format(Locale.ROOT, "it says what the statement below it does:"
                             + " %d of its %d words are in that statement (%s)", r.held().size(),
@@ -100,6 +104,7 @@ public final class RestatingComment implements Rule {
                 || block.nextCodeLine() != block.toLine() + 1) {
             return false;
         }
+
         String text = words(block);
         return !text.isEmpty() && text.length() <= maxLength
                 && Words.restatingVerb(text) != null && !CODE_CHARACTER.matcher(text).find()
@@ -121,8 +126,15 @@ public final class RestatingComment implements Rule {
         words.removeIf(Words.STOP_WORDS::contains);
 
         List<Token> statement = Comments.statement(file, block.nextCodeLine());
-        String source = statement.isEmpty() ? "" : file.text().substring(statement.get(0).start(),
-                statement.get(statement.size() - 1).end());
+        String source;
+
+        if (statement.isEmpty()) {
+            source = "";
+        } else {
+            source = file.text().substring(statement.get(0).start(),
+                    statement.get(statement.size() - 1).end());
+        }
+
         List<String> names = new ArrayList<>();
         boolean call = false;
         for (int k = 0; k < statement.size(); k++) {
@@ -153,19 +165,28 @@ public final class RestatingComment implements Rule {
         if (names.stream().anyMatch(n -> Words.sameWord(base, n))) {
             return true;
         }
+
         for (String stand : Words.RESTATING.get(base)) {
             boolean held = switch (stand) {
                 case "=" -> ASSIGNMENT.matcher(source).find();
                 case "(" -> call;
-                default -> Character.isLetter(stand.charAt(0))
-                        ? names.stream().anyMatch(n -> n.equals(stand)
-                        || (stand.length() >= 4 && n.startsWith(stand)))
-                        : source.contains(stand);
+                default -> stands(stand, names, source);
             };
             if (held) {
                 return true;
             }
         }
+
         return false;
+    }
+
+    /** Whether a word is one of the names or the beginning of one, or a sign is in the source. */
+    private static boolean stands(String stand, List<String> names, String source) {
+        if (!Character.isLetter(stand.charAt(0))) {
+            return source.contains(stand);
+        }
+
+        return names.stream().anyMatch(n -> n.equals(stand)
+                || (stand.length() >= 4 && n.startsWith(stand)));
     }
 }

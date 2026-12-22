@@ -8,8 +8,10 @@ import aji.spec.Language;
 import aji.spec.LayerRule;
 import aji.spec.ProjectSpec;
 import aji.spec.Settings;
+
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
+import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.xml.sax.SAXException;
@@ -21,12 +23,18 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 /**
  * Reads the two input formats and writes the dependency model.
@@ -48,17 +56,22 @@ public final class XmlFiles {
         Element root = parse(p).getDocumentElement();
         expect(root, "system", p);
         List<FileNode> files = new ArrayList<>();
+
         for (Element e : children(root, "file")) {
             String layer = e.getAttribute("layer");
             files.add(new FileNode(required(e, "id", p),
                     layer.isBlank() ? FileNode.UNASSIGNED : integer(layer, "layer", p)));
         }
+
         List<String> tests = new ArrayList<>();
+
         for (Element e : children(root, "test")) {
             tests.add(required(e, "id", p));
         }
+
         Set<Dep> deps = new LinkedHashSet<>();
         Set<Dep> testDeps = new LinkedHashSet<>();
+
         for (Element e : children(root, "dep")) {
             String from = required(e, "from", p);
             String to = required(e, "to", p);
@@ -66,10 +79,13 @@ public final class XmlFiles {
                 ("true".equals(e.getAttribute("test")) ? testDeps : deps).add(new Dep(from, to));
             }
         }
+
         Map<Integer, String> names = new TreeMap<>();
+
         for (Element e : children(root, "layer")) {
             names.put(integer(required(e, "number", p), "number", p), e.getAttribute("name"));
         }
+
         try {
             return new SystemModel(root.getAttribute("name"), files, deps, names, tests, testDeps);
         } catch (IllegalArgumentException ex) {
@@ -83,24 +99,21 @@ public final class XmlFiles {
         Path base = p.toAbsolutePath().getParent();
         Path projectRoot = base.resolve(required(root, "root", p)).normalize();
         Language language;
+
         try {
             language = Language.parse(required(root, "language", p));
         } catch (IllegalArgumentException ex) {
             throw new IOException(p + ": " + ex.getMessage(), ex);
         }
+
         List<String> sources = new ArrayList<>();
         children(root, "source").forEach(e -> sources.add(e.getAttribute("dir")));
         List<String> includes = new ArrayList<>();
         children(root, "include").forEach(e -> includes.add(e.getAttribute("dir")));
-        List<Glob> excludes = new ArrayList<>();
-        for (Element e : children(root, "exclude")) {
-            excludes.add(Glob.of(required(e, "glob", p)));
-        }
-        List<Glob> tests = new ArrayList<>();
-        for (Element e : children(root, "tests")) {
-            tests.add(Glob.of(required(e, "glob", p)));
-        }
+        List<Glob> excludes = globs(root, "exclude", p);
+        List<Glob> tests = globs(root, "tests", p);
         List<LayerRule> layers = new ArrayList<>();
+
         for (Element e : children(root, "layer")) {
             List<Glob> globs = new ArrayList<>();
             for (Element g : children(e, "path")) {
@@ -112,10 +125,17 @@ public final class XmlFiles {
             layers.add(new LayerRule(integer(required(e, "number", p), "number", p),
                     e.getAttribute("name"), globs));
         }
+
         String name = root.getAttribute("name");
+
         if (name.isBlank()) {
-            name = projectRoot.getFileName() == null ? "project" : projectRoot.getFileName().toString();
+            if (projectRoot.getFileName() == null) {
+                name = "project";
+            } else {
+                name = projectRoot.getFileName().toString();
+            }
         }
+
         boolean defaults = !"false".equalsIgnoreCase(root.getAttribute("default-excludes").trim());
         return new ProjectSpec(name, projectRoot, language, sources, includes, excludes, defaults,
                 tests, layers, settings(root, p));
@@ -123,113 +143,147 @@ public final class XmlFiles {
 
     /** The lines of a project file that serve the findings and the share of AI-written code. */
     private static Settings settings(Element root, Path p) throws IOException {
-        List<Glob> generated = new ArrayList<>();
-        for (Element e : children(root, "generated")) {
-            generated.add(Glob.of(required(e, "glob", p)));
-        }
-        List<Glob> vendored = new ArrayList<>();
-        for (Element e : children(root, "vendored")) {
-            vendored.add(Glob.of(required(e, "glob", p)));
-        }
-        List<Glob> entries = new ArrayList<>();
-        for (Element e : children(root, "entry")) {
-            entries.add(Glob.of(required(e, "glob", p)));
-        }
+        List<Glob> generated = globs(root, "generated", p);
+        List<Glob> vendored = globs(root, "vendored", p);
+        List<Glob> entries = globs(root, "entry", p);
         String adopted = "";
         List<String> ai = new ArrayList<>();
+
         for (Element e : children(root, "provenance")) {
             if (!e.getAttribute("adopted").isBlank()) {
-                adopted = e.getAttribute("adopted").trim();
-                try {
-                    java.time.LocalDate.parse(adopted);
-                } catch (java.time.format.DateTimeParseException ex) {
-                    throw new IOException(p + ": adopted=\"" + adopted
-                            + "\" is not a date of the form 2026-08-01", ex);
-                }
+                adopted = date(e.getAttribute("adopted").trim(), p);
             }
             if (!e.getAttribute("ai").isBlank()) {
-                String pattern = e.getAttribute("ai").trim();
-                try {
-                    java.util.regex.Pattern.compile(pattern);
-                } catch (java.util.regex.PatternSyntaxException ex) {
-                    throw new IOException(p + ": ai=\"" + pattern + "\" is not a regular expression", ex);
-                }
-                ai.add(pattern);
+                ai.add(pattern(e.getAttribute("ai").trim(), p));
             }
         }
+
         List<Settings.RuleSetting> rules = new ArrayList<>();
+
         for (Element e : children(root, "rule")) {
-            String id = required(e, "id", p);
-            Boolean enabled = null;
-            Map<String, String> options = new java.util.LinkedHashMap<>();
-            org.w3c.dom.NamedNodeMap attributes = e.getAttributes();
-            for (int k = 0; k < attributes.getLength(); k++) {
-                String key = attributes.item(k).getNodeName();
-                String value = attributes.item(k).getNodeValue().trim();
-                if (key.equals("enabled")) {
-                    if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) {
-                        throw new IOException(p + ": <rule id=\"" + id
-                                + "\"> has enabled=\"" + value + "\"; use true or false");
-                    }
-                    enabled = value.equalsIgnoreCase("true");
-                } else if (!key.equals("id")) {
-                    options.put(key, value);
+            rules.add(rule(e, p));
+        }
+
+        return new Settings(generated, vendored, entries, adopted, ai, rules,
+                files(root, "baseline", p), files(root, "ai-profile", p));
+    }
+
+    /** The patterns that the elements of one name give, each in its attribute glob. */
+    private static List<Glob> globs(Element root, String tag, Path p) throws IOException {
+        List<Glob> globs = new ArrayList<>();
+        for (Element e : children(root, tag)) {
+            globs.add(Glob.of(required(e, "glob", p)));
+        }
+        return globs;
+    }
+
+    /**
+     * The files that the elements of one name give, each in its attribute file; a relative
+     * path starts at the folder of the project file.
+     */
+    private static List<String> files(Element root, String tag, Path p) throws IOException {
+        List<String> files = new ArrayList<>();
+
+        for (Element e : children(root, tag)) {
+            Path file = Path.of(required(e, "file", p));
+            Path folder = p.toAbsolutePath().getParent();
+            files.add((file.isAbsolute() || folder == null ? file : folder.resolve(file))
+                    .normalize().toString());
+        }
+
+        return files;
+    }
+
+    /** The date as given, once it is found to be one. */
+    private static String date(String adopted, Path p) throws IOException {
+        try {
+            LocalDate.parse(adopted);
+        } catch (DateTimeParseException ex) {
+            throw new IOException(p + ": adopted=\"" + adopted
+                    + "\" is not a date of the form 2026-08-01", ex);
+        }
+
+        return adopted;
+    }
+
+    /** The regular expression as given, once it is found to be one. */
+    private static String pattern(String pattern, Path p) throws IOException {
+        try {
+            Pattern.compile(pattern);
+        } catch (PatternSyntaxException ex) {
+            throw new IOException(p + ": ai=\"" + pattern + "\" is not a regular expression", ex);
+        }
+
+        return pattern;
+    }
+
+    /** One rule element: its identifier, whether it is on, and its options. */
+    private static Settings.RuleSetting rule(Element e, Path p) throws IOException {
+        String id = required(e, "id", p);
+        Boolean enabled = null;
+        Map<String, String> options = new LinkedHashMap<>();
+        NamedNodeMap attributes = e.getAttributes();
+
+        for (int k = 0; k < attributes.getLength(); k++) {
+            String key = attributes.item(k).getNodeName();
+            String value = attributes.item(k).getNodeValue().trim();
+            if (key.equals("enabled")) {
+                if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) {
+                    throw new IOException(p + ": <rule id=\"" + id
+                            + "\"> has enabled=\"" + value + "\"; use true or false");
                 }
+                enabled = value.equalsIgnoreCase("true");
+            } else if (!key.equals("id")) {
+                options.put(key, value);
             }
-            rules.add(new Settings.RuleSetting(id, enabled, options));
         }
-        List<String> baselines = new ArrayList<>();
-        for (Element e : children(root, "baseline")) {
-            Path file = Path.of(required(e, "file", p));
-            Path folder = p.toAbsolutePath().getParent();
-            baselines.add((file.isAbsolute() || folder == null ? file : folder.resolve(file))
-                    .normalize().toString());
-        }
-        List<String> aiProfiles = new ArrayList<>();
-        for (Element e : children(root, "ai-profile")) {
-            Path file = Path.of(required(e, "file", p));
-            Path folder = p.toAbsolutePath().getParent();
-            aiProfiles.add((file.isAbsolute() || folder == null ? file : folder.resolve(file))
-                    .normalize().toString());
-        }
-        return new Settings(generated, vendored, entries, adopted, ai, rules, baselines,
-                aiProfiles);
+
+        return new Settings.RuleSetting(id, enabled, options);
     }
 
     /** Writes a model in the {@code <system>} format, sorted so that runs can be compared. */
-    public static void writeSystem(SystemModel m, Path out, String comment) throws IOException {
+    public static void writeSystem(SystemModel model, Path out, String comment) throws IOException {
         StringBuilder b = new StringBuilder();
         b.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+
         if (comment != null && !comment.isBlank()) {
             b.append("<!-- ").append(comment.replace("--", "- -")).append(" -->\n");
         }
-        b.append("<system name=\"").append(esc(m.name())).append("\">\n");
-        m.layerNames().forEach((k, v) -> b.append("  <layer number=\"").append(k)
+
+        b.append("<system name=\"").append(esc(model.name())).append("\">\n");
+        model.layerNames().forEach((k, v) -> b.append("  <layer number=\"").append(k)
                 .append("\" name=\"").append(esc(v)).append("\"/>\n"));
-        List<FileNode> files = new ArrayList<>(m.files());
-        files.sort((x, y) -> x.layer() != y.layer() ? Integer.compare(x.layer(), y.layer())
-                : x.id().compareTo(y.id()));
+        List<FileNode> files = new ArrayList<>(model.files());
+        files.sort(Comparator.comparingInt(FileNode::layer).thenComparing(FileNode::id));
+
         for (FileNode f : files) {
             b.append("  <file id=\"").append(esc(f.id())).append("\" layer=\"").append(f.layer())
                     .append("\"/>\n");
         }
-        List<Dep> deps = new ArrayList<>(m.deps());
+
+        List<Dep> deps = new ArrayList<>(model.deps());
         deps.sort(Dep.ORDER);
+
         for (Dep d : deps) {
             b.append("  <dep from=\"").append(esc(d.from())).append("\" to=\"").append(esc(d.to()))
                     .append("\"/>\n");
         }
-        List<String> tests = new ArrayList<>(m.tests());
+
+        List<String> tests = new ArrayList<>(model.tests());
         tests.sort(null);
+
         for (String t : tests) {
             b.append("  <test id=\"").append(esc(t)).append("\"/>\n");
         }
-        List<Dep> testDeps = new ArrayList<>(m.testDeps());
+
+        List<Dep> testDeps = new ArrayList<>(model.testDeps());
         testDeps.sort(Dep.ORDER);
+
         for (Dep d : testDeps) {
             b.append("  <dep from=\"").append(esc(d.from())).append("\" to=\"").append(esc(d.to()))
                     .append("\" test=\"true\"/>\n");
         }
+
         b.append("</system>\n");
         Files.writeString(out, b.toString(), StandardCharsets.UTF_8);
     }
@@ -254,19 +308,22 @@ public final class XmlFiles {
 
     private static void expect(Element root, String tag, Path p) throws IOException {
         if (!root.getTagName().equals(tag)) {
-            throw new IOException(p + ": expected <" + tag + ">, found <" + root.getTagName() + ">");
+            throw new IOException(p + ": expected <" + tag + ">, found <" + root.getTagName()
+                    + ">");
         }
     }
 
     private static List<Element> children(Element parent, String tag) {
         List<Element> out = new ArrayList<>();
         NodeList nodes = parent.getChildNodes();
+
         for (int k = 0; k < nodes.getLength(); k++) {
             Node n = nodes.item(k);
             if (n instanceof Element e && e.getTagName().equals(tag)) {
                 out.add(e);
             }
         }
+
         return out;
     }
 

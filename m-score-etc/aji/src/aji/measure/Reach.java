@@ -7,6 +7,7 @@ import aji.model.SystemModel;
 
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -79,25 +80,37 @@ public record Reach(int files, long ccd, int levels, List<Count> heaviest, List<
         return of(m, false);
     }
 
-    private static Reach of(SystemModel m, boolean full) {
-        IndexedGraph g = IndexedGraph.of(m);
+    private static Reach of(SystemModel model, boolean full) {
+        IndexedGraph g = IndexedGraph.of(model);
         int n = g.size();
         BitSet[] reach = Graphs.reach(g.out());
         long ccd = Graphs.cumulativeDependency(reach);
-        int levels = n == 0 ? 0 : Graphs.derivedLayers(m).values().stream()
-                .mapToInt(Integer::intValue).max().orElse(0);
+        int levels;
+
+        if (n == 0) {
+            levels = 0;
+        } else {
+            levels = Graphs.derivedLayers(model).values().stream().mapToInt(Integer::intValue).max()
+                    .orElse(0);
+        }
+
+        // The trials of moves need the grade alone.
         if (!full) {
             return new Reach(n, ccd, levels, List.of(), List.of(), List.of());
         }
+
         int[] reaches = new int[n];
         int[] reachedBy = new int[n];
+
         for (int a = 0; a < n; a++) {
             reaches[a] = reach[a].cardinality();
             for (int b = reach[a].nextSetBit(0); b >= 0; b = reach[a].nextSetBit(b + 1)) {
                 reachedBy[b]++;
             }
         }
+
         List<Cut> cuts = new ArrayList<>();
+
         for (int a = 0; a < n; a++) {
             for (int b : g.out()[a]) {
                 // Only a dependency on the boundary of a's reach can change the closure:
@@ -105,14 +118,15 @@ public record Reach(int files, long ccd, int levels, List<Count> heaviest, List<
                 if (reachedOtherwise(g.out(), reach, a, b)) {
                     continue;
                 }
-                long after = Graphs.cumulativeDependency(Graphs.reach(Graphs.without(g.out(), a, b)));
+                long after = Graphs.cumulativeDependency(Graphs.reach(Graphs.without(g.out(), a,
+                        b)));
                 if (after < ccd) {
                     cuts.add(new Cut(new Dep(g.ids().get(a), g.ids().get(b)), after));
                 }
             }
         }
-        cuts.sort((x, y) -> x.ccdAfter() != y.ccdAfter() ? Long.compare(x.ccdAfter(), y.ccdAfter())
-                : Dep.ORDER.compare(x.dep(), y.dep()));
+
+        cuts.sort(Comparator.comparingLong(Cut::ccdAfter).thenComparing(Cut::dep, Dep.ORDER));
         return new Reach(n, ccd, levels, top(g, reaches, 2), top(g, reachedBy, 2),
                 cuts.subList(0, Math.min(LISTED, cuts.size())));
     }
@@ -129,29 +143,33 @@ public record Reach(int files, long ccd, int levels, List<Count> heaviest, List<
                 return true;
             }
         }
+
         return false;
     }
 
     /** The files with the largest counts, at least {@code atLeast}, ties by name. */
     private static List<Count> top(IndexedGraph g, int[] count, int atLeast) {
         List<Count> all = new ArrayList<>();
+
         for (int a = 0; a < count.length; a++) {
             if (count[a] >= atLeast) {
                 all.add(new Count(g.ids().get(a), count[a]));
             }
         }
-        all.sort((x, y) -> x.count() != y.count() ? Integer.compare(y.count(), x.count())
-                : x.file().compareTo(y.file()));
+
+        all.sort(Comparator.comparingInt((Count c) -> -c.count()).thenComparing(Count::file));
         return all.subList(0, Math.min(LISTED, all.size()));
     }
 
     /** The cuts as moves, in the order of the list. */
     public List<Move> moves() {
         List<Move> moves = new ArrayList<>();
+
         for (Cut c : cuts) {
             moves.add(new Move(Move.Kind.CUT, c.dep().from(), c.dep().to(), "reach",
                     "CCD " + ccd + " -> " + c.ccdAfter()));
         }
+
         return moves;
     }
 

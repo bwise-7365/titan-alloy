@@ -26,10 +26,10 @@
      layer below the others. The module descriptors in modules/ are not source code of
      the engine and are left out as well. -->
 <aji-project name="hexkrieg" root="../../../../HexKrieg" language="java">
-  <!-- No AI tool was used on the Java and C++ in ghub-per before 1 July 2026 (Ben,
-       4 December 2026). aji reads the date when the provenance is asked for. -->
+  <!-- No AI tool was used on the Java and C++ in ghub-per before 1 July 2026, by
+       Dr. Wise's statement. aji reads the date when the provenance is asked for. -->
   <provenance adopted="2026-07-01"/>
-  <!-- The style of this project is compared with Ben's own older Java (README Section 13). -->
+  <!-- The style of this project is compared with Dr. Wise's own older Java (README Section 14). -->
   <baseline file="../baselines/fluffy-robot.profile.csv"/>
   <!-- The other side of the estimate: lines that git records as AI-written, taken from
        other projects, so that the trial of the estimate on this one is a fair one. -->

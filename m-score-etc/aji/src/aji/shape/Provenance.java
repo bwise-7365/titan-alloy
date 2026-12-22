@@ -65,17 +65,21 @@ public record Provenance(Map<String, byte[]> labels, String source, List<String>
                                      List<String> notes, int conflicts,
                                      Map<String, int[]> commitOf, List<Commit> commits) {
         List<Integer> order = new ArrayList<>();
+
         for (int k = 0; k < commits.size(); k++) {
             order.add(k);
         }
+
         order.sort(Comparator.comparingLong((Integer k) -> commits.get(k).time())
                 .thenComparing(k -> commits.get(k).id()));
-        int[] placed = new int[commits.size() + 1];         // old number to new number
+        int[] placed = new int[commits.size() + 1];         // Old number to new number
         List<Commit> sorted = new ArrayList<>();
+
         for (int k = 0; k < order.size(); k++) {
             placed[order.get(k) + 1] = k + 1;
             sorted.add(commits.get(order.get(k)));
         }
+
         Map<String, int[]> renumbered = new HashMap<>();
         commitOf.forEach((file, of) -> {
             int[] out = new int[of.length];
@@ -101,6 +105,7 @@ public record Provenance(Map<String, byte[]> labels, String source, List<String>
                 }
             }
         }
+
         return false;
     }
 
@@ -113,5 +118,14 @@ public record Provenance(Map<String, byte[]> labels, String source, List<String>
     public int commit(String file, int line) {
         int[] of = commitOf.get(file);
         return of == null || line < 1 || line > of.length ? -1 : of[line - 1] - 1;
+    }
+
+    /** The word that the tables use for a label, with the word to use where nothing is recorded. */
+    public static String word(byte label, String none) {
+        return switch (label) {
+            case AI -> "ai";
+            case PERSON -> "person";
+            default -> none;
+        };
     }
 }

@@ -29,6 +29,7 @@ public record Module(int layer, List<String> files) {
     public String directory() {
         String first = files.get(0);
         int end = first.length();
+
         for (String f : files) {
             int k = 0;
             while (k < end && k < f.length() && f.charAt(k) == first.charAt(k)) {
@@ -36,6 +37,7 @@ public record Module(int layer, List<String> files) {
             }
             end = k;
         }
+
         int slash = first.substring(0, end).lastIndexOf('/');
         return slash < 0 ? "" : first.substring(0, slash + 1);
     }
@@ -48,12 +50,14 @@ public record Module(int layer, List<String> files) {
     public Map<String, List<String>> folders() {
         String dir = directory();
         Map<String, List<String>> folders = new TreeMap<>();
+
         for (String f : files) {
             String rest = f.substring(dir.length());
             int s = rest.indexOf('/');
             folders.computeIfAbsent(s < 0 ? "" : rest.substring(0, s + 1), k -> new ArrayList<>())
                     .add(f);
         }
+
         return folders;
     }
 
@@ -66,15 +70,18 @@ public record Module(int layer, List<String> files) {
         if (files.size() == 1) {
             return files.get(0);
         }
+
         String dir = directory();
         List<String> subdirs = new ArrayList<>(folders().keySet());
         boolean direct = subdirs.remove("");
         String where = dir.isEmpty() ? "(root)/" : dir;
+
         if (!subdirs.isEmpty() && subdirs.size() <= 4) {
             where += "{" + String.join(", ", subdirs) + (direct ? ", files" : "") + "}";
         } else {
             where += "*";
         }
+
         return where + " [" + files.size() + " files]";
     }
 }

@@ -2,13 +2,13 @@ package aji.slop.rules;
 
 import aji.shape.CommentBlock;
 import aji.shape.SourceFile;
-import aji.slop.Comments;
-import aji.slop.Edits;
 import aji.slop.Finding;
 import aji.slop.Fix;
 import aji.slop.Rule;
 import aji.slop.Rules;
-import aji.slop.Words;
+import aji.slop.edits.Comments;
+import aji.slop.edits.Edits;
+import aji.text.Words;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
  * <p>Many projects divide their files this way on purpose. The rule is one of those that give
  * way to the style of the house: the engine switches it off for a project whose own older code
  * does the same, or in which more than half of the files do. A block that states a reason,
- * cites a ticket, carries a documentation tag or names a licence is exempt. The idea comes
+ * cites a ticket, carries a documentation tag or names a license is exempt. The idea comes
  * from aislop.
  */
 public final class SectionDecoration implements Rule {
@@ -71,62 +71,85 @@ public final class SectionDecoration implements Rule {
     public void find(Context context, SourceFile file, Sink sink) {
         for (CommentBlock block : file.shape().comments()) {
             List<String> prose = block.prose();
-            if (Words.statesReason(prose) || Words.namesLicence(prose)
+            if (Words.statesReason(prose) || Words.namesLicense(prose)
                     || Words.IGNORE.matcher(block.joined()).find()) {
                 continue;
             }
-            boolean fileLevel = Comments.bodyAt(file, block.fromLine()) == null;
-            List<Comments.Line> lines = Comments.lines(file, block);
-            List<Read> read = new ArrayList<>();
-            int plain = 0;
-            for (Comments.Line line : lines) {
-                Read r = read(line.text(), fileLevel);
-                read.add(r);
-                plain += r.kind() == Kind.PLAIN ? 1 : 0;
-            }
-            List<Fix.Edit> edits = new ArrayList<>();
-            int rules = 0;
-            int titles = 0;
-            boolean patch = true;
-            for (int k = 0; k < lines.size(); k++) {
-                Kind kind = read.get(k).kind();
-                boolean rule = kind == Kind.RULE && plain <= 1;
-                boolean title = kind == Kind.FRAMED || kind == Kind.NUMBERED
-                        || (kind == Kind.UNDERLINED && plain == 0);
-                if (rule) {
-                    rules++;
-                    patch &= lines.get(k).alone();
-                } else if (title) {
-                    titles++;
-                } else {
-                    continue;
-                }
-                if (patch) {
-                    edits.add(Comments.replace(file, lines.get(k), read.get(k).title()));
-                }
-            }
-            if (rules + titles == 0) {
-                continue;
-            }
-            boolean framing = titles > 0 || plain == 1;
-            String why = rules == 0 ? "it frames or numbers a title"
-                    : framing ? "it frames a title with rules of dashes or like characters"
-                    : "it is a rule of dashes or like characters and nothing else";
-            Finding finding = new Finding(INFO.id(), file.path(), block.fromLine(), block.toLine(),
-                    Rule.functionAt(file, block.fromLine()), 1.0, why);
-            String advice = framing ? "keep the title as a plain comment and delete the decoration"
-                    : "delete the rule";
-            if (rules == lines.size()) {
-                sink.report(finding, Fix.patch(List.of(Edits.deleteComment(file, block)), advice,
-                        List.of("the comment holds rule characters alone"), List.of()));
-            } else if (patch) {
-                sink.report(finding, Fix.patch(edits, advice,
-                        List.of("the words of the comment are kept"), List.of()));
-            } else {
-                sink.report(finding, Fix.advice(advice + "; a rule shares its line with the"
-                        + " start or the end of the block comment, so no patch is offered", ""));
+            check(file, block, sink);
+        }
+    }
+
+    private static void check(SourceFile file, CommentBlock block, Sink sink) {
+        boolean fileLevel = Comments.bodyAt(file, block.fromLine()) == null;
+        List<Comments.Line> lines = Comments.lines(file, block);
+        List<Read> read = new ArrayList<>();
+        int plain = 0;
+        for (Comments.Line line : lines) {
+            Read r = read(line.text(), fileLevel);
+            read.add(r);
+            plain += r.kind() == Kind.PLAIN ? 1 : 0;
+        }
+
+        List<Fix.Edit> edits = new ArrayList<>();
+        int rules = 0;
+        int titles = 0;
+        boolean patch = true;
+        for (int k = 0; k < lines.size(); k++) {
+            Kind kind = read.get(k).kind();
+            boolean rule = kind == Kind.RULE && plain <= 1;
+            boolean title = kind == Kind.FRAMED || kind == Kind.NUMBERED
+                    || (kind == Kind.UNDERLINED && plain == 0);
+            rules += rule ? 1 : 0;
+            titles += title ? 1 : 0;
+            patch &= !rule || lines.get(k).alone();
+            if (patch && (rule || title)) {
+                edits.add(Comments.replace(file, lines.get(k), read.get(k).title()));
             }
         }
+        if (rules + titles == 0) {
+            return;
+        }
+
+        boolean framing = titles > 0 || plain == 1;
+        Finding finding = new Finding(INFO.id(), file.path(), block.fromLine(), block.toLine(),
+                Rule.functionAt(file, block.fromLine()), 1.0, why(rules, framing));
+        String advice;
+
+        if (framing) {
+            advice = "keep the title as a plain comment and delete the decoration";
+        } else {
+            advice = "delete the rule";
+        }
+
+        boolean rulesAlone = rules == lines.size();
+
+        if (rulesAlone) {
+            sink.report(finding, Fix.patch(List.of(Edits.deleteComment(file, block)), advice,
+                    List.of("the comment holds rule characters alone"), List.of()));
+        } else {
+            sink.report(finding, fix(patch ? edits : null, advice));
+        }
+    }
+
+    private static String why(int rules, boolean framing) {
+        if (rules == 0) {
+            return "it frames or numbers a title";
+        }
+
+        if (framing) {
+            return "it frames a title with rules of dashes or like characters";
+        }
+
+        return "it is a rule of dashes or like characters and nothing else";
+    }
+
+    /** The patch that keeps the words of a comment, or advice where there are no edits. */
+    private static Fix fix(List<Fix.Edit> edits, String advice) {
+        if (edits == null) {
+            return Fix.advice(advice + "; a rule shares its line with the"
+                    + " start or the end of the block comment, so no patch is offered", "");
+        }
+        return Fix.patch(edits, advice, List.of("the words of the comment are kept"), List.of());
     }
 
     /** What one line of a comment is. */
@@ -134,22 +157,30 @@ public final class SectionDecoration implements Rule {
         if (text.isEmpty()) {
             return new Read(Kind.EMPTY, "");
         }
+
         if (RULE.matcher(text).matches()) {
             return new Read(Kind.RULE, "");
         }
+
         Matcher m = FRAMED.matcher(text);
+
         if (m.matches() && m.group(1).length() + m.group(3).length() >= RULE_LENGTH
                 && m.group(2).chars().anyMatch(Character::isLetter)) {
             return new Read(Kind.FRAMED, m.group(2));
         }
+
         m = UNDERLINED.matcher(text);
+
         if (m.matches() && m.group(1).chars().anyMatch(Character::isLetter)) {
             return new Read(Kind.UNDERLINED, m.group(1));
         }
+
         m = NUMBERED.matcher(text);
+
         if (fileLevel && m.matches()) {
             return new Read(Kind.NUMBERED, m.group(1).strip());
         }
+
         return new Read(Kind.PLAIN, "");
     }
 }

@@ -24,7 +24,7 @@ import java.util.Set;
  *
  * <p>The rule is a matter of the author's style and runs only where the baseline shows the
  * habit: at least half of the baseline's {@code &&} and {@code ||} have a parenthesis on both
- * sides (README Section 13). The option {@code always="true"} makes it run without a baseline.
+ * sides (README Section 14). The option {@code always="true"} makes it run without a baseline.
  *
  * <p>An operand runs from the operator to the nearest thing that binds more loosely: another
  * {@code &&} or {@code ||}, an assignment, {@code ?}, {@code :}, a comma, a semicolon, a
@@ -43,6 +43,7 @@ public final class BareOperands implements Rule {
     private static final Info INFO = Rules.info("bare-operands");
     private static final Set<String> STOP_WORDS = Set.of("return", "throw", "case", "else", "do",
             "co_return", "co_yield", "assert", "new", "delete");
+    private static final Set<String> BRACKETS = Set.of("(", ")", "[", "]");
     private static final Set<String> STOP_MARKS = Set.of("?", ":", ",", ";", "{", "}");
 
     @Override
@@ -55,38 +56,43 @@ public final class BareOperands implements Rule {
         if (!Rule.habit(context, INFO.id(), Feature.PARENTHESIZED_OPERANDS)) {
             return;
         }
+
         boolean java = context.corpus().dialect() == Lexer.Dialect.JAVA;
-        List<Token> c = file.code();
-        int[] match = matches(c);
+        List<Token> code = file.code();
+        int[] match = matches(code);
         Set<Integer> wrapped = new HashSet<>();
         List<Fix.Edit> edits = new ArrayList<>();
         int line = 0;
         int count = 0;
-        int chainEnd = -1;                              // the last token of the open chain
-        for (int k = 0; k + 1 < c.size(); k++) {
-            if (!logical(c, k, java)) {
+        int chainEnd = -1;                              // The last token of the open chain
+
+        for (int k = 0; k + 1 < code.size(); k++) {
+            if (!logical(code, k, java)) {
                 continue;
             }
-            int[] left = {leftEnd(c, k - 1, java), k - 1};
-            int[] right = {k + 2, rightEnd(c, k + 2, java)};
-            if (left[0] > chainEnd && count > 0) {      // a new chain begins: report the last
+            int[] left = {leftEnd(code, k - 1, java), k - 1};
+            int[] right = {k + 2, rightEnd(code, k + 2, java)};
+            // A chain of conditions is one finding, however many operands it has.
+            if (left[0] > chainEnd && count > 0) {      // A new chain begins: report the last
                 report(file, sink, line, count, edits);
                 edits = new ArrayList<>();
                 count = 0;
             }
             for (int[] operand : new int[][] {left, right}) {
                 if (operand[0] <= operand[1] && wrapped.add(operand[0])
-                        && bareComparison(c, match, operand[0], operand[1], java)) {
-                    edits.add(new Fix.Edit(c.get(operand[0]).start(), c.get(operand[0]).start(),
-                            "("));
-                    edits.add(new Fix.Edit(c.get(operand[1]).end(), c.get(operand[1]).end(), ")"));
-                    line = count == 0 ? c.get(operand[0]).line() : line;
+                        && bareComparison(code, match, operand[0], operand[1], java)) {
+                    edits.add(new Fix.Edit(code.get(operand[0]).start(),
+                            code.get(operand[0]).start(), "("));
+                    edits.add(new Fix.Edit(code.get(operand[1]).end(), code.get(operand[1]).end(),
+                            ")"));
+                    line = count == 0 ? code.get(operand[0]).line() : line;
                     count++;
                 }
             }
             chainEnd = right[1];
             k++;
         }
+
         if (count > 0) {
             report(file, sink, line, count, edits);
         }
@@ -105,12 +111,13 @@ public final class BareOperands implements Rule {
     }
 
     /** For each "(" and "[", the index of the mark that closes it, and the reverse. */
-    private static int[] matches(List<Token> c) {
-        int[] match = new int[c.size()];
+    private static int[] matches(List<Token> code) {
+        int[] match = new int[code.size()];
         Deque<Integer> open = new ArrayDeque<>();
-        for (int k = 0; k < c.size(); k++) {
+
+        for (int k = 0; k < code.size(); k++) {
             match[k] = -1;
-            Token t = c.get(k);
+            Token t = code.get(k);
             if (t.isPunct("(") || t.isPunct("[")) {
                 open.push(k);
             } else if ((t.isPunct(")") || t.isPunct("]")) && !open.isEmpty()) {
@@ -119,38 +126,41 @@ public final class BareOperands implements Rule {
                 match[k] = o;
             }
         }
+
         return match;
     }
 
-    private static boolean pair(List<Token> c, int k, String a, String b) {
-        return k >= 0 && k + 1 < c.size() && c.get(k).isPunct(a) && c.get(k + 1).isPunct(b)
-                && c.get(k).end() == c.get(k + 1).start();
+    private static boolean pair(List<Token> code, int k, String a, String b) {
+        return k >= 0 && k + 1 < code.size() && code.get(k).isPunct(a) && code.get(k + 1).isPunct(b)
+                && code.get(k).end() == code.get(k + 1).start();
     }
 
     /** Whether the tokens at k and k + 1 are {@code &&} or {@code ||} between two operands. */
-    private static boolean logical(List<Token> c, int k, boolean java) {
-        return pair(c, k, "|", "|")
-                || (pair(c, k, "&", "&") && (java || !Shapes.rvalueReference(c, k)));
+    private static boolean logical(List<Token> code, int k, boolean java) {
+        return pair(code, k, "|", "|")
+                || (pair(code, k, "&", "&") && (java || !Shapes.rvalueReference(code, k)));
     }
 
     /** Whether the "=" at k is an assignment and no part of ==, !=, <= or >=. */
-    private static boolean assignment(List<Token> c, int k) {
-        if (!c.get(k).isPunct("=")) {
+    private static boolean assignment(List<Token> code, int k) {
+        if (!code.get(k).isPunct("=")) {
             return false;
         }
-        boolean after = pair(c, k, "=", "=");
-        boolean before = k > 0 && c.get(k - 1).end() == c.get(k).start()
-                && (c.get(k - 1).isPunct("=") || c.get(k - 1).isPunct("!")
-                || c.get(k - 1).isPunct("<") || c.get(k - 1).isPunct(">"));
+
+        boolean after = pair(code, k, "=", "=");
+        boolean before = k > 0 && code.get(k - 1).end() == code.get(k).start()
+                && (code.get(k - 1).isPunct("=") || code.get(k - 1).isPunct("!")
+                || code.get(k - 1).isPunct("<") || code.get(k - 1).isPunct(">"));
         return !after && !before;
     }
 
     /** The first token of the operand that ends at {@code from}. */
-    private static int leftEnd(List<Token> c, int from, boolean java) {
+    private static int leftEnd(List<Token> code, int from, boolean java) {
         int depth = 0;
         int k = from;
+
         for (; k >= 0; k--) {
-            Token t = c.get(k);
+            Token t = code.get(k);
             if (t.isPunct(")") || t.isPunct("]")) {
                 depth++;
             } else if (t.isPunct("(") || t.isPunct("[")) {
@@ -159,22 +169,24 @@ public final class BareOperands implements Rule {
                 }
                 depth--;
             } else if (depth == 0 && (STOP_MARKS.contains(t.text()) && t.kind() == Token.Kind.PUNCT
-                    || (t.isIdent() && STOP_WORDS.contains(t.text())) || assignment(c, k)
-                    || pair(c, k - 1, "&", "&") || pair(c, k - 1, "|", "|")
-                    || (java && pair(c, k - 1, "-", ">"))      // the arrow of a lambda
+                    || (t.isIdent() && STOP_WORDS.contains(t.text())) || assignment(code, k)
+                    || pair(code, k - 1, "&", "&") || pair(code, k - 1, "|", "|")
+                    || (java && pair(code, k - 1, "-", ">"))      // The arrow of a lambda
                     || t.kind() == Token.Kind.DIRECTIVE)) {
                 break;
             }
         }
+
         return k + 1;
     }
 
     /** The last token of the operand that starts at {@code from}. */
-    private static int rightEnd(List<Token> c, int from, boolean java) {
+    private static int rightEnd(List<Token> code, int from, boolean java) {
         int depth = 0;
         int k = from;
-        for (; k < c.size(); k++) {
-            Token t = c.get(k);
+
+        for (; k < code.size(); k++) {
+            Token t = code.get(k);
             if (t.isPunct("(") || t.isPunct("[")) {
                 depth++;
             } else if (t.isPunct(")") || t.isPunct("]")) {
@@ -183,11 +195,12 @@ public final class BareOperands implements Rule {
                 }
                 depth--;
             } else if (depth == 0 && (STOP_MARKS.contains(t.text()) && t.kind() == Token.Kind.PUNCT
-                    || assignment(c, k) || pair(c, k, "|", "|") || pair(c, k, "&", "&")
+                    || assignment(code, k) || pair(code, k, "|", "|") || pair(code, k, "&", "&")
                     || t.kind() == Token.Kind.DIRECTIVE)) {
                 break;
             }
         }
+
         return k - 1;
     }
 
@@ -195,54 +208,83 @@ public final class BareOperands implements Rule {
      * Whether the tokens from a to b are one comparison that is not in parentheses and in
      * which no mark can be mistaken for one.
      */
-    private static boolean bareComparison(List<Token> c, int[] match, int a, int b,
+    private static boolean bareComparison(List<Token> code, int[] match, int a, int b,
                                           boolean java) {
-        if (c.get(a).isPunct("(") && match[a] == b) {
-            return false;                               // already in parentheses
+        if (code.get(a).isPunct("(") && match[a] == b) {
+            return false;                               // Already in parentheses
         }
+
+        Marks m = marks(code, match, a, b, java);
+        return m != null && m.comparisons() == 1 && !(m.angle() && m.doubtful())
+                && !(m.angle() && generic(code, a, b));
+    }
+
+    /**
+     * What an operand holds outside its own parentheses: how many comparisons, whether one is
+     * a lone {@code <} or {@code >}, and whether such a mark may be no comparison at all.
+     */
+    private record Marks(int comparisons, boolean angle, boolean doubtful) {
+    }
+
+    /** The marks of the tokens a..b, or null when they are no operand. */
+    private static Marks marks(List<Token> code, int[] match, int a, int b, boolean java) {
         int comparisons = 0;
-        boolean angle = false;                          // the comparison is a lone < or >
+        boolean angle = false;
         boolean doubtful = false;
+
         for (int k = a; k <= b; k++) {
-            Token t = c.get(k);
+            Token t = code.get(k);
             if ((t.isPunct("(") || t.isPunct("[")) && match[k] > k && match[k] <= b) {
-                k = match[k];                           // what is inside is its own business
+                k = match[k];                           // What is inside is its own business
                 continue;
             }
-            if (t.isPunct("(") || t.isPunct(")") || t.isPunct("[") || t.isPunct("]")) {
-                return false;                           // an unmatched mark: not an operand
+            if (BRACKETS.contains(t.text()) && t.kind() == Token.Kind.PUNCT) {
+                return null;                            // An unmatched mark: not an operand
             }
-            if (pair(c, k, "=", "=") || pair(c, k, "!", "=") || pair(c, k, "<", "=")
-                    || pair(c, k, ">", "=")) {
+            if (comparison(code, k)) {
                 comparisons++;
                 k++;
-            } else if (pair(c, k, "<", "<") || pair(c, k, ">", ">") || pair(c, k, "-", ">")) {
-                doubtful |= !pair(c, k, "-", ">") || java;      // a shift, or a Java lambda
+            } else if (pair(code, k, "<", "<") || pair(code, k, ">", ">")
+                    || pair(code, k, "-", ">")) {
+                doubtful |= !pair(code, k, "-", ">") || java;      // A shift, or a Java lambda
                 k++;
             } else if (t.isPunct("<") || t.isPunct(">")) {
                 comparisons++;
                 angle = true;
-            } else if (t.isPunct("::") || (t.isIdent() && (t.text().endsWith("_cast")
-                    || t.text().equals("template") || t.text().equals("instanceof")
-                    || t.text().equals("operator")))) {
-                doubtful |= !t.text().equals("instanceof");
-                comparisons += t.text().equals("instanceof") ? 1 : 0;
+            } else if (t.isIdent("instanceof")) {
+                comparisons++;
+            } else if (template(t)) {
+                doubtful = true;
             } else if (t.isPunct("?") || t.isPunct("=")) {
-                return false;
+                return null;
             }
         }
-        return comparisons == 1 && !(angle && doubtful) && !(angle && generic(c, a, b));
+
+        return new Marks(comparisons, angle, doubtful);
+    }
+
+    /** Whether ==, !=, <= or >= stands at k. */
+    private static boolean comparison(List<Token> code, int k) {
+        return pair(code, k, "=", "=") || pair(code, k, "!", "=") || pair(code, k, "<", "=")
+                || pair(code, k, ">", "=");
+    }
+
+    /** Whether a token shows that an angle bracket near it may belong to a template. */
+    private static boolean template(Token t) {
+        return t.isPunct("::") || (t.isIdent() && (t.text().endsWith("_cast")
+                || t.text().equals("template") || t.text().equals("operator")));
     }
 
     /** Whether a lone angle bracket stands after a name that begins with a capital. */
-    private static boolean generic(List<Token> c, int a, int b) {
+    private static boolean generic(List<Token> code, int a, int b) {
         for (int k = a + 1; k <= b; k++) {
-            if (c.get(k).isPunct("<") && c.get(k - 1).isIdent()
-                    && Character.isUpperCase(c.get(k - 1).text().charAt(0))
-                    && c.get(k - 1).end() == c.get(k).start()) {
+            if (code.get(k).isPunct("<") && code.get(k - 1).isIdent()
+                    && Character.isUpperCase(code.get(k - 1).text().charAt(0))
+                    && code.get(k - 1).end() == code.get(k).start()) {
                 return true;                            // "List<", "Map<": a type, not a value
             }
         }
+
         return false;
     }
 }

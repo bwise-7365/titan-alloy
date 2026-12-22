@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -54,6 +55,7 @@ public final class GitHistory {
     public static Provenance read(Path root, Corpus corpus, String adopted, List<String> marks) {
         String top;
         Map<String, Commit> commits;
+
         try {
             top = run(root, "rev-parse", "--show-toplevel");
             if (top == null) {
@@ -64,54 +66,74 @@ public final class GitHistory {
         } catch (IOException ex) {
             return Provenance.none("git could not be run: " + ex.getMessage());
         }
-        long adoptedAt = adopted.isEmpty() ? Long.MIN_VALUE
-                : LocalDate.parse(adopted).atStartOfDay(ZoneOffset.UTC).toEpochSecond();
+
+        // Without an adoption date no commit precedes it, so no line counts as a person's.
+        long adoptedAt;
+
+        if (adopted.isEmpty()) {
+            adoptedAt = Long.MIN_VALUE;
+        } else {
+            adoptedAt = LocalDate.parse(adopted).atStartOfDay(ZoneOffset.UTC).toEpochSecond();
+        }
+
         Map<String, byte[]> labels = new HashMap<>();
         Map<String, int[]> commitOf = new HashMap<>();
         Map<String, Integer> index = new HashMap<>();
         List<Provenance.Commit> listed = new ArrayList<>();
         int[] conflicts = new int[1];
         int untracked = 0;
+
+        // Git answers one file at a time and slowly, so several are asked for at once. The answers
+        // are read in the order of the files, which keeps the numbers of the commits the same.
         ExecutorService pool = Executors.newFixedThreadPool(
                 Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors())));
+
         try {
             Map<String, Future<String>> blames = new HashMap<>();
             for (SourceFile f : corpus.files()) {
                 blames.put(f.path(), pool.submit(() -> run(root, "blame", "--incremental", "--",
                         f.path())));
             }
-            for (SourceFile f : corpus.files()) {
-                String blame;
-                try {
-                    blame = blames.get(f.path()).get();
-                } catch (Exception ex) {
-                    blame = null;
-                }
+            for (SourceFile file : corpus.files()) {
+                String blame = answer(blames.get(file.path()));
                 if (blame == null) {
                     untracked++;
                     continue;
                 }
                 List<Lines> runs = parseBlame(blame);
-                labels.put(f.path(), label(runs, commits, adoptedAt, f.shape().lines(),
+                labels.put(file.path(), label(runs, commits, adoptedAt, file.shape().lines(),
                         conflicts));
-                commitOf.put(f.path(), commitOf(runs, commits, adoptedAt, f.shape().lines(),
+                commitOf.put(file.path(), commitOf(runs, commits, adoptedAt, file.shape().lines(),
                         index, listed));
             }
         } finally {
             pool.shutdownNow();
         }
+
         List<String> notes = new ArrayList<>();
         long ai = commits.values().stream().filter(Commit::ai).count();
         notes.add(commits.size() + " commits read, " + ai + " marked as written with an AI tool");
+
         if (adopted.isEmpty()) {
             notes.add("the project file names no adoption date, so no line counts as a person's");
         }
+
         if (untracked > 0) {
             notes.add(untracked + " files are not in the repository and have no record");
         }
+
         return Provenance.ordered(labels, "git, repository " + top.strip().replace('\\', '/')
                 + (adopted.isEmpty() ? "" : ", adoption date " + adopted), notes, conflicts[0],
                 commitOf, listed);
+    }
+
+    /** What git said of one file, or null when it said nothing, as for a file it does not hold. */
+    private static String answer(Future<String> blame) {
+        try {
+            return blame.get();
+        } catch (InterruptedException | ExecutionException ex) {
+            return null;
+        }
     }
 
     /**
@@ -120,10 +142,13 @@ public final class GitHistory {
      */
     public static Map<String, Commit> parseLog(String log, List<String> marks) {
         List<Pattern> patterns = new ArrayList<>();
+
         for (String m : marks) {
             patterns.add(Pattern.compile(m, Pattern.CASE_INSENSITIVE | Pattern.MULTILINE));
         }
+
         Map<String, Commit> out = new HashMap<>();
+
         for (String record : log.split(String.valueOf(RECORD))) {
             String[] f = record.split(String.valueOf(FIELD), 5);
             if (f.length < 5 || f[0].isBlank()) {
@@ -139,6 +164,7 @@ public final class GitHistory {
             }
             out.put(f[0].trim(), new Commit(time, ai));
         }
+
         return out;
     }
 
@@ -146,10 +172,12 @@ public final class GitHistory {
     public static List<Lines> parseBlame(String blame) {
         List<Lines> out = new ArrayList<>();
         Matcher m = BLAME_HEADER.matcher(blame);
+
         while (m.find()) {
             out.add(new Lines(m.group(1), Integer.parseInt(m.group(2)),
                     Integer.parseInt(m.group(3))));
         }
+
         return out;
     }
 
@@ -162,21 +190,34 @@ public final class GitHistory {
     public static byte[] label(List<Lines> blame, Map<String, Commit> commits, long adoptedAt,
                                int lines, int[] conflicts) {
         byte[] out = new byte[lines];
+
         for (Lines run : blame) {
-            Commit c = commits.get(run.commit());
-            if (c == null) {
-                continue;                               // not committed yet
+            Commit commit = commits.get(run.commit());
+            if (commit == null) {
+                continue;                               // Not committed yet
             }
-            boolean old = c.time() < adoptedAt;
-            byte label = c.ai() ? Provenance.AI : old ? Provenance.PERSON : Provenance.NONE;
+            boolean old = commit.time() < adoptedAt;
+            byte label = labelOf(commit, old);
             for (int l = run.from(); l < run.from() + run.count(); l++) {
                 if (l >= 1 && l <= lines) {
                     out[l - 1] = label;
-                    conflicts[0] += old && c.ai() ? 1 : 0;
+                    conflicts[0] += old && commit.ai() ? 1 : 0;
                 }
             }
         }
+
         return out;
+    }
+
+    /**
+     * A mark of an AI tool decides; without one, a commit from before the adoption is a person's.
+     */
+    private static byte labelOf(Commit commit, boolean old) {
+        if (commit.ai()) {
+            return Provenance.AI;
+        }
+
+        return old ? Provenance.PERSON : Provenance.NONE;
     }
 
     /**
@@ -188,17 +229,18 @@ public final class GitHistory {
                                  int lines, Map<String, Integer> index,
                                  List<Provenance.Commit> listed) {
         int[] out = new int[lines];
+
         for (Lines run : blame) {
-            Commit c = commits.get(run.commit());
-            if (c == null) {
+            Commit commit = commits.get(run.commit());
+            if (commit == null) {
                 continue;
             }
             Integer at = index.get(run.commit());
             if (at == null) {
                 at = listed.size();
                 index.put(run.commit(), at);
-                listed.add(new Provenance.Commit(run.commit(), c.time(), c.ai() ? Provenance.AI
-                        : c.time() < adoptedAt ? Provenance.PERSON : Provenance.NONE));
+                byte label = labelOf(commit, commit.time() < adoptedAt);
+                listed.add(new Provenance.Commit(run.commit(), commit.time(), label));
             }
             for (int l = run.from(); l < run.from() + run.count(); l++) {
                 if (l >= 1 && l <= lines) {
@@ -206,6 +248,7 @@ public final class GitHistory {
                 }
             }
         }
+
         return out;
     }
 
@@ -216,6 +259,7 @@ public final class GitHistory {
         command.addAll(List.of(arguments));
         Process p = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD)
                 .start();
+
         try {
             p.getOutputStream().close();
             byte[] out = p.getInputStream().readAllBytes();

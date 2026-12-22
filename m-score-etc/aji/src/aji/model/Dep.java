@@ -17,6 +17,7 @@ public record Dep(String from, String to) {
         if (from == null || to == null) {
             throw new IllegalArgumentException("a dependency is missing an end");
         }
+
         if (from.equals(to)) {
             throw new IllegalArgumentException("a file cannot depend on itself: " + from);
         }

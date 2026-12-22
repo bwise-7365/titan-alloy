@@ -2,17 +2,19 @@ package aji.slop.rules;
 
 import aji.lex.Lexer;
 import aji.lex.Token;
+import aji.names.JavaIndex;
+import aji.names.JavaIndex.Index;
+import aji.names.JavaNames;
+import aji.names.JavaNames.Chain;
+import aji.names.JavaNames.Facts;
+import aji.names.JavaNames.Import;
+import aji.names.JavaNames.Type;
 import aji.shape.SourceFile;
 import aji.slop.Finding;
 import aji.slop.Fix;
-import aji.slop.JavaNames;
-import aji.slop.JavaNames.Chain;
-import aji.slop.JavaNames.Facts;
-import aji.slop.JavaNames.Import;
-import aji.slop.JavaNames.Index;
-import aji.slop.JavaNames.Type;
 import aji.slop.Rule;
 import aji.slop.Rules;
+import aji.slop.edits.ImportEdits;
 import aji.style.Feature;
 
 import java.util.ArrayList;
@@ -24,9 +26,8 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Rule 30, which Ben asked for on 6 December 2026: a name that a Java file writes with its
- * outer class more than five times, as in {@code Itinerary.Stop}. The fix imports the name
- * and writes it bare.
+ * Rule 30 (README Section 23): a name that a Java file writes with its outer class more than five
+ * times, as in {@code Itinerary.Stop}. The fix imports the name and writes it bare.
  *
  * <p>Two kinds of name are read:
  * <ul>
@@ -49,7 +50,7 @@ import java.util.TreeSet;
  *
  * <p>The rule is a matter of the author's style and runs only where the baseline shows the
  * habit: at most half of the baseline's names written with an outer class belong to a name
- * written so more than five times in its file (README Section 22). The option
+ * written so more than five times in its file (README Section 23). The option
  * {@code always="true"} makes it run without a baseline, and {@code limit} sets another
  * number than five.
  *
@@ -105,37 +106,52 @@ public final class RepeatedOuterName implements Rule {
                 || !Rule.rare(context, INFO.id(), Feature.REPEATED_OUTER_NAMES)) {
             return;
         }
+
         int limit = (int) Rule.option(context, INFO.id(), "limit", LIMIT);
         Facts facts = JavaNames.of(file);
-        Index ix = JavaNames.index(context.corpus());
-        List<Token> c = file.code();
-        List<Use[]> read = new ArrayList<>();               // per chain: as a constant, as a type
+        Index index = JavaIndex.index(context.corpus());
+        List<Token> code = file.code();
+        List<Use[]> read = new ArrayList<>();               // Per chain: as a constant, as a type
         List<Name[]> names = new ArrayList<>();
         Map<String, Name> constants = new LinkedHashMap<>();
         Map<String, Name> types = new LinkedHashMap<>();
+
         for (Chain chain : JavaNames.chains(file)) {
             String first = chain.names().get(0);
-            String owner = JavaNames.capital(first) ? JavaNames.resolve(facts, ix, first) : null;
+            String owner = JavaNames.capital(first) ? JavaIndex.resolve(facts, index, first) : null;
             if (owner == null) {
                 continue;
             }
-            Name constant = within(facts, chain, constant(c, chain, owner, ix));
-            Name type = within(facts, chain, type(c, chain, owner, ix));
+            Name constant = within(facts, chain, constant(code, chain, owner, index));
+            Name type = within(facts, chain, type(code, chain, owner, index));
+            // Outer.Inner.NAME can lose one qualifier or two, by the class that declares the
+            // constant.
             int deep = constant != null && constant.owner.equals(owner) ? 1 : 2;
-            read.add(new Use[] {constant == null ? null
-                    : new Use(chain.first(), chain.token(deep), owner),
-                    type == null ? null : new Use(chain.first(), chain.token(1), owner)});
+            Use[] uses = new Use[2];
+            if (constant != null) {
+                uses[0] = new Use(chain.first(), chain.token(deep), owner);
+            }
+            if (type != null) {
+                uses[1] = new Use(chain.first(), chain.token(1), owner);
+            }
+            read.add(uses);
             names.add(new Name[] {constant, type});
             if (constant != null) {
                 constants.computeIfAbsent(constant.owner + "." + constant.simple, k -> constant)
                         .uses.add(read.get(read.size() - 1)[0]);
             }
         }
-        List<Name> chosen = judge(file, facts, ix, constants, limit);
+
+        List<Name> chosen = judge(file, facts, index, constants, limit);
+
+        // A use goes to one name. A constant that is imported by itself leaves nothing for its
+        // outer class.
         Set<Integer> claimed = new HashSet<>();
+
         for (Name n : chosen) {
             n.uses.forEach(u -> claimed.add(u.first()));
         }
+
         for (int k = 0; k < read.size(); k++) {
             Use u = read.get(k)[1];
             Name type = names.get(k)[1];
@@ -143,8 +159,11 @@ public final class RepeatedOuterName implements Rule {
                 types.computeIfAbsent(type.owner + "." + type.simple, key -> type).uses.add(u);
             }
         }
-        types.values().removeIf(n -> ix.nested(n.simple) >= 2);
-        chosen.addAll(judge(file, facts, ix, types, limit));
+
+        // A name such as Builder or Entry that several types have says nothing without its outer
+        // class.
+        types.values().removeIf(n -> index.nested(n.simple) >= 2);
+        chosen.addAll(judge(file, facts, index, types, limit));
         report(file, chosen, limit, sink);
     }
 
@@ -160,46 +179,53 @@ public final class RepeatedOuterName implements Rule {
                 return null;
             }
         }
+
         return n;
     }
 
     /** The chain read as a static final field of a class of the project, or null. */
-    private static Name constant(List<Token> c, Chain chain, String owner, Index ix) {
+    private static Name constant(List<Token> code, Chain chain, String owner, Index index) {
         List<String> n = chain.names();
+
         for (int at = 1; at <= 2 && at < n.size(); at++) {
             String holder = at == 1 ? owner : owner + "." + n.get(1);
-            Type t = ix.type(holder);
-            boolean called = chain.token(at) + 1 < c.size()
-                    && c.get(chain.token(at) + 1).isPunct("(");
+            Type t = index.type(holder);
+            boolean called = chain.token(at) + 1 < code.size()
+                    && code.get(chain.token(at) + 1).isPunct("(");
             if (JavaNames.shout(n.get(at)) && !called && t != null
                     && t.constants().contains(n.get(at))
-                    && ix.type(holder + "." + n.get(at)) == null) {
+                    && index.type(holder + "." + n.get(at)) == null) {
                 return new Name(holder, n.get(at), true);
             }
             if (!JavaNames.capital(n.get(at))) {
                 return null;
             }
         }
+
         return null;
     }
 
     /** The chain read as a member type of the class its first name stands for, or null. */
-    private static Name type(List<Token> c, Chain chain, String owner, Index ix) {
+    private static Name type(List<Token> code, Chain chain, String owner, Index index) {
         String inner = chain.names().get(1);
+
         if (!JavaNames.capital(inner)) {
             return null;
         }
+
         boolean member;
-        if (ix.type(owner) != null) {
-            member = ix.type(owner + "." + inner) != null;
-        } else if (JavaNames.jdk(owner)) {
-            member = JavaNames.jdkMemberType(owner, inner);
+
+        if (index.type(owner) != null) {
+            member = index.type(owner + "." + inner) != null;
+        } else if (JavaIndex.jdk(owner)) {
+            member = JavaIndex.jdkMemberType(owner, inner);
         } else {
-            member = !JavaNames.shout(inner);               // a type by the way it is written
+            member = !JavaNames.shout(inner);               // A type by the way it is written
         }
+
         int after = chain.token(1) + 1;
-        boolean called = after < c.size() && c.get(after).isPunct("(");
-        boolean made = chain.first() > 0 && c.get(chain.first() - 1).isIdent("new");
+        boolean called = after < code.size() && code.get(after).isPunct("(");
+        boolean made = chain.first() > 0 && code.get(chain.first() - 1).isIdent("new");
         return member && (!called || made) ? new Name(owner, inner, false) : null;
     }
 
@@ -207,9 +233,10 @@ public final class RepeatedOuterName implements Rule {
      * The names written more often than the limit, without those that lose to a name of the
      * same last part and those whose bare name is not free.
      */
-    private static List<Name> judge(SourceFile file, Facts facts, Index ix,
+    private static List<Name> judge(SourceFile file, Facts facts, Index index,
                                     Map<String, Name> names, int limit) {
         List<Name> out = new ArrayList<>();
+
         for (Name n : names.values()) {
             boolean loses = false;
             for (Name other : names.values()) {
@@ -217,12 +244,13 @@ public final class RepeatedOuterName implements Rule {
                         && other.uses.size() >= n.uses.size();
             }
             if (n.uses.size() > limit && (!loses || imported(facts, n)) && !taken(facts, n)) {
-                clear(file, facts, ix, n);
+                clear(file, facts, index, n);
                 if (!n.refused) {
                     out.add(n);
                 }
             }
         }
+
         return out;
     }
 
@@ -234,46 +262,55 @@ public final class RepeatedOuterName implements Rule {
                 return true;
             }
         }
+
         return false;
     }
 
     /** Whether the file imports the name already, alone or with all the members of its class. */
     private static boolean imported(Facts facts, Name n) {
         for (Import i : facts.imports()) {
-            if (i.isStatic() == n.constant && i.name().equals(i.star() ? n.owner
-                    : n.owner + "." + n.simple)) {
+            String imported = i.star() ? n.owner : n.owner + "." + n.simple;
+            if (i.isStatic() == n.constant && i.name().equals(imported)) {
                 return true;
             }
         }
+
         return false;
     }
 
     /** Decides whether the bare name would stand for the same thing, and whether to import. */
-    private static void clear(SourceFile file, Facts facts, Index ix, Name n) {
+    private static void clear(SourceFile file, Facts facts, Index index, Name n) {
         boolean imported = imported(facts, n);
         Type own = null;
         int declared = 0;
+
         for (Type t : facts.types()) {
             own = t.fqn().equals(n.owner) ? t : own;
-            declared += t.simple().equals(n.simple) || (!t.fqn().equals(n.owner)
-                    && (t.constants().contains(n.simple)
-                    || t.enumConstants().contains(n.simple))) ? 1 : 0;
+
+            if (t.simple().equals(n.simple) || (!t.fqn().equals(n.owner)
+                    && (t.constants().contains(n.simple) || t.enumConstants()
+                    .contains(n.simple)))) {
+                declared++;
+            }
         }
+
         for (int k : JavaNames.bare(file, n.simple)) {
             boolean inside = own != null && k > own.open() && k < own.close();
             n.refused |= !inside && !imported;
         }
-        Set<String> from = new TreeSet<>(JavaNames.inherited(facts, ix, n.simple));
+
+        Set<String> from = new TreeSet<>(JavaIndex.inherited(facts, index, n.simple));
         from.remove(n.owner);
         n.refused |= !from.isEmpty() || (own != null && declared > (n.constant ? 0 : 1));
-        n.refused |= !n.constant && JavaNames.jdk("java.lang." + n.simple);
+        n.refused |= !n.constant && JavaIndex.jdk("java.lang." + n.simple);
         n.needsImport = own == null && !imported;
     }
 
     private static void report(SourceFile file, List<Name> chosen, int limit, Sink sink) {
-        List<Token> c = file.code();
+        List<Token> code = file.code();
         List<Name> patched = new ArrayList<>(chosen);
         List<Fix.Edit> edits = new ArrayList<>();
+
         for (boolean isStatic : new boolean[] {false, true}) {
             TreeSet<String> lines = new TreeSet<>();
             for (Name n : patched) {
@@ -282,43 +319,57 @@ public final class RepeatedOuterName implements Rule {
                             + ";");
                 }
             }
-            Fix.Edit add = lines.isEmpty() ? null
-                    : JavaNames.addImports(file, new ArrayList<>(lines), isStatic);
+            Fix.Edit add;
+
+            if (lines.isEmpty()) {
+                add = null;
+            } else {
+                add = ImportEdits.addImports(file, new ArrayList<>(lines), isStatic);
+            }
+
             if (add != null) {
                 edits.add(add);
-            } else if (!lines.isEmpty()) {              // the imports share their lines
+            } else if (!lines.isEmpty()) {              // The imports share their lines
                 patched.removeIf(n -> n.needsImport && n.constant == isStatic);
             }
         }
+
         if (patched.isEmpty()) {
             return;
         }
+
         Set<Integer> gone = new HashSet<>();
         Set<String> outers = new TreeSet<>();
         int line = Integer.MAX_VALUE;
+
         for (Name n : patched) {
             for (Use u : n.uses) {
-                edits.add(new Fix.Edit(c.get(u.first()).start(), c.get(u.keep()).start(), ""));
+                edits.add(new Fix.Edit(code.get(u.first()).start(), code.get(u.keep()).start(),
+                        ""));
                 for (int k = u.first(); k < u.keep(); k++) {
                     gone.add(k);
                 }
                 outers.add(u.outer());
-                line = Math.min(line, c.get(u.first()).line());
+                line = Math.min(line, code.get(u.first()).line());
             }
         }
+
+        // The import of an outer class that nothing names any more would be the next finding.
         for (String outer : outers) {
-            Fix.Edit drop = JavaNames.dropImport(file, outer, gone);
+            Fix.Edit drop = ImportEdits.dropImport(file, outer, gone);
             if (drop != null) {
                 edits.add(drop);
             }
         }
+
         boolean one = patched.size() == 1;
         List<String> shown = new ArrayList<>();
         patched.forEach(n -> shown.add(n.shown()));
         sink.report(new Finding(INFO.id(), file.path(), line, line, "", 1.0,
                         (one ? "a name is" : patched.size() + " names are") + " written with "
                                 + (one ? "its" : "their") + " outer class more than " + limit
-                                + " times" + (one ? "" : " each") + ": " + String.join(", ", shown)),
+                                + " times" + (one ? "" : " each") + ": " + String.join(", ",
+                                shown)),
                 Fix.patch(edits, "import " + (one ? "the name" : "each name")
                                 + " and write it bare",
                         List.of("the bare name stands for nothing else in the file: it is"

@@ -3,8 +3,10 @@ package aji.slop;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What the rules found in one run.
@@ -44,8 +46,8 @@ public record Findings(List<Found> found, Map<String, BitSet> duplicateLines,
     }
 
     /** The rules that ran and gave way to the project's style: their findings were taken out. */
-    public java.util.Set<String> gaveWay() {
-        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+    public Set<String> gaveWay() {
+        Set<String> out = new LinkedHashSet<>();
         switchedOff.forEach(off -> out.add(off.substring(0, off.indexOf(':'))));
         return out;
     }

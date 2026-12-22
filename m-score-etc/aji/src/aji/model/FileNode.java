@@ -15,6 +15,7 @@ public record FileNode(String id, int layer) {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("a file has an empty identifier");
         }
+
         if (layer < 0) {
             throw new IllegalArgumentException("file " + id + " has a negative layer: " + layer);
         }

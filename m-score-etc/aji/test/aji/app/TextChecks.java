@@ -56,7 +56,7 @@ final class TextChecks {
                 }
             }
         }
-        int status = Main.run(Main.parse(new String[] {file.toString(), "--out",
+        int status = Main.run(Options.parse(new String[] {file.toString(), "--out",
                 second.toString(), "--quiet", "--findings", "fixes", "--provenance", "git",
                 "--adopted", "2026-07-01", "--profile", "now"}));
         String report = read(second.resolve("report.txt"));
@@ -183,7 +183,7 @@ final class TextChecks {
 
         if (Files.isRegularFile(second.resolve("provenance.csv"))) {
             Path third = Path.of("aji-out", name + "-findings-table");
-            int again = Main.run(Main.parse(new String[] {file.toString(), "--out",
+            int again = Main.run(Options.parse(new String[] {file.toString(), "--out",
                     third.toString(), "--quiet", "--findings", "report", "--provenance",
                     second.resolve("provenance.csv").toString()}));
             c.check("provenance: a run that reads the table written from git gives the same"
@@ -198,6 +198,13 @@ final class TextChecks {
                     "status " + again);
         }
     }
+
+    /**
+     * The room for rounding when three counts read from a table are added. The tables keep six
+     * decimals, so the sum misses the fourth count by 2e-6 at most. A real fault is at least 1:
+     * the features count whole things, and no function has a mass below 1.
+     */
+    private static final double ROUNDED_SUM = 1e-5;
 
     private static final String CSV_COMMA = ",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)";
 
@@ -291,13 +298,14 @@ final class TextChecks {
         boolean shares = true;
         String fault = "";
         List<String> rows = read(out.resolve("style.csv")).lines().skip(1).toList();
+
         for (String row : rows) {
             String[] cells = row.split(CSV_COMMA);
             aji.style.Feature f = aji.style.Feature.of(cells[0]);
             double hits = number(cells[6]) + number(cells[9]) + number(cells[12]);
             double base = number(cells[7]) + number(cells[10]) + number(cells[13]);
-            boolean ok = f != null && hits == profile.tally().hits(f)
-                    && base == profile.tally().base(f);
+            boolean ok = f != null && addsUp(hits, profile.tally().hits(f))
+                    && addsUp(base, profile.tally().base(f));
             boolean share = f == null || f.kind() != aji.style.Feature.Kind.SHARE
                     || (hits >= 0 && hits <= base);
             if (!(ok && share) && fault.isEmpty()) {
@@ -306,16 +314,19 @@ final class TextChecks {
             adds &= ok;
             shares &= share;
         }
+
         c.info(profile.label());
         boolean hasBaseline = !report.contains("\n  Baseline: none.");
         String brief = Files.isRegularFile(out.resolve("style-brief.md"))
                 ? read(out.resolve("style-brief.md")) : "";
         boolean named = true;
+
         for (String line : brief.lines().filter(l -> l.startsWith("- ") && l.contains("(`"))
                 .toList()) {
             String id = line.substring(line.indexOf("(`") + 2, line.indexOf("`,"));
             named &= aji.style.Feature.of(id) != null && line.contains("The author: ");
         }
+
         c.check("style: a brief of the author's habits is written when the project names a"
                         + " baseline, and each of its instructions names a feature and gives"
                         + " the author's figure",
@@ -327,10 +338,11 @@ final class TextChecks {
                 report.contains("\nSTYLE: ") && rows.size() == aji.style.Feature.values().length
                         && adds && shares, fault);
         Path again = Path.of(out + "-baseline");
-        int status = Main.run(Main.parse(new String[] {file.toString(), "--out",
+        int status = Main.run(Options.parse(new String[] {file.toString(), "--out",
                 again.toString(), "--quiet", "--findings", "report", "--baseline",
                 out.resolve("profile.csv").toString()}));
         boolean same = status == 0;
+
         for (String row : read(again.resolve("style.csv")).lines().skip(1).toList()) {
             String[] cells = row.split(CSV_COMMA);
             aji.style.Feature f = aji.style.Feature.of(cells[0]);
@@ -339,6 +351,7 @@ final class TextChecks {
                     && (cells[17].isEmpty() || cells[17].equals("the same")
                     || cells[17].equals("too few to compare"));
         }
+
         c.check("style: a run that reads that profile as its baseline shows its counts, and"
                 + " finds every feature of the project the same as its own profile", same,
                 "status " + status);
@@ -350,21 +363,24 @@ final class TextChecks {
      */
     private static void estimate(Path out, String report, Checks c) throws IOException {
         commits(out, c);
+
         if (!Files.isRegularFile(out.resolve("judged.csv"))) {
             c.info("no estimate: the project file names no baseline or no AI-written profile");
             return;
         }
-        double threshold = aji.slop.Evidence.THRESHOLD;
+
+        double threshold = aji.slop.grades.Evidence.THRESHOLD;
         boolean follows = true;
         int[] n = new int[3];
         String fault = "";
+
         for (String row : read(out.resolve("judged.csv")).lines().skip(1).toList()) {
             String[] cells = row.split(CSV_COMMA);
             int lines = Integer.parseInt(cells[3]);
             double evidence = Double.parseDouble(cells[4]);
             String verdict = cells[5];
             boolean ok = verdict.equals("ai") ? evidence >= threshold - 0.0005
-                    && lines >= aji.slop.Evidence.MIN_LINES
+                    && lines >= aji.slop.grades.Evidence.MIN_LINES
                     : verdict.equals("author") ? evidence <= -threshold + 0.0005
                     : Math.abs(evidence) < threshold + 0.0005;
             n[verdict.equals("ai") ? 0 : verdict.equals("author") ? 1 : 2]++;
@@ -373,6 +389,7 @@ final class TextChecks {
             }
             follows &= ok;
         }
+
         c.info("estimate: " + n[0] + " functions judged AI-written, " + n[1] + " the author's, "
                 + n[2] + " not judged");
         c.check("estimate: the report has the section ESTIMATE, and in judged.csv every verdict"
@@ -390,11 +407,13 @@ final class TextChecks {
             c.info("no estimate by commit: the record names no commits, or no references");
             return;
         }
-        double at = aji.slop.CommitEvidence.FACTOR * aji.slop.Evidence.THRESHOLD;
+
+        double at = aji.slop.grades.CommitEvidence.FACTOR * aji.slop.grades.Evidence.THRESHOLD;
         boolean follows = true;
         int[] n = new int[3];
         long[] recorded = new long[2];
         String fault = "";
+
         for (String row : read(out.resolve("judged-commits.csv")).lines().skip(1).toList()) {
             String[] cells = row.split(CSV_COMMA);
             long lines = Long.parseLong(cells[3]);
@@ -404,7 +423,7 @@ final class TextChecks {
             boolean ok = Math.abs(sum - evidence) < 0.0015
                     && (verdict.equals("ai") ? evidence >= at - 0.0005
                     : verdict.equals("author") ? evidence <= -at + 0.0005
-                    : Math.abs(evidence) < at + 0.0005 || lines < aji.slop.Evidence.MIN_LINES);
+                    : Math.abs(evidence) < at + 0.0005 || lines < aji.slop.grades.Evidence.MIN_LINES);
             n[verdict.equals("ai") ? 0 : verdict.equals("author") ? 1 : 2]++;
             recorded[0] += cells[2].equals("ai") ? lines : 0;
             recorded[1] += cells[2].equals("person") ? lines : 0;
@@ -413,12 +432,15 @@ final class TextChecks {
             }
             follows &= ok;
         }
+
         long[] origin = new long[2];
+
         for (String row : read(out.resolve("origin.csv")).lines().skip(1).toList()) {
             String[] cells = row.substring(row.lastIndexOf('"') + 2).split(",");
             origin[0] += Long.parseLong(cells[1]);
             origin[1] += Long.parseLong(cells[2]);
         }
+
         c.info("estimate: " + n[0] + " commits judged AI-written, " + n[1] + " the author's, "
                 + n[2] + " not judged");
         c.check("estimate: in judged-commits.csv every verdict follows from the sum of the two"
@@ -433,6 +455,11 @@ final class TextChecks {
         return cell.isEmpty() ? 0 : Double.parseDouble(cell);
     }
 
+    /** Whether the sum of three counts read from a table is the fourth, but for the rounding. */
+    private static boolean addsUp(double sum, double whole) {
+        return Math.abs(sum - whole) < ROUNDED_SUM;
+    }
+
     private static List<String> texts(List<Token> tokens) {
         return tokens.stream().map(t -> t.kind() + " " + t.text()).toList();
     }
@@ -440,11 +467,13 @@ final class TextChecks {
     /** The six grades of the model for each move of a moves.csv, keyed by kind, file and target. */
     private static Map<String, String> sixGrades(String csv) {
         Map<String, String> out = new HashMap<>();
+
         for (String row : csv.lines().skip(1).toList()) {
             String[] cells = row.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)");
             out.put(cells[1] + " " + cells[2] + " " + cells[3],
                     String.join(",", List.of(cells).subList(8, 14)));
         }
+
         return out;
     }
 

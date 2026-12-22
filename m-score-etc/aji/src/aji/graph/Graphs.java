@@ -26,9 +26,11 @@ public final class Graphs {
      */
     public static int[] weakComponents(int n, List<int[]> edges) {
         int[] parent = new int[n];
+
         for (int k = 0; k < n; k++) {
             parent[k] = k;
         }
+
         for (int[] e : edges) {
             int a = find(parent, e[0]);
             int b = find(parent, e[1]);
@@ -36,11 +38,14 @@ public final class Graphs {
                 parent[Math.max(a, b)] = Math.min(a, b);
             }
         }
+
         int[] comp = new int[n];
         Map<Integer, Integer> number = new HashMap<>();
+
         for (int k = 0; k < n; k++) {
             comp[k] = number.computeIfAbsent(find(parent, k), r -> number.size());
         }
+
         return comp;
     }
 
@@ -60,18 +65,22 @@ public final class Graphs {
      */
     public static int[] pieceSizes(int n, List<int[]> edges, boolean[] removed) {
         List<int[]> kept = new ArrayList<>();
+
         for (int[] e : edges) {
             if (!removed[e[0]] && !removed[e[1]]) {
                 kept.add(e);
             }
         }
+
         int[] comp = weakComponents(n, kept);
         int[] count = new int[n];
+
         for (int k = 0; k < n; k++) {
             if (!removed[k]) {
                 count[comp[k]]++;
             }
         }
+
         return descending(Arrays.stream(count).filter(c -> c > 0).toArray());
     }
 
@@ -87,21 +96,26 @@ public final class Graphs {
      * for each node.
      */
     public static int[][] piecesWithoutEach(int n, List<int[]> edges) {
-        int[][] adj = neighbours(n, edges);
-        int[] disc = new int[n];     // order of discovery; -1 until the node is reached
-        int[] low = new int[n];      // earliest node reachable from the node's subtree
-        int[] size = new int[n];     // nodes in the node's subtree of the search
+        int[][] adj = neighbors(n, edges);
+        int[] disc = new int[n];     // Order of discovery; -1 until the node is reached
+        int[] low = new int[n];      // Earliest node reachable from the node's subtree
+        int[] size = new int[n];     // Nodes in the node's subtree of the search
         int[] parent = new int[n];
         int[] order = new int[n];    // order[k] is the node discovered k-th
-        int[] cutOff = new int[n];   // nodes in the subtrees that the node's removal cuts off
+        int[] cutOff = new int[n];   // Nodes in the subtrees that the node's removal cuts off
         List<List<Integer>> pieces = new ArrayList<>();
+
         for (int k = 0; k < n; k++) {
             pieces.add(new ArrayList<>());
         }
+
         Arrays.fill(disc, -1);
+
+        // A call stack of its own: a module of thousands of files would overflow the stack of Java.
         int[] callNode = new int[n];
         int[] callEdge = new int[n];
         int counter = 0;
+
         for (int s = 0; s < n; s++) {
             if (disc[s] != -1) {
                 continue;
@@ -136,7 +150,7 @@ public final class Graphs {
                         size[u] += size[v];
                         low[u] = Math.min(low[u], low[v]);
                         if (low[v] >= disc[u]) {
-                            // nothing in v's subtree reaches above u: without u it is a piece
+                            // Nothing in v's subtree reaches above u: without u it is a piece
                             pieces.get(u).add(size[v]);
                             cutOff[u] += size[v];
                         }
@@ -154,40 +168,51 @@ public final class Graphs {
                 }
             }
         }
+
         int[][] out = new int[n][];
+
         for (int k = 0; k < n; k++) {
             out[k] = descending(pieces.get(k).stream().mapToInt(Integer::intValue).toArray());
         }
+
         return out;
     }
 
-    /** For each node, its neighbours when edges count in either direction. */
-    private static int[][] neighbours(int n, List<int[]> edges) {
+    /** For each node, its neighbors when edges count in either direction. */
+    private static int[][] neighbors(int n, List<int[]> edges) {
         int[] degree = new int[n];
+
         for (int[] e : edges) {
             degree[e[0]]++;
             degree[e[1]]++;
         }
+
         int[][] adj = new int[n][];
+
         for (int k = 0; k < n; k++) {
             adj[k] = new int[degree[k]];
         }
+
         int[] used = new int[n];
+
         for (int[] e : edges) {
             adj[e[0]][used[e[0]]++] = e[1];
             adj[e[1]][used[e[1]]++] = e[0];
         }
+
         return adj;
     }
 
     /** Sorts an array in place, largest first, and returns it. */
     private static int[] descending(int[] a) {
         Arrays.sort(a);
+
         for (int lo = 0, hi = a.length - 1; lo < hi; lo++, hi--) {
             int t = a[lo];
             a[lo] = a[hi];
             a[hi] = t;
         }
+
         return a;
     }
 
@@ -205,11 +230,14 @@ public final class Graphs {
         Arrays.fill(comp, -1);
         boolean[] onStack = new boolean[n];
         int[] stack = new int[n];
+
+        // A call stack of its own, as in piecesWithoutEach.
         int[] callNode = new int[n];
         int[] callEdge = new int[n];
         int sp = 0;
         int counter = 0;
         int compCount = 0;
+
         for (int s = 0; s < n; s++) {
             if (index[s] != -1) {
                 continue;
@@ -235,6 +263,8 @@ public final class Graphs {
                         low[v] = Math.min(low[v], index[w]);
                     }
                 } else {
+                    // No edge from the subtree of v reaches above v, so what stands on the stack
+                    // from v on is one component.
                     if (low[v] == index[v]) {
                         int w;
                         do {
@@ -252,6 +282,7 @@ public final class Graphs {
                 }
             }
         }
+
         return comp;
     }
 
@@ -266,24 +297,28 @@ public final class Graphs {
     public static int[] shortestCycle(int[][] out, int[] members) {
         int n = out.length;
         boolean[] in = new boolean[n];
+
         for (int v : members) {
             in[v] = true;
         }
+
         int[] best = new int[0];
         int[] dist = new int[n];
         int[] prev = new int[n];
         int[] queue = new int[n];
+
         for (int s : members) {
             Arrays.fill(dist, -1);
             dist[s] = 0;
             int head = 0;
             int tail = 0;
             queue[tail++] = s;
-            int last = -1;   // the node whose edge to s closes the cycle
+            int last = -1;   // The node whose edge to s closes the cycle
             while (head < tail && last < 0) {
                 int v = queue[head++];
+                // The distances only grow from here, so the search from s cannot win any more.
                 if (best.length > 0 && dist[v] + 1 >= best.length) {
-                    break;   // a cycle through v is no shorter than the best so far
+                    break;   // A cycle through v is no shorter than the best so far
                 }
                 for (int w : out[v]) {
                     if (w == s) {
@@ -306,6 +341,7 @@ public final class Graphs {
                 }
             }
         }
+
         return best;
     }
 
@@ -320,13 +356,16 @@ public final class Graphs {
      * a cycle. This is a textbook layering (as in Sugiyama-style graph drawing), not the
      * Design Rule Hierarchy clustering that the M-score paper used.
      */
-    public static Map<String, Integer> derivedLayers(SystemModel m) {
-        IndexedGraph g = IndexedGraph.of(m);
+    public static Map<String, Integer> derivedLayers(SystemModel model) {
+        IndexedGraph g = IndexedGraph.of(model);
         int n = g.size();
         int[] comp = strongComponents(g.out());
         int k = Arrays.stream(comp).max().orElse(-1) + 1;
         int[][] byComp = membersByComponent(comp, k);
         int[] height = new int[k];
+
+        // Components are numbered so that every edge goes to a smaller number. From the largest
+        // down, a component's users have their heights before it does.
         for (int c = k - 1; c >= 0; c--) {
             for (int a : byComp[c]) {
                 for (int b : g.out()[a]) {
@@ -337,11 +376,14 @@ public final class Graphs {
                 }
             }
         }
+
         int top = Arrays.stream(height).max().orElse(0);
         Map<String, Integer> layer = new HashMap<>();
+
         for (int a = 0; a < n; a++) {
             layer.put(g.ids().get(a), top - height[comp[a]] + 1);
         }
+
         return layer;
     }
 
@@ -350,12 +392,14 @@ public final class Graphs {
      * that is, the number of ordered pairs (a, b) such that b is reachable from a along
      * dependencies, counting a itself, divided by N squared.
      */
-    public static double propagationCost(SystemModel m) {
-        IndexedGraph g = IndexedGraph.of(m);
+    public static double propagationCost(SystemModel model) {
+        IndexedGraph g = IndexedGraph.of(model);
         int n = g.size();
+
         if (n == 0) {
             return Double.NaN;
         }
+
         return (double) cumulativeDependency(reach(g.out())) / ((double) n * n);
     }
 
@@ -370,7 +414,11 @@ public final class Graphs {
         int[] comp = strongComponents(out);
         int k = Arrays.stream(comp).max().orElse(-1) + 1;
         int[][] byComp = membersByComponent(comp, k);
+
+        // The files of a cycle reach the same files, so the sets are kept for components and
+        // shared.
         BitSet[] ofComp = new BitSet[k];
+
         for (int c = 0; c < k; c++) {
             ofComp[c] = new BitSet(n);
             for (int a : byComp[c]) {
@@ -384,10 +432,13 @@ public final class Graphs {
                 }
             }
         }
+
         BitSet[] reach = new BitSet[n];
+
         for (int a = 0; a < n; a++) {
             reach[a] = ofComp[comp[a]];
         }
+
         return reach;
     }
 
@@ -412,17 +463,23 @@ public final class Graphs {
 
     private static int[][] membersByComponent(int[] comp, int k) {
         int[] count = new int[k];
+
         for (int c : comp) {
             count[c]++;
         }
+
         int[][] members = new int[k][];
+
         for (int c = 0; c < k; c++) {
             members[c] = new int[count[c]];
         }
+
         int[] fill = new int[k];
+
         for (int a = 0; a < comp.length; a++) {
             members[comp[a]][fill[comp[a]]++] = a;
         }
+
         return members;
     }
 }

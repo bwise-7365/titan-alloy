@@ -30,23 +30,28 @@ public record SystemModel(String name, List<FileNode> files, Set<Dep> deps,
         tests = List.copyOf(new LinkedHashSet<>(tests));
         testDeps = Collections.unmodifiableSet(new LinkedHashSet<>(testDeps));
         Set<String> ids = new LinkedHashSet<>();
+
         for (FileNode f : files) {
             if (!ids.add(f.id())) {
                 throw new IllegalArgumentException("file listed twice: " + f.id());
             }
         }
+
         for (Dep d : deps) {
             if (!ids.contains(d.from()) || !ids.contains(d.to())) {
                 throw new IllegalArgumentException("dependency names an unknown file: "
                         + d.from() + " -> " + d.to());
             }
         }
+
         for (String t : tests) {
             if (ids.contains(t)) {
                 throw new IllegalArgumentException("a file is listed as a test as well: " + t);
             }
         }
+
         Set<String> testIds = new LinkedHashSet<>(tests);
+
         for (Dep d : testDeps) {
             if (!testIds.contains(d.from()) || !ids.contains(d.to())) {
                 throw new IllegalArgumentException("test dependency must join a test to a file: "
@@ -79,11 +84,11 @@ public record SystemModel(String name, List<FileNode> files, Set<Dep> deps,
 
     /** A copy with the layers replaced; files missing from the map become unassigned. */
     public SystemModel withLayers(Map<String, Integer> layers, Map<Integer, String> names) {
-        List<FileNode> relabelled = new ArrayList<>();
+        List<FileNode> relabeled = new ArrayList<>();
         for (FileNode f : files) {
-            relabelled.add(f.withLayer(layers.getOrDefault(f.id(), FileNode.UNASSIGNED)));
+            relabeled.add(f.withLayer(layers.getOrDefault(f.id(), FileNode.UNASSIGNED)));
         }
-        return new SystemModel(name, relabelled, deps, names, tests, testDeps);
+        return new SystemModel(name, relabeled, deps, names, tests, testDeps);
     }
 
     /** A copy with one dependency taken out. */

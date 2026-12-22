@@ -2,16 +2,18 @@ package aji.slop.rules;
 
 import aji.lex.Lexer;
 import aji.lex.Token;
+import aji.names.JavaIndex;
+import aji.names.JavaIndex.Index;
+import aji.names.JavaNames;
+import aji.names.JavaNames.Chain;
+import aji.names.JavaNames.Facts;
+import aji.names.JavaNames.Import;
 import aji.shape.SourceFile;
 import aji.slop.Finding;
 import aji.slop.Fix;
-import aji.slop.JavaNames;
-import aji.slop.JavaNames.Chain;
-import aji.slop.JavaNames.Facts;
-import aji.slop.JavaNames.Import;
-import aji.slop.JavaNames.Index;
 import aji.slop.Rule;
 import aji.slop.Rules;
+import aji.slop.edits.ImportEdits;
 import aji.style.Feature;
 
 import java.util.ArrayList;
@@ -21,9 +23,8 @@ import java.util.Map;
 import java.util.TreeSet;
 
 /**
- * Rule 31, which Ben asked for on 6 December 2026: a type that the code of a Java file writes
- * with its package, as in {@code java.util.Set<String>}. The fix imports the type and writes
- * it without the package.
+ * Rule 31 (README Section 23): a type that the code of a Java file writes with its package, as in
+ * {@code java.util.Set<String>}. The fix imports the type and writes it without the package.
  *
  * <p>A dotted name is read as a package and a type when the part before the type is known to
  * be a package: the project has it, an import of the file names it, or the JDK that runs aji
@@ -32,7 +33,7 @@ import java.util.TreeSet;
  *
  * <p>The rule is a matter of the author's style and runs only where the baseline shows the
  * habit: it writes a type with its package at most twice in 1000 code lines (README
- * Section 22). The option {@code always="true"} makes it run without a baseline.
+ * Section 23). The option {@code always="true"} makes it run without a baseline.
  *
  * <p>One finding covers the types of a file. A type is reported only when the bare name
  * stands for that type already, or for nothing: no other type of that name is declared,
@@ -78,32 +79,37 @@ public final class PackageQualifiedName implements Rule {
                 INFO.id(), Feature.QUALIFIED_NAMES, HABIT_PER_1000)) {
             return;
         }
+
         Facts facts = JavaNames.of(file);
-        Index ix = JavaNames.index(context.corpus());
+        Index index = JavaIndex.index(context.corpus());
         Map<String, Name> names = new LinkedHashMap<>();
+
         for (Chain chain : JavaNames.chains(file)) {
-            int at = type(chain, facts, ix);
+            int at = type(chain, facts, index);
             if (at > 0) {
                 String fqn = String.join(".", chain.names().subList(0, at + 1));
                 names.computeIfAbsent(fqn, Name::new).uses
                         .add(new Use(chain.first(), chain.token(at)));
             }
         }
+
         List<Name> chosen = new ArrayList<>();
+
         for (Name n : names.values()) {
             boolean loses = false;
             for (Name other : names.values()) {
                 loses |= other != n && other.simple.equals(n.simple)
                         && other.uses.size() >= n.uses.size();
             }
-            boolean has = n.fqn.equals(JavaNames.resolve(facts, ix, n.simple));
+            boolean has = n.fqn.equals(JavaIndex.resolve(facts, index, n.simple));
             if ((has || !loses) && !taken(facts, n)) {
-                clear(file, facts, ix, n);
+                clear(file, facts, index, n);
                 if (!n.refused) {
                     chosen.add(n);
                 }
             }
         }
+
         report(file, chosen, sink);
     }
 
@@ -111,18 +117,20 @@ public final class PackageQualifiedName implements Rule {
      * The position of the type in a chain that begins with a package, or 0: the first name
      * with a capital whose names before it are a package that is known.
      */
-    private static int type(Chain chain, Facts facts, Index ix) {
+    private static int type(Chain chain, Facts facts, Index index) {
         List<String> n = chain.names();
+
         if (JavaNames.capital(n.get(0)) || n.get(0).equals("this") || n.get(0).equals("super")) {
             return 0;
         }
+
         for (int at = 1; at < n.size(); at++) {
             if (!JavaNames.capital(n.get(at))) {
                 continue;
             }
             String pkg = String.join(".", n.subList(0, at));
-            boolean known = ix.inPackage(pkg, n.get(at)) || pkg.equals(facts.pkg())
-                    || JavaNames.jdk(pkg + "." + n.get(at));
+            boolean known = index.inPackage(pkg, n.get(at)) || pkg.equals(facts.pkg())
+                    || JavaIndex.jdk(pkg + "." + n.get(at));
             for (Import i : facts.imports()) {
                 known |= !i.isStatic() && (i.star() ? i.name() : i.owner()).equals(pkg);
             }
@@ -130,6 +138,7 @@ public final class PackageQualifiedName implements Rule {
                 return at;
             }
         }
+
         return 0;
     }
 
@@ -141,50 +150,66 @@ public final class PackageQualifiedName implements Rule {
                 return true;
             }
         }
+
         return false;
     }
 
     /** Decides whether the bare name would stand for the type, and whether to import it. */
-    private static void clear(SourceFile file, Facts facts, Index ix, Name n) {
-        String now = JavaNames.resolve(facts, ix, n.simple);
+    private static void clear(SourceFile file, Facts facts, Index index, Name n) {
+        String now = JavaIndex.resolve(facts, index, n.simple);
         n.refused = now == null ? !JavaNames.bare(file, n.simple).isEmpty() : !now.equals(n.fqn);
-        n.refused |= !JavaNames.inherited(facts, ix, n.simple).isEmpty();
+        // A member that the file inherits hides an import of the same name.
+        n.refused |= !JavaIndex.inherited(facts, index, n.simple).isEmpty();
         n.needsImport = now == null;
     }
 
     private static void report(SourceFile file, List<Name> chosen, Sink sink) {
-        List<Token> c = file.code();
+        List<Token> code = file.code();
         List<Name> patched = new ArrayList<>(chosen);
         TreeSet<String> lines = new TreeSet<>();
+
         for (Name n : patched) {
             if (n.needsImport) {
                 lines.add("import " + n.fqn + ";");
             }
         }
+
         List<Fix.Edit> edits = new ArrayList<>();
-        Fix.Edit add = lines.isEmpty() ? null
-                : JavaNames.addImports(file, new ArrayList<>(lines), false);
+        Fix.Edit add;
+
+        if (lines.isEmpty()) {
+            add = null;
+        } else {
+            add = ImportEdits.addImports(file, new ArrayList<>(lines), false);
+        }
+
         if (add != null) {
             edits.add(add);
-        } else if (!lines.isEmpty()) {                  // the imports share their lines
+        } else if (!lines.isEmpty()) {                  // The imports share their lines
             patched.removeIf(n -> n.needsImport);
         }
+
         if (patched.isEmpty()) {
             return;
         }
+
         int line = Integer.MAX_VALUE;
         List<String> shown = new ArrayList<>();
+
         for (Name n : patched) {
             shown.add(n.fqn + " (" + n.uses.size() + ")");
             for (Use u : n.uses) {
-                edits.add(new Fix.Edit(c.get(u.first()).start(), c.get(u.keep()).start(), ""));
-                line = Math.min(line, c.get(u.first()).line());
+                edits.add(new Fix.Edit(code.get(u.first()).start(), code.get(u.keep()).start(),
+                        ""));
+                line = Math.min(line, code.get(u.first()).line());
             }
         }
+
         boolean one = patched.size() == 1;
         sink.report(new Finding(INFO.id(), file.path(), line, line, "", 1.0,
                         (one ? "a type is" : patched.size() + " types are") + " written with "
-                                + (one ? "its" : "their") + " package: " + String.join(", ", shown)),
+                                + (one ? "its" : "their") + " package: " + String.join(", ",
+                                shown)),
                 Fix.patch(edits, "import " + (one ? "the type" : "each type")
                                 + " and write it without the package, as the author's own code"
                                 + " does",

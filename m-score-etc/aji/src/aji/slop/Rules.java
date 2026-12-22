@@ -11,10 +11,10 @@ import java.util.List;
  * The table of rules: the 25 of PLAN-slop.md, Sections 3 to 8, the rules of style of its
  * Section 12, and the four added after the plan, each with its identifier, family, tier and
  * cap.
- * {@link Rulebook} lists those that are implemented.
+ * {@link aji.slop.grades.Rulebook} lists those that are implemented.
  *
  * <p>The tiers and caps are first settings in the manner of aislop. The calibration of
- * PLAN-slop.md, Section 2, replaces them with figures measured on labelled code.
+ * PLAN-slop.md, Section 2, replaces them with figures measured on labeled code.
  */
 public final class Rules {
 

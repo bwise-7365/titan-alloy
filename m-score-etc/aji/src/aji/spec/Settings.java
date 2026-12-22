@@ -74,4 +74,14 @@ public record Settings(List<Glob> generated, List<Glob> vendored, List<Glob> ent
     public RuleSetting rule(String id) {
         return rules.stream().filter(r -> r.id().equals(id)).findFirst().orElse(null);
     }
+
+    /**
+     * The options of every rule that the project file names, by the rule's identifier. Of two
+     * lines for one rule the first counts, as in {@link #rule}.
+     */
+    public Map<String, Map<String, String>> options() {
+        Map<String, Map<String, String>> options = new LinkedHashMap<>();
+        rules.forEach(r -> options.putIfAbsent(r.id(), r.options()));
+        return options;
+    }
 }

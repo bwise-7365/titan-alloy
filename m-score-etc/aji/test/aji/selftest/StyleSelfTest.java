@@ -1,17 +1,17 @@
 package aji.selftest;
 
 import aji.extract.GitTree;
+import aji.io.EstimateWriter;
 import aji.io.StyleFiles;
 import aji.io.StyleWriter;
 import aji.lex.Lexer;
 import aji.shape.Corpus;
 import aji.shape.Provenance;
 import aji.shape.SourceFile;
-import aji.slop.CommitEvidence;
-import aji.slop.Evidence;
 import aji.slop.Findings;
-import aji.slop.Origin;
-import aji.io.EstimateWriter;
+import aji.slop.grades.CommitEvidence;
+import aji.slop.grades.Evidence;
+import aji.slop.grades.Origin;
 import aji.spec.Glob;
 import aji.spec.Language;
 import aji.spec.ProjectSpec;
@@ -252,6 +252,7 @@ final class StyleSelfTest {
                 new double[] {2, 40}));
         String csv = StyleFiles.profileCsv(p);
         Path file = Files.createTempFile("aji-profile", ".csv");
+
         try {
             Files.writeString(file, csv, StandardCharsets.UTF_8);
             Profile back = StyleFiles.readProfile(file);
@@ -288,6 +289,7 @@ final class StyleSelfTest {
         } finally {
             Files.deleteIfExists(file);
         }
+
         Tally twice = Profile.sum(List.of(p, p));
         check("profile: the counts of two profiles add",
                 twice.hits(Feature.BRACED_BODIES) == 8 && twice.base(Feature.BRACED_BODIES) == 16,
@@ -412,12 +414,14 @@ final class StyleSelfTest {
                 List.of(), List.of(Glob.of("src/gen/**")), true, List.of(Glob.of("src/test/**")),
                 List.of());
         List<String> kept = new ArrayList<>();
+
         for (String path : List.of("src/a/A.java", "lib/B.java", "src/gen/C.java",
                 "src/test/T.java", "src/a/readme.md", "src/build/X.java", "src/Main.java")) {
             if (GitTree.chosen(spec, path)) {
                 kept.add(path);
             }
         }
+
         check("as of a date: the files of a commit are chosen as the files on disk are, by"
                         + " language, source directory, exclusion and test pattern",
                 kept.equals(List.of("src/a/A.java", "src/Main.java")), kept.toString());
@@ -504,10 +508,10 @@ final class StyleSelfTest {
         Evidence.Model plain = Evidence.Model.of(
                 List.of(new Profile("mine", "java", "2026-07-01", "abc", 9, 1000, author)),
                 List.of(new Profile("theirs", "java", Profile.AI_LINES, "", 9, 1000, ai)));
-        List<Evidence.Judgement> judged = Evidence.judge(corpus, Findings.none(), plain, 4.0);
-        Evidence.Judgement withRule = Evidence.judge(corpus, Findings.none(), model, 4.0).get(0);
-        Evidence.Judgement a = judged.get(0);
-        Evidence.Judgement b = judged.get(1);
+        List<Evidence.Judgment> judged = Evidence.judge(corpus, Findings.none(), plain, 4.0);
+        Evidence.Judgment withRule = Evidence.judge(corpus, Findings.none(), model, 4.0).get(0);
+        Evidence.Judgment a = judged.get(0);
+        Evidence.Judgment b = judged.get(1);
         check("evidence: a function with three bare bodies and no blank line in twelve is"
                         + " judged AI-written at +4.0, each part at its limit of 2.0; one with"
                         + " braces and blank lines is the author's at -4.0; one of three lines"
@@ -634,7 +638,7 @@ final class StyleSelfTest {
         }
         Provenance record = new Provenance(java.util.Map.of("C.java", labels), "test", List.of(),
                 0, java.util.Map.of("C.java", commitOf), list);
-        List<CommitEvidence.Judgement> own = CommitEvidence.judge(corpus, record,
+        List<CommitEvidence.Judgment> own = CommitEvidence.judge(corpus, record,
                 Findings.none(), null, 2.0);
         StringBuilder seen = new StringBuilder();
         own.forEach(j -> seen.append(j.codeLines()).append(':').append(j.evidence()).append(':')
@@ -661,7 +665,7 @@ final class StyleSelfTest {
         }
         Provenance thin = new Provenance(java.util.Map.of("C.java", labels), "test", List.of(), 0,
                 java.util.Map.of("C.java", commitOf), other);
-        List<CommitEvidence.Judgement> alone = CommitEvidence.judge(corpus, thin,
+        List<CommitEvidence.Judgment> alone = CommitEvidence.judge(corpus, thin,
                 Findings.none(), null, 2.0);
         check("commits: the only commit of a person cannot be judged by the project's own"
                         + " record, since without it no line of a person is left; the others"
@@ -669,7 +673,7 @@ final class StyleSelfTest {
                 alone.get(0).verdict() == 0 && Double.isNaN(alone.get(0).own())
                         && alone.get(1).verdict() == -1 && alone.get(4).verdict() == 1,
                 alone.get(0).own() + " " + alone.get(1).evidence());
-        List<CommitEvidence.Judgement> both = CommitEvidence.judge(corpus, record,
+        List<CommitEvidence.Judgment> both = CommitEvidence.judge(corpus, record,
                 Findings.none(), model, 4.0);
         check("commits: with references from other code as well, the two sums are added:"
                         + " +4.0 and +4.0 reach twice the threshold of 4.0; one pair alone does"

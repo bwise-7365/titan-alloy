@@ -3,12 +3,13 @@ package aji.slop.rules;
 import aji.lex.Token;
 import aji.shape.Function;
 import aji.shape.SourceFile;
-import aji.slop.Blocks;
-import aji.slop.Edits;
 import aji.slop.Finding;
 import aji.slop.Fix;
 import aji.slop.Rule;
 import aji.slop.Rules;
+import aji.slop.edits.Edits;
+import aji.text.Blocks;
+import aji.text.Words;
 
 import java.util.List;
 import java.util.Locale;
@@ -54,82 +55,95 @@ public final class Stub implements Rule {
     }
 
     @Override
-    public void find(Context context, SourceFile f, Sink sink) {
-        if (f.test()) {
+    public void find(Context context, SourceFile file, Sink sink) {
+        if (file.test()) {
             return;
         }
-        List<Token> c = f.code();
-        for (Function fn : f.shape().functions()) {
-            if (fn.test() || fn.name().equals(fn.owner()) || fn.name().startsWith("~")
-                    || fn.name().equals("main") || fn.name().startsWith("operator")) {
-                continue;
+
+        for (Function fn : file.shape().functions()) {
+            String why = exempt(fn) ? null : unwritten(file, fn);
+            if (why != null) {
+                Finding finding = new Finding(INFO.id(), file.path(), fn.fromLine(), fn.toLine(),
+                        fn.name(), 1.0, why);
+                sink.report(finding, fix(context, file, fn));
             }
-            boolean empty = fn.bodyClose() == fn.bodyOpen() + 1;
-            String why;
-            if (empty) {
-                if (fn.marks().stream().anyMatch(OVERRIDES::contains)
-                        || Blocks.commentInside(f, c.get(fn.bodyOpen()),
-                        c.get(fn.bodyClose()))) {
-                    continue;
-                }
-                why = "its body is empty and says nothing about why";
-            } else if (fn.statements().size() == 1 && saysSo(c, fn.statements().get(0))) {
-                why = "its body only says that it is not implemented";
-            } else {
-                continue;
-            }
-            Set<String> users = new TreeSet<>();
-            int own = 0;
-            for (SourceFile other : context.corpus().files()) {
-                for (Token t : other.code()) {
-                    if (t.isIdent(fn.name())) {
-                        own += other == f ? 1 : 0;
-                        if (other != f) {
-                            users.add(other.path());
-                        }
-                    }
-                }
-            }
-            Finding finding = new Finding(INFO.id(), f.path(), fn.fromLine(), fn.toLine(),
-                    fn.name(), 1.0, why);
-            Fix.Edit delete = users.isEmpty() && own == 1 ? Edits.deleteFunction(f, fn) : null;
-            if (delete != null) {
-                sink.report(finding, Fix.patch(List.of(delete), "delete the function; no"
-                                + " file of the project names it",
-                        List.of("its name stands in no other place of the project"),
-                        List.of("that nothing outside the project calls it, and that the"
-                                + " project builds")));
-                continue;
-            }
-            StringBuilder advice = new StringBuilder("write the body, or delete the"
-                    + " function and what calls it");
-            if (!users.isEmpty()) {
-                advice.append("; ").append(users.size()).append(users.size() == 1
-                        ? " other file names it: " : " other files name it: ");
-                advice.append(String.join(", ", users.stream().limit(LISTED).toList()));
-                advice.append(users.size() > LISTED ? ", ..." : "");
-            } else if (own > 1) {
-                advice.append("; its own file names it ").append(own - 1)
-                        .append(own == 2 ? " more time" : " more times");
-            }
-            sink.report(finding, Fix.advice(advice.toString(), ""));
         }
     }
 
+    private static boolean exempt(Function fn) {
+        return fn.test() || fn.name().equals(fn.owner()) || fn.name().startsWith("~")
+                || fn.name().equals("main") || fn.name().startsWith("operator");
+    }
+
+    /** What shows that a function was not written, or null when it was. */
+    private static String unwritten(SourceFile file, Function fn) {
+        List<Token> code = file.code();
+
+        if (fn.bodyClose() == fn.bodyOpen() + 1) {
+            boolean meant = fn.marks().stream().anyMatch(OVERRIDES::contains)
+                    || Blocks.commentInside(file, code.get(fn.bodyOpen()),
+                    code.get(fn.bodyClose()));
+            return meant ? null : "its body is empty and says nothing about why";
+        }
+
+        boolean says = fn.statements().size() == 1 && saysSo(code, fn.statements().get(0));
+        return says ? "its body only says that it is not implemented" : null;
+    }
+
+    /** The patch that deletes a function nothing names, or the advice to write it. */
+    private static Fix fix(Context context, SourceFile file, Function fn) {
+        Set<String> users = new TreeSet<>();
+        int own = 0;
+        for (SourceFile other : context.corpus().files()) {
+            for (Token t : other.code()) {
+                if (t.isIdent(fn.name())) {
+                    own += other == file ? 1 : 0;
+                    if (other != file) {
+                        users.add(other.path());
+                    }
+                }
+            }
+        }
+
+        Fix.Edit delete = users.isEmpty() && own == 1 ? Edits.deleteFunction(file, fn) : null;
+        if (delete != null) {
+            return Fix.patch(List.of(delete), "delete the function; no"
+                            + " file of the project names it",
+                    List.of("its name stands in no other place of the project"),
+                    List.of("that nothing outside the project calls it, and that the"
+                            + " project builds"));
+        }
+        StringBuilder advice = new StringBuilder("write the body, or delete the"
+                + " function and what calls it");
+        if (!users.isEmpty()) {
+            advice.append("; ").append(Words.counted(users.size(), "other file names it: ",
+                    "other files name it: "));
+            advice.append(String.join(", ", users.stream().limit(LISTED).toList()));
+            advice.append(users.size() > LISTED ? ", ..." : "");
+        } else if (own > 1) {
+            advice.append("; its own file names it ").append(own - 1)
+                    .append(own == 2 ? " more time" : " more times");
+        }
+        return Fix.advice(advice.toString(), "");
+    }
+
     /** Whether a statement raises a failure and says that the function is not written. */
-    private static boolean saysSo(List<Token> c, Function.Statement s) {
-        Token first = c.get(s.first());
+    private static boolean saysSo(List<Token> code, Function.Statement s) {
+        Token first = code.get(s.first());
+
         if (!first.isIdent() || !RAISES.contains(first.text())) {
             return false;
         }
+
         for (int k = s.first(); k <= s.last(); k++) {
-            Token t = c.get(k);
+            Token t = code.get(k);
             if (t.kind() == Token.Kind.STRING && SAYS_SO.matcher(t.text()).find()
                     || t.isIdent() && t.text().toLowerCase(Locale.ROOT).contains("notimplemented")
                     || t.isIdent("Q_UNIMPLEMENTED")) {
                 return true;
             }
         }
+
         return false;
     }
 }

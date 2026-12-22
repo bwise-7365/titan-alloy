@@ -15,24 +15,31 @@ import java.util.Map;
  */
 public record IndexedGraph(List<String> ids, Map<String, Integer> index, int[][] out) {
 
-    public static IndexedGraph of(SystemModel m) {
+    public static IndexedGraph of(SystemModel model) {
         List<String> ids = new ArrayList<>();
         Map<String, Integer> index = new HashMap<>();
-        for (FileNode f : m.files()) {
+
+        for (FileNode f : model.files()) {
             index.put(f.id(), ids.size());
             ids.add(f.id());
         }
+
         List<List<Integer>> lists = new ArrayList<>();
+
         for (int k = 0; k < ids.size(); k++) {
             lists.add(new ArrayList<>());
         }
-        for (Dep d : m.deps()) {
+
+        for (Dep d : model.deps()) {
             lists.get(index.get(d.from())).add(index.get(d.to()));
         }
+
         int[][] out = new int[ids.size()][];
+
         for (int k = 0; k < out.length; k++) {
             out[k] = lists.get(k).stream().mapToInt(Integer::intValue).toArray();
         }
+
         return new IndexedGraph(List.copyOf(ids), Map.copyOf(index), out);
     }
 

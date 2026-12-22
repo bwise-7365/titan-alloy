@@ -2,11 +2,12 @@ package aji.slop.rules;
 
 import aji.lex.Token;
 import aji.shape.SourceFile;
-import aji.slop.Blocks;
 import aji.slop.Finding;
 import aji.slop.Fix;
 import aji.slop.Rule;
 import aji.slop.Rules;
+import aji.slop.edits.Edits;
+import aji.text.Catches;
 
 import java.util.List;
 
@@ -34,25 +35,35 @@ public final class CatchOnlyRethrows implements Rule {
 
     @Override
     public void find(Context context, SourceFile file, Sink sink) {
-        List<Token> c = file.code();
-        for (Blocks.Clause clause : Blocks.catches(file)) {
+        List<Token> code = file.code();
+
+        for (Catches.Clause clause : Catches.of(file)) {
             int first = clause.bodyOpen() + 1;
             int size = clause.bodyClose() - first;
-            boolean bare = size == 2 && c.get(first).isIdent("throw") && c.get(first + 1).isPunct(";");
-            boolean same = size == 3 && c.get(first).isIdent("throw")
-                    && !clause.variable().isEmpty() && c.get(first + 1).isIdent(clause.variable())
-                    && c.get(first + 2).isPunct(";");
+            boolean bare = size == 2 && code.get(first).isIdent("throw")
+                    && code.get(first + 1).isPunct(";");
+            boolean same = size == 3 && code.get(first).isIdent("throw")
+                    && !clause.variable().isEmpty() && code.get(first
+                    + 1).isIdent(clause.variable())
+                    && code.get(first + 2).isPunct(";");
             if (!bare && !same) {
                 continue;
             }
-            int line = c.get(clause.catchToken()).line();
+            int line = code.get(clause.catchToken()).line();
             Finding finding = new Finding(INFO.id(), file.path(), line,
-                    c.get(clause.bodyClose()).line(), Rule.functionAt(file, line), 1.0,
+                    code.get(clause.bodyClose()).line(), Rule.functionAt(file, line), 1.0,
                     "the catch only throws what it caught, so the try does nothing");
             boolean alone = clause.clauses() == 1 && !clause.hasFinally() && !clause.resources()
                     && clause.tryToken() >= 0;
-            List<Fix.Edit> edits = alone ? Blocks.unwrap(file, clause.tryToken(), clause.tryOpen(),
-                    clause.tryClose(), clause.bodyClose()) : null;
+            List<Fix.Edit> edits;
+
+            if (alone) {
+                edits = Edits.unwrap(file, clause.tryToken(), clause.tryOpen(), clause.tryClose(),
+                        clause.bodyClose());
+            } else {
+                edits = null;
+            }
+
             if (edits != null) {
                 sink.report(finding, Fix.patch(edits, "remove the try and the catch, and keep"
                                 + " the body",
@@ -60,9 +71,13 @@ public final class CatchOnlyRethrows implements Rule {
                         List.of("that no name declared in the body is declared again after it",
                                 "that the project builds and its tests pass")));
             } else {
-                sink.report(finding, Fix.advice(alone ? "remove the try and the catch, and keep"
-                        + " the body" : "remove this catch clause; the failure passes it in any"
-                        + " case", ""));
+                String advice = "remove this catch clause; the failure passes it in any case";
+
+                if (alone) {
+                    advice = "remove the try and the catch, and keep the body";
+                }
+
+                sink.report(finding, Fix.advice(advice, ""));
             }
         }
     }

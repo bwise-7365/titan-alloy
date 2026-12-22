@@ -134,24 +134,33 @@ public final class StyleBrief {
      *
      * @param author the counts of the baseline
      */
-    static String instruction(Difference d, Tally author) {
-        Advice a = ADVICE.get(d.feature());
-        if (a == null || Double.isNaN(d.effect())) {
+    static String instruction(Difference difference, Tally author) {
+        Advice a = ADVICE.get(difference.feature());
+
+        if (a == null || Double.isNaN(difference.effect())) {
             return null;
         }
-        boolean less = d.effect() < 0;                      // the code has less than the author
-        if (d.feature().kind() == Feature.Kind.SHARE) {
-            boolean mostly = author.hits(d.feature()) >= 0.5 * author.base(d.feature());
+
+        // The code has less than the author
+        boolean less = difference.effect() < 0;
+
+        if (difference.feature().kind() == Feature.Kind.SHARE) {
+            Feature feature = difference.feature();
+            boolean mostly = author.hits(feature) >= 0.5 * author.base(feature);
             if (less != mostly) {
-                return null;                                // the code is on the author's side
+                return null;                                // The code is on the author's side
             }
         }
+
         return less ? a.more() : a.less();
     }
 
-    private static String figure(Tally t, Feature f) {
-        return f.kind() == Feature.Kind.RATE ? t.text(f) + " in " + f.scale() + " lines"
-                : t.text(f);
+    private static String figure(Tally tally, Feature feature) {
+        if (feature.kind() == Feature.Kind.RATE) {
+            return tally.text(feature) + " in " + feature.scale() + " lines";
+        }
+
+        return tally.text(feature);
     }
 
     /**
@@ -163,21 +172,30 @@ public final class StyleBrief {
         if (in.baselines().isEmpty()) {
             return "";
         }
+
         Tally code = in.code();
         Tally base = in.baseline();
         List<String> far = new ArrayList<>();
         List<String> near = new ArrayList<>();
-        for (Difference d : StyleWriter.differences(in)) {
-            String what = instruction(d, base);
-            boolean differs = d.level().ordinal() >= Difference.Level.SLIGHT.ordinal();
+
+        for (Difference difference : StyleWriter.differences(in)) {
+            String what = instruction(difference, base);
+            boolean differs = difference.level().ordinal() >= Difference.Level.SLIGHT.ordinal();
             if (what == null || !differs) {
                 continue;
             }
             String line = String.format(Locale.ROOT, "- %s. The author: %s; %s: %s. (`%s`, %s)",
-                    what, figure(base, d.feature()), in.codeName(), figure(code, d.feature()),
-                    d.feature().id(), d.words());
-            (d.level().ordinal() >= Difference.Level.CLEAR.ordinal() ? far : near).add(line);
+                    what, figure(base, difference.feature()), in.codeName(),
+                    figure(code, difference.feature()), difference.feature().id(),
+                    difference.words());
+
+            if (difference.level().ordinal() >= Difference.Level.CLEAR.ordinal()) {
+                far.add(line);
+            } else {
+                near.add(line);
+            }
         }
+
         StringBuilder b = new StringBuilder();
         b.append("# How the author of this code writes\n\n");
         b.append("Written by aji for the project ").append(project).append(", from its baseline"
@@ -190,8 +208,13 @@ public final class StyleBrief {
                 .append(in.codeName()).append(" of this project. The name in brackets is the"
                 + " feature in `style.csv`.\n\n");
         b.append("## Where the code departs clearly from the author\n\n");
-        b.append(far.isEmpty() ? "Nothing: no feature differs clearly.\n"
-                : String.join("\n", far) + "\n");
+
+        if (far.isEmpty()) {
+            b.append("Nothing: no feature differs clearly.\n");
+        } else {
+            b.append(String.join("\n", far)).append('\n');
+        }
+
         b.append("\n## Where it departs slightly\n\n");
         b.append(near.isEmpty() ? "Nothing.\n" : String.join("\n", near) + "\n");
         b.append("\nA habit is a figure and no law. Where the code around a change is written"

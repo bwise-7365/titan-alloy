@@ -2,11 +2,12 @@ package aji.slop.rules;
 
 import aji.lex.Token;
 import aji.shape.SourceFile;
-import aji.slop.Blocks;
 import aji.slop.Finding;
 import aji.slop.Fix;
 import aji.slop.Rule;
 import aji.slop.Rules;
+import aji.text.Blocks;
+import aji.text.Catches;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,13 +40,14 @@ public final class CatchWithoutCause implements Rule {
 
     @Override
     public void find(Context context, SourceFile file, Sink sink) {
-        List<Token> c = file.code();
-        int[] match = Blocks.partners(c);
-        for (Blocks.Clause clause : Blocks.catches(file)) {
-            List<Blocks.Span> statements = Blocks.statements(c, match, clause.bodyOpen(),
+        List<Token> code = file.code();
+        int[] match = Blocks.partners(code);
+
+        for (Catches.Clause clause : Catches.of(file)) {
+            List<Blocks.Span> statements = Blocks.statements(code, match, clause.bodyOpen(),
                     clause.bodyClose());
             if (statements.isEmpty()) {
-                continue;                               // rule 7
+                continue;                               // Rule 7
             }
             boolean console = false;
             boolean named = false;
@@ -53,34 +55,40 @@ public final class CatchWithoutCause implements Rule {
             List<Fix.Edit> edits = new ArrayList<>();
             boolean patch = !clause.variable().isEmpty();
             for (Blocks.Span s : statements) {
-                Blocks.Report r = Blocks.report(c, s);
-                onlyReports &= r != Blocks.Report.NONE;
-                console |= r == Blocks.Report.CONSOLE;
-                if (r != Blocks.Report.LOGGER) {
+                Catches.Report r = Catches.report(code, s);
+                onlyReports &= r != Catches.Report.NONE;
+                console |= r == Catches.Report.CONSOLE;
+                if (r != Catches.Report.LOGGER) {
                     continue;
                 }
-                boolean names = Blocks.names(c, s.first(), s.last(), clause.variable());
+                boolean names = Blocks.names(code, s.first(), s.last(), clause.variable());
                 named |= names && !clause.variable().isEmpty();
-                boolean closes = c.get(s.last()).isPunct(";") && c.get(s.last() - 1).isPunct(")")
+                boolean closes = code.get(s.last()).isPunct(";")
+                        && code.get(s.last() - 1).isPunct(")")
                         && match[s.last() - 1] == s.first() + 3;
-                if (!names && closes && TAKE_A_FAILURE.contains(c.get(s.first() + 2).text())) {
-                    int at = c.get(s.last() - 1).start();
+                if (!names && closes && TAKE_A_FAILURE.contains(code.get(s.first() + 2).text())) {
+                    int at = code.get(s.last() - 1).start();
                     edits.add(new Fix.Edit(at, at, (s.last() - 1 == s.first() + 4 ? "" : ", ")
                             + clause.variable()));
                 } else if (!names) {
                     patch = false;
                 }
             }
+            // A handler that does more than report may handle the failure, and one that logs it by
+            // name keeps its cause.
             if (!onlyReports || (!console && named)) {
                 continue;
             }
-            int line = c.get(clause.catchToken()).line();
+            int line = code.get(clause.catchToken()).line();
+            String why = "the catch only logs a message, and no call names the failure it caught";
+
+            if (console) {
+                why = "the catch only writes to the console, so the failure is not handled and its"
+                        + " cause is not kept where the program's reports go";
+            }
+
             Finding finding = new Finding(INFO.id(), file.path(), line,
-                    c.get(clause.bodyClose()).line(), Rule.functionAt(file, line), 1.0,
-                    console ? "the catch only writes to the console, so the failure is not"
-                            + " handled and its cause is not kept where the program's reports go"
-                            : "the catch only logs a message, and no call names the failure it"
-                            + " caught");
+                    code.get(clause.bodyClose()).line(), Rule.functionAt(file, line), 1.0, why);
             if (patch && !console && !edits.isEmpty()) {
                 sink.report(finding, Fix.patch(edits, "give the caught failure to the logger as"
                                 + " the last argument",

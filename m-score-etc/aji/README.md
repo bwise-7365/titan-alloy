@@ -222,7 +222,7 @@ For expert-goggles: every declared layer holds files, the tests are left out, no
 
 A test ends with exit status 0 when every check passes and 1 otherwise. A failed architecture check names up to five of the dependencies that break the rule.
 
-On 4 December 2026, with the seventeen checks on the text (two of them on the style profile of Section 14, one on the estimate of Section 15, one on that of Section 21 and one on the brief of Section 22), `ExpertGogglesTest` passed its 52 checks and `HexKriegTest` its 54. On 8 November 2026 `ExpertGogglesTest` passed its 35 checks on both project files, and `HexKriegTest` its 37. Two of HexKrieg's rules were revised that day, after HexKrieg's own changes broke them: a game may now use the game whose rules and counters it plays (PGK uses PGG and reaches the engine through it), where before no game used another.
+On 4 December 2026, with the seventeen checks on the text (two of them on the style profile of Section 14, one on the estimate of Section 15, one on that of Section 21 and one on the brief of Section 22), `ExpertGogglesTest` passed its 52 checks and `HexKriegTest` its 54, and they did so again on 22 December 2026. On 8 November 2026 `ExpertGogglesTest` passed its 35 checks on both project files, and `HexKriegTest` its 37. Two of HexKrieg's rules were revised that day, after HexKrieg's own changes broke them: a game may now use the game whose rules and counters it plays (PGK uses PGG and reaches the engine through it), where before no game used another.
 
 ## 9. Reading the report
 
@@ -301,22 +301,26 @@ The packages are aji's own layers, declared in `projects/aji.aji.xml`:
 | 2 | `aji.graph` | connected components, Tarjan's strongly connected components, the pieces left when nodes are taken out, a shortest cycle, derived layering, propagation cost |
 | 2 | `aji.spec` | the project specification: declared layers, path patterns, languages |
 | 2 | `aji.deps` | the Java and C++ dependency finders |
-| 2 | `aji.shape` | the comment blocks, functions and line counts of a file (`Shapes`); the text of a project (`Corpus`, `SourceFile`); who wrote each line (`Provenance`) |
+| 2 | `aji.shape` | the comment blocks, functions and line counts of a file (`Shapes`, with `Finder` and `HeadReader`, which find the functions); the text of a project (`Corpus`, `SourceFile`); who wrote each line (`Provenance`) |
 | 3 | `aji.score` | the M-score: dependency classes, the per-module terms, the result |
 | 3 | `aji.extract` | `Extractor`, which turns a project specification into a model, and reads the tests; `GitHistory`, which reads the provenance from git; `GitTree`, which reads the files of a commit |
 | 3 | `aji.measure` | the four measures beside the M-score: `Reach`, `Direction`, `Fit`, `TestReach`; `Move`, one suggested change; `Grouping` |
 | 3 | `aji.style` | the style profile: `Feature`, `Style` (the counts of a file), `Tally`, `Profile`, `Difference` |
-| 4 | `aji.slop` (records) | `Finding`, `Fix`, `Rule`, `Rules` (the rule table), `Words` (the word lists), `Findings`, `Edits`, `Comments` (a comment line by line), `Blocks` (braces, statements, catch clauses, and what a run of tokens names, assigns and leaves), `Extract` (the trial of an extracted function), `JavaNames` (what a Java file imports and declares, and what a bare name stands for), `CppNames` (the namespaces of a C++ project and the scopes that declare each name) |
-| 5 | `aji.slop.rules` | the rules, one class each: `ProcessComment`, `RestatingComment`, `NarrationComment`, `SectionDecoration`, `DocRestatesName`, `PlaceholderRemark`, `EmptyCatch`, `CatchWithoutCause`, `CatchReturnsDefault`, `CatchOnlyRethrows`, `BroadThrowsOrCatch`, `RedundantGuard`, `ThinWrapper`, `LocalReturnedAtOnce`, `DuplicateAcrossFiles`, `DuplicateBlock`, `LiteralOnlyRepetition`, `DispatchLadder`, `WrappingCondition`, `ErodedFunction`, `Stub`, `UnusedFunctionOrImport`, `OrphanFile`, `ConsoleOutput`, `IneffectiveTest`, `NoBlankLines`, `BareOperands`, `UnbracedBody` |
-| 6 | `aji.slop` (engine and grades) | `Rulebook` (the list of the rules), `Engine`, `Slop` (the three text grades), `Calibration`, `Evidence` (the estimate of Section 15), `Origin` |
-| 7 | `aji.diagnose` | why the modules that lose the most lose points: folders, joining files, what-if scores, cycles, dependencies from lower layers |
-| 7 | `aji.moves` | `Trials`: every triable move tried on the model, with the change to every measure; `FixTrials`: every patch tried on the text |
-| 8 | `aji.io` | XML input and output, the text report (`ReportWriter`, `MeasureWriter`, `SlopWriter`, `StyleWriter`, `EstimateWriter`), unified diffs, the provenance table, the calibration table, the style profile as a file, and the CSV tables |
-| 9 | `aji.app` | the command line |
-| 10 | `aji.testing` (in `test/`) | `Checks`, which the tests share |
-| 11 | `aji.selftest`, `aji.app` (in `test/`) | the self-test; the tests on HexKrieg and expert-goggles |
+| 3 | `aji.text` | what several readers of text share: `Words` (the word lists), `Blocks` (braces, statements, and what a run of tokens names), `Variables` (what a run of tokens assigns and leaves), `Catches` (each catch block with the try it belongs to) |
+| 4 | `aji.names` | `JavaNames` (what a Java file imports and declares, and what a bare name stands for) with `JavaIndex` (the types of a project); `CppNames` (the namespaces of a C++ project and the scopes that declare each name) with `CppFacts` (what one file declares) |
+| 4 | `aji.slop` | the records: `Finding`, `Fix`, `Rule`, `Rules` (the rule table), `Findings` |
+| 5 | `aji.slop.edits` | what a patch is made of: `Edits`, `Comments` (a comment line by line), `ImportEdits` |
+| 5 | `aji.slop.cuts` | what can be cut out of a function: `Extract` (the trial of an extracted function), `StatementTree`, `Slice` (the whole computation of a variable) |
+| 6 | `aji.slop.rules` | the rules, one class each: `ProcessComment`, `RestatingComment`, `NarrationComment`, `SectionDecoration`, `DocRestatesName`, `PlaceholderRemark`, `EmptyCatch`, `CatchWithoutCause`, `CatchReturnsDefault`, `CatchOnlyRethrows`, `BroadThrowsOrCatch`, `RedundantGuard`, `ThinWrapper`, `LocalReturnedAtOnce`, `DuplicateAcrossFiles`, `DuplicateBlock`, `LiteralOnlyRepetition`, `DispatchLadder`, `WrappingCondition`, `ErodedFunction`, `Stub`, `UnusedFunctionOrImport`, `OrphanFile`, `ConsoleOutput`, `IneffectiveTest`, `NoBlankLines`, `BareOperands`, `UnbracedBody`, with `NamespaceUses`, which the rule on C++ names reads |
+| 7 | `aji.slop.grades` | `Rulebook` (the list of the rules), `Engine`, `Slop` (the three text grades), `Calibration`, `Evidence` (the estimate of Section 15), `CommitEvidence` (Section 21), `Origin` |
+| 8 | `aji.diagnose` | why the modules that lose the most lose points: folders, joining files, what-if scores, cycles, dependencies from lower layers |
+| 8 | `aji.moves` | `Trials`: every triable move tried on the model, with the change to every measure; `FixTrials`: every patch tried on the text |
+| 9 | `aji.io` | XML input and output; the parts of the text report, one writer for each (`ReportWriter`, `ExplanationWriter`, `MeasureWriter`, `MovesWriter`, `SlopWriter`, `StyleWriter`, `EstimateWriter`, `OriginWriter`, `StyleBrief`); unified diffs; the tables of provenance, calibration and style; `Csv` and `Format`, which the writers share |
+| 10 | `aji.app` | `Main` (one run), `Options` (the command line), `TextRun` and `StyleRun` (the part of a run that reads the text) |
+| 11 | `aji.testing` (in `test/`) | `Checks`, which the tests share |
+| 12 | `aji.selftest`, `aji.app` (in `test/`) | the self-test; the tests on HexKrieg and expert-goggles |
 
-`aji.slop` is one package declared in two layers, file by file (Section 13 gives the two scores), with the rules in a layer between them. No rule depends on another, so each rule is a module of one file, and `Rulebook`, in the layer below, is the one class that names them all. All functions are pure except reading source and XML files (`Extractor`, `XmlFiles`), running git (`GitHistory`), reading a provenance table (`ProvenanceFiles`) and writing the outputs (`Main`, `TextRun`, `XmlFiles.writeSystem`).
+No rule depends on another, so each rule is a module of one file, and `Rulebook`, in the layer below, is the one class that names them all. The writers return strings. Files are read by `Extractor`, `XmlFiles`, `ProvenanceFiles`, `CalibrationFiles` and `StyleFiles`, git is run by `GitHistory` and `GitTree`, and the outputs are written by `Main`, `TextRun` and `XmlFiles.writeSystem`.
 
 ## 12. Four more measures, each with its moves (8 November 2026)
 
@@ -404,11 +408,11 @@ aji never applies a fix. With `--findings fixes` it writes `fixes/RULE.patch`, a
 
 A comment `aji:ignore RULE reason` removes the finding of that rule on its own line or on the line after it. A suppression that gives no reason, or names no rule, removes nothing and is itself reported. A comment that mentions the form in code marks or quotation marks is no suppression. A project file switches a rule off with `<rule id="..." enabled="false"/>`. A rule that describes the project's own style switches itself off: with recorded provenance, when it fires in the lines from before the adoption date at or above a stated rate; and in any case when more than a stated share of the files have a finding, since a convention can be put on old files late.
 
-The table of the rules, the 25 of the plan and the three of the author's style, with identifier, family, tier and cap, is `aji.slop.Rules`. `aji.slop.Rulebook` lists the rules that are written; each is one class of `aji.slop.rules`. The tiers and caps are first settings after aislop and are replaced by measured figures when the calibration has labelled code.
+The table of the rules, the 25 of the plan and the three of the author's style, with identifier, family, tier and cap, is `aji.slop.Rules`. `aji.slop.grades.Rulebook` lists the rules that are written; each is one class of `aji.slop.rules`. The tiers and caps are first settings after aislop and are replaced by measured figures when the calibration has labelled code.
 
 ### The rules that are written (4 December 2026)
 
-This section describes the first six rules, those on comments; Sections 16 to 19 describe the others. Their word lists are in `aji.slop.Words` and are aji's own; the ideas come from aislop and code-provenance. Every patch of the six changes comment text alone and is proved safe: the code tokens are the same before and after. When a deleted comment stood between two blank lines, the patch takes one of them as well. A licence notice is exempt from rules 1, 3, 4 and 6 wherever it stands.
+This section describes the first six rules, those on comments; Sections 16 to 19 describe the others. Their word lists are in `aji.text.Words` and are aji's own; the ideas come from aislop and code-provenance. Every patch of the six changes comment text alone and is proved safe: the code tokens are the same before and after. When a deleted comment stood between two blank lines, the patch takes one of them as well. A licence notice is exempt from rules 1, 3, 4 and 6 wherever it stands.
 
 **Rule 1, `process-comment`.** A comment about the process that produced the code. It refers to a prompt, a plan of work or a review ("as per the requirements", "step 2 of the plan"), or it tells the history of a change ("previously this used a loop", "was renamed from", "no longer needed"). A reader of the code as it stands has no use for either, and the history belongs in the commit message.
 
@@ -514,7 +518,7 @@ With `--findings` the combined list of moves has nine columns: the six of Sectio
 
 `--provenance git` runs `git log` and `git blame` in the project root; git is needed at run time for this option alone and only reads. A line is:
 
-- **AI-written** when the commit that last changed it carries a mark of an AI tool: a `Co-Authored-By` trailer naming one, a "Generated with" line, or an author that is an agent (`aji.slop.Words.AI_COMMIT_MARKS`; a project adds patterns with `<provenance ai="..."/>`);
+- **AI-written** when the commit that last changed it carries a mark of an AI tool: a `Co-Authored-By` trailer naming one, a "Generated with" line, or an author that is an agent (`aji.text.Words.AI_COMMIT_MARKS`; a project adds patterns with `<provenance ai="..."/>`);
 - **a person's** when that commit has no mark and precedes the adoption date (`<provenance adopted="2026-07-01"/>` in the project file, or `--adopted`);
 - **not recorded** otherwise.
 
@@ -602,7 +606,9 @@ The functions of every file were found in all five. The adoption date is 2026-07
 
 The lower end for `nwu-desim` includes 6 lines that the estimate counts as AI-written, by the weight of rule 1; in every other row the estimate adds nothing yet.
 
-aji on aji, on 6 December 2026 with the rules of Sections 23 and 24: 121 files, 897 dependencies, 11 layers, M-score 77.239 %, NCCD 4.192948, direction 91.604 %, Q -0.014120, no layering violation; erosion 76.991 % (218 of 1079 functions above complexity 10), duplication 0.092 %. With the rules of Section 23 alone it had 119 files, 878 dependencies and 77.335 %. On 4 December it had 116 files, 852 dependencies, M-score 77.296 %, NCCD 4.139088, direction 91.546 %, Q -0.007172, erosion 76.213 % (186 of 977 functions) and duplication 0.102 %. Before the estimate by commit of Section 21 it had 112 files, 803 dependencies and 79.007 %; after it, 113 files, 823 dependencies and 78.311 %. Before Stage 3 it had 99 files, 649 dependencies and 78.161 %; after it, 104 files, 709 dependencies and 77.817 %. With its Java baseline, rule 26 finds 350 of aji's own functions without a blank line between their phases. (77 files and 76.847 % before the style profile of Section 14; 68 files, 378 dependencies, 10 layers and 75.973 % before the rules; 72 files and 76.438 % with two rules).
+aji on aji, on 22 December 2026, after its longest functions were divided and its packages set out as in Section 11: 138 files, 986 dependencies, 12 layers, M-score 80.319 %, NCCD 3.715652, direction 93.645 %, Q 0.008287, no layering violation; erosion 63.663 % (217 of 1300 functions above complexity 10, and none above 20 outside the tests), duplication 0.085 %.
+
+On 6 December 2026, with the rules of Sections 23 and 24, it had 121 files, 897 dependencies, 11 layers, M-score 77.239 %, NCCD 4.192948, direction 91.604 %, Q -0.014120, no layering violation; erosion 76.991 % (218 of 1079 functions above complexity 10), duplication 0.092 %. With the rules of Section 23 alone it had 119 files, 878 dependencies and 77.335 %. On 4 December it had 116 files, 852 dependencies, M-score 77.296 %, NCCD 4.139088, direction 91.546 %, Q -0.007172, erosion 76.213 % (186 of 977 functions) and duplication 0.102 %. Before the estimate by commit of Section 21 it had 112 files, 803 dependencies and 79.007 %; after it, 113 files, 823 dependencies and 78.311 %. Before Stage 3 it had 99 files, 649 dependencies and 78.161 %; after it, 104 files, 709 dependencies and 77.817 %. With its Java baseline, rule 26 finds 350 of aji's own functions without a blank line between their phases. (77 files and 76.847 % before the style profile of Section 14; 68 files, 378 dependencies, 10 layers and 75.973 % before the rules; 72 files and 76.438 % with two rules).
 
 ## 14. The style profile: how the code is written, against a baseline (4 December 2026)
 
@@ -708,7 +714,7 @@ The profile now feeds the estimate of Section 15. It does not yet set the thresh
 | `style.csv` | With `--findings`: one row for each feature, with its counts for the baseline and for the three kinds of line, the distance and the word for it. |
 | `profile.csv` | With `--profile`: where the code came from, and the two counts of each feature. |
 
-The self-test checks the 35 counts of a Java file and of a C++ file against values worked out by hand, the counts kept apart by who wrote the lines, the distances, the profile as a file, and the section. The project tests check that the counts of the three kinds of line add up to the profile of the files as they stand, and that a run which reads that profile as its baseline finds every feature the same.
+The self-test checks the 35 counts of a Java file and of a C++ file against values worked out by hand, the counts kept apart by who wrote the lines, the distances, the profile as a file, and the section. The project tests check that the counts of the three kinds of line add up, to within the rounding of the tables, to the profile of the files as they stand, and that a run which reads that profile as its baseline finds every feature the same.
 
 ## 15. The estimate: each function judged by style and by rules (4 December 2026)
 
@@ -848,7 +854,7 @@ The patch file of each rule is written against the files as read. After applying
 
 ## 17. Rules 7 to 12 and 14: failures discarded, and two redundancies (4 December 2026)
 
-Stage 2 of `PLAN-slop.md`. `aji.slop.Blocks` reads what these rules share: the partner of every brace, the statements of a block, and each catch clause with the try it belongs to.
+Stage 2 of `PLAN-slop.md`. `aji.text` reads what these rules share: `Blocks` the partner of every brace and the statements of a block, and `Catches` each catch clause with the try it belongs to.
 
 | Rule | Finds | Fix |
 |---|---|---|
@@ -1073,7 +1079,7 @@ Two more were measured and dropped. Leaving out the features in which the AI-wri
 
 ### A commit as the unit
 
-The record of who wrote a line is a record of commits: a mark names a commit, and the adoption date divides commits. As far as the record can say, the lines of one commit have one author. A commit also holds far more than a function: its lines are counted in hundreds. `aji.slop.CommitEvidence` therefore judges all the lines that one commit last changed as one unit, in whatever files and functions they stand.
+The record of who wrote a line is a record of commits: a mark names a commit, and the adoption date divides commits. As far as the record can say, the lines of one commit have one author. A commit also holds far more than a function: its lines are counted in hundreds. `aji.slop.grades.CommitEvidence` therefore judges all the lines that one commit last changed as one unit, in whatever files and functions they stand.
 
 - **The record keeps the commit of each line.** `--provenance git` already ran `git blame`; the commit of each line is now kept, with its time and its label. `provenance.csv` gains two columns, `commit` and `time`, and rows with the label `none` for the lines of a commit with no record, so that a run from the table judges the same commits. A table in the old form, without the two columns, is still read; no commit is judged from it.
 - **Two pairs of references.** The evidence of a commit is counted as that of a function is (Section 15), twice. *Outside*: under the baseline and the AI-written profile that the project names, which come from other code. *Own*: under the lines of this project that the record gives to a person and those it gives to an AI tool, with the lines of the commit that is judged left out; this pair is used when each side then still has 300 code lines. The two sums are added. The first pair knows much code and not this project's habits; the second knows the project's habits from few lines.
@@ -1173,7 +1179,7 @@ For expert-goggles the brief has 12 clear lines and 4 slight ones. The first are
 
 ### The whole computation of a variable (rule 20)
 
-Rule 20 proposed runs of statements to cut out of a function above the limit (Section 18). It now also proposes the whole computation of one variable, whose statements need not stand in a row: the method of Tsantalis and Chatzigeorgiou, "Identification of Extract Method Refactoring Opportunities" (CSMR 2009, Section 5), which is in `references/`. `aji.slop.Slice` holds it.
+Rule 20 proposed runs of statements to cut out of a function above the limit (Section 18). It now also proposes the whole computation of one variable, whose statements need not stand in a row: the method of Tsantalis and Chatzigeorgiou, "Identification of Extract Method Refactoring Opportunities" (CSMR 2009, Section 5), which is in `references/`. `aji.slop.cuts.Slice` holds it.
 
 The paper takes each statement that assigns the variable, computes its backward slice in the program dependence graph, and unites the slices. Some statements of the union can leave the method; the others are needed by what remains and stay in both. Six rules refuse a suggestion: the union holds no `break`, `continue` or `return` (A1); a statement that stays in both calls nothing that changes an object (A2); no statement that remains uses a variable before a removed statement, which now runs earlier, has changed it (A3); the variable is not the one the method returns (B1); the union holds more statements than assign the variable (B2); and not every statement that assigns it stays in both (B3).
 
@@ -1245,7 +1251,7 @@ Ben asked for these on 6 December 2026. His habit, as he stated it: a name that 
 
 **The measure.** The feature `repeated-outer-names` of Section 14 is the share that rule 30 reads from the baseline: of the names written with their outer class, those that belong to a name written so more than five times in its file. It is counted from the tokens alone, as two names that begin with a capital, the second not written as a constant is. That makes 35 features. It is no evidence in the estimate of Section 15. `baselines/fluffy-robot.profile.csv` has its row; the other profiles lack it, which reads as nothing counted. `qualified-names`, the measure beside rule 31, is as it was.
 
-**The patches.** One finding covers all the names of a file, so that its patch can also delete an import that the shortened names leave unused; rule 22 would otherwise report that import after the patch. A new import goes behind the last import of its kind. The helper `aji.slop.JavaNames` reads what a file imports and declares and resolves a bare name in the order of the language. It asks the JDK that runs aji whether it has a class, without loading the class for use, so a finding on a type of the JDK can differ from one JDK to another.
+**The patches.** One finding covers all the names of a file, so that its patch can also delete an import that the shortened names leave unused; rule 22 would otherwise report that import after the patch. A new import goes behind the last import of its kind. The helper `aji.names.JavaNames` reads what a file imports and declares and resolves a bare name in the order of the language. It asks the JDK that runs aji whether it has a class, without loading the class for use, so a finding on a type of the JDK can differ from one JDK to another.
 
 Both patches change code tokens and are checked on tokens. An import changes how a name is written and not what it stands for, so the compiled classes must be the same before and after. That was checked on 6 December 2026:
 
@@ -1286,7 +1292,7 @@ The first version of the second test refused a name whenever the project declare
 
 **The warning.** aji reads only the files of the project. What a library outside the project declares is not seen, so a using statement can clash with such a name or change what a bare name means, and the rule cannot know. Every patch of the rule says so: in its advice ("compile afterwards: what a library outside the project declares is not seen"), among what it leaves to the reader, and at the head of the patch file. From this rule on, the head of a patch file that changes code lists what its patches leave to the reader, for every rule. Compile the project and run its tests after a patch of this rule.
 
-**How the declarations are read.** `aji.slop.CppNames` reads them from their form and compiles nothing: a class, struct, union or enum with its name; the enumerators of an enum that is not scoped; an alias; a function with a body; and, outside the bodies of functions, a name that a type precedes and that `=`, `;`, `[` or a parenthesis follows, which is the form of a typedef, a variable, a data member and a prototype. A constructor, a destructor, an operator and a friend declaration declare no name. An include is followed to every file of the project with that file name, whatever its folder, so that the include folders need not be declared. What a library outside the project declares is not seen; the patch says so among what it leaves to the reader.
+**How the declarations are read.** `aji.names.CppNames` reads them from their form and compiles nothing: a class, struct, union or enum with its name; the enumerators of an enum that is not scoped; an alias; a function with a body; and, outside the bodies of functions, a name that a type precedes and that `=`, `;`, `[` or a parenthesis follows, which is the form of a typedef, a variable, a data member and a prototype. A constructor, a destructor, an operator and a friend declaration declare no name. An include is followed to every file of the project with that file name, whatever its folder, so that the include folders need not be declared. What a library outside the project declares is not seen; the patch says so among what it leaves to the reader.
 
 **When it runs.** The rule is one of the author's style. It runs where at most half of the namespaces that a file of the baseline writes out are written out more than five times in it, which is the feature `repeated-qualifier` of Section 14. pershing has 28 % and panj 23 %, so the rule runs for Ben's C++.
 

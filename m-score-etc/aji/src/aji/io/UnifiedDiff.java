@@ -1,7 +1,7 @@
 package aji.io;
 
-import aji.slop.Edits;
 import aji.slop.Fix.Edit;
+import aji.slop.edits.Edits;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -34,14 +34,49 @@ public final class UnifiedDiff {
      */
     public static String of(String path, String before, List<Edit> edits) {
         List<String> old = lines(before);
+        List<Region> regions = regions(before, old, edits);
+
+        if (regions.isEmpty()) {
+            return "";
+        }
+
+        StringBuilder b = new StringBuilder();
+        b.append("--- a/").append(path).append('\n').append("+++ b/").append(path).append('\n');
+        int shift = 0;                                  // New line number minus old
+        int r = 0;
+
+        while (r < regions.size()) {
+            int first = r;
+            while (r + 1 < regions.size()
+                    && regions.get(r + 1).from() - regions.get(r).to() - 1 <= 2 * CONTEXT) {
+                r++;
+            }
+            Hunk hunk = hunk(old, regions.subList(first, r + 1), shift);
+            b.append(hunk.text());
+            shift += hunk.growth();
+            r++;
+        }
+
+        return b.toString();
+    }
+
+    /**
+     * The changed runs of lines, in order: the edits are grouped by the lines they touch, each
+     * group is applied to its lines, and the lines that are the same on both sides at either
+     * end are dropped.
+     */
+    private static List<Region> regions(String before, List<String> old, List<Edit> edits) {
         int[] starts = new int[old.size() + 1];
+
         for (int k = 0; k < old.size(); k++) {
             starts[k + 1] = starts[k] + old.get(k).length();
         }
+
         List<Edit> sorted = new ArrayList<>(edits);
         sorted.sort(Comparator.comparingInt(Edit::start).thenComparingInt(Edit::end));
         List<Region> regions = new ArrayList<>();
         int k = 0;
+
         while (k < sorted.size()) {
             int from = lineOf(starts, sorted.get(k).start(), old.size());
             int to = from;
@@ -59,8 +94,9 @@ public final class UnifiedDiff {
             }
             List<String> fresh = lines(Edits.apply(before.substring(base, end), shifted));
             int last = Math.min(to, old.size() - 1);
+            // An edit may replace a line by itself and more; only what differs belongs in the hunk.
             while (from <= last && !fresh.isEmpty() && fresh.get(0).equals(old.get(from))) {
-                from++;                                 // the same line on both sides
+                from++;                                 // The same line on both sides
                 fresh = fresh.subList(1, fresh.size());
             }
             while (from <= last && !fresh.isEmpty()
@@ -72,75 +108,78 @@ public final class UnifiedDiff {
                 regions.add(new Region(from, last, new ArrayList<>(fresh)));
             }
         }
-        if (regions.isEmpty()) {
-            return "";
-        }
-        StringBuilder b = new StringBuilder();
-        b.append("--- a/").append(path).append('\n').append("+++ b/").append(path).append('\n');
-        int shift = 0;                                  // new line number minus old
-        int r = 0;
-        while (r < regions.size()) {
-            int first = r;
-            while (r + 1 < regions.size()
-                    && regions.get(r + 1).from() - regions.get(r).to() - 1 <= 2 * CONTEXT) {
-                r++;
-            }
-            int from = Math.max(0, regions.get(first).from() - CONTEXT);
-            int to = Math.min(old.size() - 1, Math.max(regions.get(r).to(),
-                    regions.get(r).from() - 1) + CONTEXT);
-            StringBuilder body = new StringBuilder();
-            int added = 0;
-            int removed = 0;
-            int at = from;
-            for (int q = first; q <= r; q++) {
-                Region g = regions.get(q);
-                for (; at < g.from(); at++) {
-                    line(body, ' ', old.get(at));
-                }
-                for (; at <= g.to(); at++) {
-                    line(body, '-', old.get(at));
-                    removed++;
-                }
-                for (String s : g.lines()) {
-                    line(body, '+', s);
-                    added++;
-                }
-            }
-            for (; at <= to; at++) {
-                line(body, ' ', old.get(at));
-            }
-            int oldCount = to - from + 1;
-            int newCount = oldCount - removed + added;
-            int oldStart = oldCount == 0 ? from : from + 1;
-            int newStart = newCount == 0 ? from + shift : from + 1 + shift;
-            b.append("@@ -").append(oldStart).append(',').append(oldCount).append(" +")
-                    .append(newStart).append(',').append(newCount).append(" @@\n").append(body);
-            shift += added - removed;
-            r++;
-        }
-        return b.toString();
+
+        return regions;
     }
 
-    private static void line(StringBuilder b, char mark, String line) {
-        b.append(mark).append(line);
-        if (!line.endsWith("\n")) {
-            b.append('\n').append(NO_NEWLINE).append('\n');
+    /** One hunk as text, and the number of lines by which it makes the file longer. */
+    private record Hunk(String text, int growth) {
+    }
+
+    /**
+     * The hunk of some regions with their context.
+     *
+     * @param shift the new line number less the old one, where the hunk begins
+     */
+    private static Hunk hunk(List<String> old, List<Region> regions, int shift) {
+        Region last = regions.get(regions.size() - 1);
+        int from = Math.max(0, regions.get(0).from() - CONTEXT);
+        int to = Math.min(old.size() - 1, Math.max(last.to(), last.from() - 1) + CONTEXT);
+        StringBuilder body = new StringBuilder();
+        int added = 0;
+        int removed = 0;
+        int at = from;
+
+        for (Region g : regions) {
+            for (; at < g.from(); at++) {
+                body.append(line(' ', old.get(at)));
+            }
+            for (; at <= g.to(); at++) {
+                body.append(line('-', old.get(at)));
+                removed++;
+            }
+            for (String s : g.lines()) {
+                body.append(line('+', s));
+                added++;
+            }
         }
+
+        for (; at <= to; at++) {
+            body.append(line(' ', old.get(at)));
+        }
+
+        int oldCount = to - from + 1;
+        int newCount = oldCount - removed + added;
+
+        // The format counts lines from 1, but for an empty side it names the line before.
+        int oldStart = oldCount == 0 ? from : from + 1;
+        int newStart = newCount == 0 ? from + shift : from + 1 + shift;
+        String head = "@@ -" + oldStart + "," + oldCount + " +" + newStart + "," + newCount
+                + " @@\n";
+        return new Hunk(head + body, added - removed);
+    }
+
+    private static String line(char mark, String line) {
+        String end = line.endsWith("\n") ? "" : "\n" + NO_NEWLINE + "\n";
+        return mark + line + end;
     }
 
     /** The lines of a text, each with its line end. */
     static List<String> lines(String text) {
         List<String> out = new ArrayList<>();
         int from = 0;
+
         for (int k = 0; k < text.length(); k++) {
             if (text.charAt(k) == '\n') {
                 out.add(text.substring(from, k + 1));
                 from = k + 1;
             }
         }
+
         if (from < text.length()) {
             out.add(text.substring(from));
         }
+
         return out;
     }
 
@@ -148,6 +187,7 @@ public final class UnifiedDiff {
     private static int lineOf(int[] starts, int offset, int lines) {
         int lo = 0;
         int hi = Math.max(0, lines - 1);
+
         while (lo < hi) {
             int mid = (lo + hi + 1) >>> 1;
             if (starts[mid] <= offset) {
@@ -156,6 +196,7 @@ public final class UnifiedDiff {
                 hi = mid - 1;
             }
         }
+
         return lo;
     }
 
@@ -170,6 +211,7 @@ public final class UnifiedDiff {
         int at = 0;
         boolean inHunk = false;
         String[] rows = diff.split("\n", -1);
+
         for (int k = 0; k < rows.length; k++) {
             String row = rows[k];
             if (row.startsWith("@@ ")) {
@@ -192,7 +234,8 @@ public final class UnifiedDiff {
             switch (row.charAt(0)) {
                 case ' ', '-' -> {
                     if (at >= old.size() || !old.get(at).equals(text)) {
-                        throw new IllegalArgumentException("the diff does not fit at line " + (at + 1));
+                        throw new IllegalArgumentException("the diff does not fit at line "
+                                + (at + 1));
                     }
                     if (row.charAt(0) == ' ') {
                         out.add(text);
@@ -207,9 +250,11 @@ public final class UnifiedDiff {
                 k++;
             }
         }
+
         while (at < old.size()) {
             out.add(old.get(at++));
         }
+
         return String.join("", out);
     }
 }

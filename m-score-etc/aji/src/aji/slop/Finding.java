@@ -19,6 +19,7 @@ public record Finding(String rule, String file, int fromLine, int toLine, String
             throw new IllegalArgumentException("finding of " + rule + " in " + file
                     + " has the lines " + fromLine + " to " + toLine);
         }
+
         function = function == null ? "" : function;
         strength = Math.max(0, Math.min(1, strength));
     }

@@ -1,11 +1,11 @@
 package aji.slop;
 
+import aji.lex.Token;
 import aji.model.SystemModel;
 import aji.shape.Corpus;
 import aji.shape.Function;
 import aji.shape.Provenance;
 import aji.shape.SourceFile;
-import aji.spec.Settings;
 import aji.style.Feature;
 import aji.style.Tally;
 
@@ -75,16 +75,23 @@ public interface Rule {
     /**
      * What a rule reads.
      *
+     * @param options    the options that the project file sets for each rule, by the rule's
+     *                   identifier and the option's name
      * @param provenance who wrote each line, where that is recorded
      * @param baseline   the style of the author's own code, summed over the baseline profiles,
      *                   or null when the project names none
      */
-    record Context(SystemModel model, Corpus corpus, Settings settings, Provenance provenance,
-                   Tally baseline) {
+    record Context(SystemModel model, Corpus corpus, Map<String, Map<String, String>> options,
+                   Provenance provenance, Tally baseline) {
 
-        public Context(SystemModel model, Corpus corpus, Settings settings,
+        public Context(SystemModel model, Corpus corpus, Map<String, Map<String, String>> options,
                        Provenance provenance) {
-            this(model, corpus, settings, provenance, null);
+            this(model, corpus, options, provenance, null);
+        }
+
+        /** The value of an option of a rule, or null when the project file sets none. */
+        public String option(String id, String name) {
+            return options.getOrDefault(id, Map.of()).get(name);
         }
     }
 
@@ -112,6 +119,7 @@ public interface Rule {
         if (flag(context, id, "always")) {
             return true;
         }
+
         Tally b = context.baseline();
         return b != null && b.base(feature) >= 30
                 && b.hits(feature) / b.base(feature) <= 1 - HABIT;
@@ -126,6 +134,7 @@ public interface Rule {
         if (flag(context, id, "always")) {
             return true;
         }
+
         Tally b = context.baseline();
         return b != null && b.base(feature) >= 300
                 && 1000 * b.hits(feature) / b.base(feature) <= limit;
@@ -136,11 +145,12 @@ public interface Rule {
      * file when it holds a number, and {@code fallback} otherwise.
      */
     static double option(Context context, String id, String name, double fallback) {
-        Settings.RuleSetting set = context.settings().rule(id);
-        String value = set == null ? null : set.options().get(name);
+        String value = context.option(id, name);
+
         if (value == null) {
             return fallback;
         }
+
         try {
             return Double.parseDouble(value.trim());
         } catch (NumberFormatException ex) {
@@ -150,8 +160,7 @@ public interface Rule {
 
     /** Whether the rule's line in the project file sets the attribute {@code name} to true. */
     static boolean flag(Context context, String id, String name) {
-        Settings.RuleSetting set = context.settings().rule(id);
-        return set != null && "true".equalsIgnoreCase(set.options().get(name));
+        return "true".equalsIgnoreCase(context.option(id, name));
     }
 
     /**
@@ -163,11 +172,14 @@ public interface Rule {
                        Map<String, Set<String>> uses) {
         int a = layerOf.getOrDefault(from, 0);
         int b = layerOf.getOrDefault(to, 0);
+
         if (a != 0 && b != 0 && a != b) {
             return a > b;
         }
-        Deque<String> open = new ArrayDeque<>(List.of(to));     // does "to" reach "from"?
+
+        Deque<String> open = new ArrayDeque<>(List.of(to));     // Does "to" reach "from"?
         Set<String> seen = new HashSet<>(open);
+
         while (!open.isEmpty()) {
             for (String next : uses.getOrDefault(open.pop(), Set.of())) {
                 if (next.equals(from)) {
@@ -178,6 +190,7 @@ public interface Rule {
                 }
             }
         }
+
         return true;
     }
 
@@ -188,6 +201,7 @@ public interface Rule {
                 return f.name();
             }
         }
+
         return "";
     }
 
@@ -198,5 +212,25 @@ public interface Rule {
 
         /** Marks lines as lying inside a duplicate, for the duplication grade. */
         void duplicate(String file, int fromLine, int toLine);
+    }
+
+    /** Marks the lines that hold code among those of a run of tokens as duplicated. */
+    static void duplicate(Sink sink, SourceFile file, int first, int last) {
+        int from = -1;
+        int to = -1;
+
+        for (int k = first; k <= last; k++) {
+            Token t = file.code().get(k);
+            if (from >= 0 && t.line() > to + 1) {
+                sink.duplicate(file.path(), from, to);
+                from = -1;
+            }
+            from = from < 0 ? t.line() : from;
+            to = Math.max(to, t.endLine());
+        }
+
+        if (from >= 0) {
+            sink.duplicate(file.path(), from, to);
+        }
     }
 }

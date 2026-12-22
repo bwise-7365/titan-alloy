@@ -23,21 +23,22 @@ import aji.shape.Corpus;
 import aji.shape.Function;
 import aji.shape.Provenance;
 import aji.shape.SourceFile;
-import aji.slop.Calibration;
-import aji.slop.Edits;
-import aji.slop.Engine;
-import aji.slop.Extract;
 import aji.slop.Finding;
 import aji.slop.Findings;
 import aji.slop.Fix;
-import aji.slop.Origin;
 import aji.slop.Rule;
 import aji.slop.Rules;
-import aji.slop.Slop;
-import aji.slop.Words;
+import aji.slop.cuts.Extract;
+import aji.slop.edits.Edits;
+import aji.slop.grades.Calibration;
+import aji.slop.grades.Engine;
+import aji.slop.grades.Origin;
+import aji.slop.grades.Rulebook;
+import aji.slop.grades.Slop;
 import aji.spec.ProjectSpec;
 import aji.spec.Settings;
 import aji.testing.Checks;
+import aji.text.Words;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -161,17 +162,19 @@ final class SlopPartsSelfTest {
 
     private static Corpus corpus(String... pathsAndTexts) {
         List<SourceFile> files = new ArrayList<>();
+
         for (int k = 0; k < pathsAndTexts.length; k += 2) {
             files.add(SourceFile.of(pathsAndTexts[k], pathsAndTexts[k + 1], Lexer.Dialect.JAVA,
                     pathsAndTexts[k].contains("Test"), false, false, false));
         }
+
         return new Corpus(Lexer.Dialect.JAVA, files);
     }
 
     private static Rule.Context context(Corpus corpus, Provenance provenance) {
         List<FileNode> nodes = new ArrayList<>();
         corpus.files().stream().filter(f -> !f.test()).forEach(f -> nodes.add(new FileNode(f.path(), 1)));
-        return new Rule.Context(new SystemModel("demo", nodes, Set.of()), corpus, Settings.NONE,
+        return new Rule.Context(new SystemModel("demo", nodes, Set.of()), corpus, Map.of(),
                 provenance);
     }
 
@@ -329,7 +332,7 @@ final class SlopPartsSelfTest {
                         && Words.statesReason(List.of("See #412."))
                         && Words.statesReason(List.of("@param n the count"))
                         && !Words.statesReason(List.of("Sort the list."))
-                        && Words.namesLicence(List.of("Copyright 2026 Example Ltd.")), "");
+                        && Words.namesLicense(List.of("Copyright 2026 Example Ltd.")), "");
     }
 
     // ---- the trial of patches ---------------------------------------------------------------
@@ -610,29 +613,39 @@ final class SlopPartsSelfTest {
 
     private void origin() {
         StringBuilder text = new StringBuilder();
+
         for (int k = 1; k <= 1100; k++) {
             text.append("int v").append(k).append(";\n");
         }
+
         text.append("void g() {\n");                        // line 1101
+
         for (int k = 0; k < 8; k++) {
             text.append("    step").append(k).append("();\n");
         }
+
         text.append("}\n");                                 // line 1110
+
         for (int k = 1111; k <= 1200; k++) {
             text.append("int w").append(k).append(";\n");
         }
+
         Corpus corpus = new Corpus(Lexer.Dialect.CPP, List.of(SourceFile.of("big.cpp",
                 text.toString(), Lexer.Dialect.CPP, false, false, false, false)));
         byte[] labels = new byte[1200];
+
         for (int line = 1; line <= 1100; line++) {
             labels[line - 1] = line <= 600 ? Provenance.AI : Provenance.PERSON;
         }
+
         Provenance p = new Provenance(Map.of("big.cpp", labels), "test", List.of(), 0);
         List<Findings.Found> found = new ArrayList<>();
+
         for (int line : new int[] {10, 20, 30, 40, 50, 60, 700, 1102}) {
             found.add(new Findings.Found(new Finding("test-marker", "big.cpp", line, line, "", 1.0,
                     ""), Fix.advice("", "")));
         }
+
         Findings findings = new Findings(found, Map.of(), List.of(MARKER.info()), List.of(), 0);
         Calibration cal = Calibration.of(corpus, p, findings);
         Calibration.Row row = cal.rows().get(0);
@@ -692,18 +705,23 @@ final class SlopPartsSelfTest {
         Corpus corpus = new Corpus(Lexer.Dialect.CPP, List.of(SourceFile.of("four.cpp", four,
                 Lexer.Dialect.CPP, false, false, false, false)));
         byte[] labels = new byte[17];
+
         for (int line = 1; line <= 16; line++) {
             labels[line - 1] = line <= 4 || line >= 13 ? Provenance.AI : Provenance.PERSON;
         }
+
         Provenance p = new Provenance(Map.of("four.cpp", labels), "test", List.of(), 0);
         List<Findings.Found> found = new ArrayList<>();
+
         for (int line : new int[] {2, 6}) {
             found.add(new Findings.Found(new Finding("test-marker", "four.cpp", line, line, "", 1.0,
                     ""), Fix.advice("", "")));
         }
+
         Findings findings = new Findings(found, Map.of(), List.of(MARKER.info()), List.of(), 0);
         Calibration own = Calibration.of(corpus, p, findings);
         Path table = null;
+
         try {
             table = Files.createTempFile("aji-calibration", ".csv");
             Files.writeString(table, "rule,in_ai_lines,in_person_lines,in_other_lines,"
@@ -775,7 +793,7 @@ final class SlopPartsSelfTest {
         Slop slop = Slop.of(corpus, trials.findings());
         SlopWriter.Input in = new SlopWriter.Input(corpus, trials, slop, null, Calibration.none(),
                 Provenance.none(""), context.model(), MScore.evaluate(context.model(),
-                Params.defaults()), 10);
+                Params.defaults()), 10, Rulebook.implemented().size());
         Map<String, String> patches = SlopWriter.patches(in);
         String marker = patches.getOrDefault("test-marker", "");
         String diff = marker.lines().filter(l -> !l.startsWith("#"))
@@ -808,6 +826,7 @@ final class SlopPartsSelfTest {
 
     private void settings() throws IOException {
         Path file = Files.createTempFile("aji-settings", ".aji.xml");
+
         try {
             Files.writeString(file, """
                     <aji-project name="s" root="." language="java">

@@ -62,23 +62,24 @@ public final class MScore {
      * propagation cost. That cost depends on the dependencies alone, so it is the same for
      * every layering of one set of files.
      */
-    public static Result evaluate(SystemModel m, Params p, double propagationCost) {
-        if (m.files().isEmpty()) {
+    public static Result evaluate(SystemModel model, Params params, double propagationCost) {
+        if (model.files().isEmpty()) {
             throw new IllegalArgumentException("the system has no files; the M-score is undefined");
         }
-        if (!m.layered()) {
+        if (!model.layered()) {
             throw new IllegalArgumentException("some files have no layer");
         }
-        List<Integer> declared = new ArrayList<>(new TreeSet<>(m.layerOf().values()));
+        // The formula counts layers from 1 without gaps, and a project file may leave numbers out.
+        List<Integer> declared = new ArrayList<>(new TreeSet<>(model.layerOf().values()));
         Map<Integer, Integer> rankOfLayer = new HashMap<>();
         for (int r = 0; r < declared.size(); r++) {
             rankOfLayer.put(declared.get(r), r + 1);
         }
         int n = declared.size();
-        int bigN = m.files().size();
+        int bigN = model.files().size();
         Map<String, Integer> rank = new HashMap<>();
         Map<Integer, List<String>> filesOfRank = new TreeMap<>();
-        for (FileNode f : m.files()) {
+        for (FileNode f : model.files()) {
             int r = rankOfLayer.get(f.layer());
             rank.put(f.id(), r);
             filesOfRank.computeIfAbsent(r, k -> new ArrayList<>()).add(f.id());
@@ -89,13 +90,15 @@ public final class MScore {
         List<Module> modules = new ArrayList<>();
         Map<String, Module> moduleOf = new HashMap<>();
         for (Map.Entry<Integer, List<String>> e : filesOfRank.entrySet()) {
-            for (Module mod : modulesOfLayer(e.getKey(), e.getValue(), m.deps())) {
+            for (Module mod : modulesOfLayer(e.getKey(), e.getValue(), model.deps())) {
                 modules.add(mod);
                 mod.files().forEach(f -> moduleOf.put(f, mod));
             }
         }
-        EdgeClasses edges = classify(m.deps(), rank, moduleOf);
-        if (!edges.upward().isEmpty() && p.upward() == Params.UpwardPolicy.FAIL) {
+        EdgeClasses edges = classify(model.deps(), rank, moduleOf);
+        // The published formula has no term for an upward dependency, so the parameters decide what
+        // one means.
+        if (!edges.upward().isEmpty() && params.upward() == Params.UpwardPolicy.FAIL) {
             throw new UpwardDependencyException(edges.upward());
         }
         Map<Module, List<Dep>> into = new HashMap<>();
@@ -109,19 +112,23 @@ public final class MScore {
         List<ModuleScore> scores = new ArrayList<>();
         for (Module mod : modules) {
             scores.add(score(mod, into.getOrDefault(mod, List.of()), internal.getOrDefault(mod, 0),
-                    p, n, bigN, filesPerRank, rank));
+                    params, n, bigN, filesPerRank, rank));
         }
-        return new Result(m, p, declared, scores, edges, mScore(scores), propagationCost);
+        return new Result(model, params, declared, scores, edges, mScore(scores), propagationCost);
     }
 
     /** The modules of one layer: weakly connected components of the dependencies inside it. */
-    public static List<Module> modulesOfLayer(int layerRank, List<String> files, Collection<Dep> deps) {
+    public static List<Module> modulesOfLayer(int layerRank, List<String> files,
+            Collection<Dep> deps) {
         List<String> sorted = new ArrayList<>(new TreeSet<>(files));
         Map<String, Integer> idx = new HashMap<>();
+
         for (int k = 0; k < sorted.size(); k++) {
             idx.put(sorted.get(k), k);
         }
+
         List<int[]> edges = new ArrayList<>();
+
         for (Dep d : deps) {
             Integer a = idx.get(d.from());
             Integer b = idx.get(d.to());
@@ -129,11 +136,14 @@ public final class MScore {
                 edges.add(new int[] {a, b});
             }
         }
+
         int[] comp = Graphs.weakComponents(sorted.size(), edges);
         Map<Integer, List<String>> groups = new TreeMap<>();
+
         for (int k = 0; k < sorted.size(); k++) {
             groups.computeIfAbsent(comp[k], c -> new ArrayList<>()).add(sorted.get(k));
         }
+
         List<Module> out = new ArrayList<>();
         groups.values().forEach(g -> out.add(new Module(layerRank, g)));
         return out;
@@ -147,6 +157,7 @@ public final class MScore {
         List<Dep> upward = new ArrayList<>();
         List<Dep> ordered = new ArrayList<>(deps);
         ordered.sort(Dep.ORDER);
+
         for (Dep d : ordered) {
             int rf = rank.get(d.from());
             int rt = rank.get(d.to());
@@ -160,6 +171,7 @@ public final class MScore {
                 throw new IllegalStateException("two modules of one layer are linked: " + d);
             }
         }
+
         return new EdgeClasses(internal, downward, upward);
     }
 
@@ -173,14 +185,16 @@ public final class MScore {
      * @param filesPerRank file count of each layer rank (index 1..n)
      * @param rank         each file's layer rank
      */
-    public static ModuleScore score(Module mod, List<Dep> into, int internalDeps, Params p,
-                                    int n, int bigN, int[] filesPerRank, Map<String, Integer> rank) {
+    public static ModuleScore score(Module mod, List<Dep> into, int internalDeps, Params params,
+                                    int n, int bigN, int[] filesPerRank, Map<String,
+                                    Integer> rank) {
         int layer = mod.layer();
         int size = mod.size();
         int lowerFiles = 0;
         int lowerDeps = 0;
+
         if (layer != n) {
-            if (p.lower() == Params.LowerScope.ALL) {
+            if (params.lower() == Params.LowerScope.ALL) {
                 for (int r = layer + 1; r <= n; r++) {
                     lowerFiles += filesPerRank[r];
                 }
@@ -191,16 +205,23 @@ public final class MScore {
             int pairs = 0;
             for (Dep d : into) {
                 int r = rank.get(d.from());
-                boolean inScope = p.lower() == Params.LowerScope.ALL || r == layer + 1;
+                boolean inScope = params.lower() == Params.LowerScope.ALL || r == layer + 1;
                 if (inScope) {
                     pairs++;
                     fromFiles.add(d.from());
                 }
             }
-            lowerDeps = p.cross() == Params.CrossCount.PAIRS ? pairs : fromFiles.size();
+            lowerDeps = params.cross() == Params.CrossCount.PAIRS ? pairs : fromFiles.size();
         }
-        double clddp = (layer == n || lowerFiles == 0) ? 0.0
-                : (double) lowerDeps / ((double) lowerFiles * size);
+
+        double clddp;
+
+        if (layer == n || lowerFiles == 0) {
+            clddp = 0.0;
+        } else {
+            clddp = (double) lowerDeps / ((double) lowerFiles * size);
+        }
+
         double imcp = size >= 5 ? (double) internalDeps / ((double) size * (size - 1)) : 0.0;
         double sp = size >= 5 ? LN5 / Math.log(size) : 1.0;
         double contribution = (double) size / bigN * sp * (1 - clddp) * (1 - imcp);

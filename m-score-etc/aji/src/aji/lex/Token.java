@@ -50,16 +50,18 @@ public record Token(Kind kind, String text, int line, int endLine, int start, in
     }
 
     /**
-     * A documentation comment: {@code /** ... *}{@code /}, or in C++ also {@code /*! ... *}{@code /},
-     * {@code ///} and {@code //!}.
+     * A documentation comment: {@code /** ... *}{@code /}, or in C++ also {@code /*! ... *}{@code
+     * /}, {@code ///} and {@code //!}.
      */
     public boolean isDocComment() {
         if (kind != Kind.COMMENT) {
             return false;
         }
+
         if (text.startsWith("/**")) {
-            return text.length() > 4;   // the empty comment /**/ is not documentation
+            return text.length() > 4;   // The empty comment /**/ is not documentation
         }
+
         return text.startsWith("/*!") || text.startsWith("//!")
                 || (text.startsWith("///") && !text.startsWith("////"));
     }

@@ -87,6 +87,7 @@ final class SlopSelfTest {
         boolean same = true;
         boolean offsets = true;
         boolean comments = true;
+
         for (String file : List.of("java/Named.java", "java/Counter.java", "cpp/comments6.cpp",
                 "cpp/shapes1.cpp", "cpp/shapes2.h")) {
             String text = read(file);
@@ -102,6 +103,7 @@ final class SlopSelfTest {
                 comments &= !t.isComment() || t.text().startsWith("//") || t.text().startsWith("/*");
             }
         }
+
         check("lexer: without its comments, the list with comments equals the list without",
                 same, "");
         check("lexer: the offsets of an identifier, number, mark or comment give back its text",
@@ -109,11 +111,13 @@ final class SlopSelfTest {
         check("lexer: every comment token is a line comment or a block comment", comments, "");
         String text = "a = 1; // one\n#define X 2 /* in a line */ // after\n/** doc */ b();\n";
         List<String> kept = new ArrayList<>();
+
         for (Token t : Lexer.all(text, Lexer.Dialect.CPP)) {
             if (t.isComment()) {
                 kept.add(t.line() + (t.isDocComment() ? " doc " : " ") + t.text());
             }
         }
+
         check("lexer: a comment inside a preprocessor line is kept, after the line's token",
                 kept.equals(List.of("1 // one", "2 /* in a line */", "2 // after", "3 doc /** doc */")),
                 kept.toString());

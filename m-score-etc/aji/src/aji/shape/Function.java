@@ -1,5 +1,7 @@
 package aji.shape;
 
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -38,7 +40,7 @@ public record Function(String name, String owner, List<String> params, Set<Strin
 
     public Function {
         params = List.copyOf(params);
-        marks = java.util.Collections.unmodifiableSet(new java.util.LinkedHashSet<>(marks));
+        marks = Collections.unmodifiableSet(new LinkedHashSet<>(marks));
         statements = List.copyOf(statements);
     }
 
@@ -53,7 +55,9 @@ public record Function(String name, String owner, List<String> params, Set<Strin
     public record Statement(int first, int last, int fromLine, int toLine) {
     }
 
-    /** The complexity mass of Orlanski et al. (2026): complexity times the root of the code lines. */
+    /**
+     * The complexity mass of Orlanski et al. (2026): complexity times the root of the code lines.
+     */
     public double mass() {
         return complexity * Math.sqrt(codeLines);
     }

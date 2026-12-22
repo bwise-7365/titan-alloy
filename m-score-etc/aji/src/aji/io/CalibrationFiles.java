@@ -1,6 +1,6 @@
 package aji.io;
 
-import aji.slop.Calibration;
+import aji.slop.grades.Calibration;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,11 +26,14 @@ public final class CalibrationFiles {
      */
     public static Calibration read(Path file) throws IOException {
         List<String> rows = Files.readAllLines(file, StandardCharsets.UTF_8);
+
         if (rows.isEmpty() || !rows.get(0).strip().equals(HEADER)) {
             throw new IOException(file + ": not a calibration table written by aji");
         }
+
         long[] lines = new long[3];
         List<Calibration.Row> out = new ArrayList<>();
+
         try {
             for (String row : rows.subList(1, rows.size())) {
                 if (row.isBlank()) {
@@ -40,7 +43,7 @@ public final class CalibrationFiles {
                 if (cells.length != 7) {
                     throw new IOException(file + ": a row has " + cells.length + " cells, not 7");
                 }
-                if (cells[0].startsWith("(")) {             // the row of the line counts
+                if (cells[0].startsWith("(")) {             // The row of the line counts
                     for (int k = 0; k < 3; k++) {
                         lines[k] = Long.parseLong(cells[k + 1]);
                     }
@@ -53,6 +56,7 @@ public final class CalibrationFiles {
         } catch (NumberFormatException ex) {
             throw new IOException(file + ": a number in the table is none: " + ex.getMessage());
         }
+
         return new Calibration(lines[0], lines[1], lines[2], out, file.toString());
     }
 
