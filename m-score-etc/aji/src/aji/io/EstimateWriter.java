@@ -382,8 +382,9 @@ public final class EstimateWriter {
         b.append("# The patches that apply to AI-written code, written by aji. aji applied none"
                 + " of them.\n# A patch is here when its finding starts on a line that git"
                 + " records as AI-written,\n# or in a commit or a function that the estimate"
-                + " judges AI-written. See fixes.csv for how each\n# was tried; build the project and"
-                + " run its tests after applying any that change code.\n"
+                + " judges AI-written. See fixes.csv for how each\n# was tried. The patches of"
+                + " each rule were tried by themselves, and this mixture of rules\n# was not:"
+                + " build the project and run its tests after applying any that change code.\n"
                 + "# Apply from the project root with: git apply ai-written.patch\n");
         left.forEach(l -> b.append("# left out, since it overlaps another patch: ").append(l)
                 .append('\n'));

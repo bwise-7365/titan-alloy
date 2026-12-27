@@ -20,6 +20,16 @@
        repository has no code from before the adoption date for aji to learn that from, so
        the rule is switched off here. -->
   <rule id="section-decoration" enabled="false"/>
+  <!-- How to read and compile the C++ (README Section 25). CLion keeps the compile commands
+       up to date. -->
+  <clang clangd="C:/Users/bwise/AppData/Local/Programs/CLion/bin/clang/win/x64/bin/clangd.exe"
+         compile-commands="../../../../expert-goggles/cmake-build-release/compile_commands.json"
+         environment="C:/Program Files/Microsoft Visual Studio/18/Community/VC/Auxiliary/Build/vcvars64.bat">
+    <skip glob="apps/glra5/doc/layout.cpp"
+          reason="no build compiles it, and it includes glra5gms.hpp, which is gone"/>
+    <skip glob="apps/saoe/analysis/saoe-in-rn-scan/**"
+          reason="a program of its own, which is compiled by hand"/>
+  </clang>
   <exclude glob="**/tests/**"/>
   <tests glob="**/tests/**"/>
   <layer number="1" name="foundation">

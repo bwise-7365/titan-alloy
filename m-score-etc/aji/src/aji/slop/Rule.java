@@ -2,6 +2,7 @@ package aji.slop;
 
 import aji.lex.Token;
 import aji.model.SystemModel;
+import aji.shape.Conditions;
 import aji.shape.Corpus;
 import aji.shape.Function;
 import aji.shape.Provenance;
@@ -23,6 +24,14 @@ import java.util.Set;
 public interface Rule {
 
     Info info();
+
+    /**
+     * Whether the rule needs the conditions of the C++ files as a parser read them; then
+     * {@link Context#conditions} must not be null.
+     */
+    default boolean readsConditions(Context context) {
+        return false;
+    }
 
     /** Reports the findings in one file. Called for every file the findings read. */
     default void find(Context context, SourceFile file, Sink sink) {
@@ -80,13 +89,32 @@ public interface Rule {
      * @param provenance who wrote each line, where that is recorded
      * @param baseline   the style of the author's own code, summed over the baseline profiles,
      *                   or null when the project names none
+     * @param conditions the operands of {@code &&} and {@code ||} in the C++ files, or null
+     *                   when no rule that runs needs them
      */
     record Context(SystemModel model, Corpus corpus, Map<String, Map<String, String>> options,
-                   Provenance provenance, Tally baseline) {
+                   Provenance provenance, Tally baseline, Conditions conditions) {
+
+        public Context(SystemModel model, Corpus corpus, Map<String, Map<String, String>> options,
+                       Provenance provenance, Tally baseline) {
+            this(model, corpus, options, provenance, baseline, null);
+        }
 
         public Context(SystemModel model, Corpus corpus, Map<String, Map<String, String>> options,
                        Provenance provenance) {
-            this(model, corpus, options, provenance, null);
+            this(model, corpus, options, provenance, null, null);
+        }
+
+        public Context withConditions(Conditions read) {
+            return new Context(model, corpus, options, provenance, baseline, read);
+        }
+
+        /** The same with one file changed by edits. */
+        public Context after(SourceFile changed, List<Fix.Edit> edits) {
+            Conditions moved = conditions == null ? null : conditions.after(changed.path(),
+                    edits.stream().map(e -> new Conditions.Change(e.start(), e.end(),
+                            e.replacement())).toList());
+            return new Context(model, corpus.with(changed), options, provenance, baseline, moved);
         }
 
         /** The value of an option of a rule, or null when the project file sets none. */

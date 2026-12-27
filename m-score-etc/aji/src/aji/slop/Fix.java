@@ -2,6 +2,7 @@ package aji.slop;
 
 import aji.measure.Move;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -65,6 +66,13 @@ public record Fix(Kind kind, List<Edit> edits, Move move, String advice, String 
 
     public static Fix advice(String advice, String sketch) {
         return new Fix(Kind.ADVICE, List.of(), null, advice, sketch, List.of(), List.of(), false);
+    }
+
+    /** This patch once it has been compiled to the same machine code: nothing is left open. */
+    public Fix proved() {
+        List<String> all = new ArrayList<>(checked);
+        all.add("the machine code is the same");
+        return new Fix(kind, edits, move, advice, sketch, all, List.of(), changesDependencies);
     }
 
     /** This fix as advice, for a patch that failed its trial. */

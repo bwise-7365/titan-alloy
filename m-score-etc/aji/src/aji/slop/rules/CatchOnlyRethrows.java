@@ -18,7 +18,7 @@ import java.util.List;
  * <p>The fix is a patch that removes the {@code try} and the clause and keeps the body, when
  * the try has no other clause, no {@code finally} and no list of resources, and is laid out
  * so that whole lines can go. Otherwise the fix is advice. The patch changes code, so it is
- * checked on tokens and not compiled; a name declared in the body becomes visible after it,
+ * checked on tokens, and in C++ compiled; a name declared in the body becomes visible after it,
  * which the patch leaves to the reader.
  *
  * <p>The condition follows the PMD rule AvoidRethrowingException; the idea of reporting it

@@ -30,7 +30,7 @@ import java.util.Map;
  * </ul>
  * The fix is a patch that removes the test and keeps what it guarded, or for (d) the cast,
  * where the code is laid out so that this can be done by whole lines or within one line;
- * otherwise advice. The patch changes code, so it is checked on tokens and not compiled.
+ * otherwise advice. The patch changes code, so it is checked on tokens, and in C++ compiled.
  * The idea comes from aislop (redundant coercion) and from Orlanski et al. (2026): their
  * prompts for plainer code name "extra defensive checks" and "casts to get around type
  * checking" (Appendix C.4), and their Listing 5 shows "empty checks instead of building

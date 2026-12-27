@@ -9,6 +9,7 @@ import aji.shape.FileShape;
 import aji.shape.Function;
 import aji.shape.Shapes;
 import aji.shape.SourceFile;
+import aji.spec.Language;
 import aji.spec.ProjectSpec;
 import aji.testing.Checks;
 
@@ -37,15 +38,18 @@ final class TextChecks {
     private static final String MOVES = "MOVES THAT HELP MORE THAN ONE MEASURE";
     private static final String TAIL = "LAYERING VIOLATIONS";
 
-    static void run(Path file, ProjectRun base, Checks c) {
+    static void run(Path file, boolean compile, ProjectRun base, Checks c) {
         try {
-            checks(file, base, c);
+            checks(file, compile, base, c);
         } catch (IOException | RuntimeException ex) {
             c.check("the run with the findings completes", false, String.valueOf(ex));
         }
     }
 
-    private static void checks(Path file, ProjectRun base, Checks c) throws IOException {
+    private static void checks(Path file, boolean compile, ProjectRun base, Checks c)
+            throws IOException {
+        ProjectSpec spec = XmlFiles.readProject(file);
+        boolean fixes = compile || spec.language() == Language.JAVA;
         String name = file.getFileName().toString().replaceFirst("(\\.aji)?\\.xml$", "");
         Path first = Path.of("aji-out", name);
         Path second = Path.of("aji-out", name + "-findings");
@@ -57,8 +61,8 @@ final class TextChecks {
             }
         }
         int status = Main.run(Options.parse(new String[] {file.toString(), "--out",
-                second.toString(), "--quiet", "--findings", "fixes", "--provenance", "git",
-                "--adopted", "2026-07-01", "--profile", "now"}));
+                second.toString(), "--quiet", "--findings", fixes ? "fixes" : "report",
+                "--provenance", "git", "--adopted", "2026-07-01", "--profile", "now"}));
         String report = read(second.resolve("report.txt"));
         String plain = base.report();
         c.check("the default run has no section on the text; the run with --findings has"
@@ -87,7 +91,6 @@ final class TextChecks {
                 + " same six grades", kept && nine.size() >= six.size(), six.size() + " and "
                 + nine.size() + " moves");
 
-        ProjectSpec spec = XmlFiles.readProject(file);
         Corpus corpus = Extractor.corpus(spec, Extractor.run(spec, false));
         Lexer.Dialect dialect = spec.language().dialect();
         boolean tokens = true;
@@ -244,7 +247,8 @@ final class TextChecks {
             if (cells[3].equals("PATCH")) {
                 patches++;
                 String trial = cells[4].replace("\"", "");
-                tried &= trial.startsWith("PROVED_SAFE") || trial.startsWith("PASSED");
+                tried &= trial.startsWith("PROVED_SAFE") || trial.startsWith("PASSED")
+                        || trial.startsWith("SAME_CODE") || trial.startsWith("COMPILED");
             }
         }
         boolean apply = true;
@@ -281,6 +285,10 @@ final class TextChecks {
             }
         }
         c.info(patches + " patches, in the diffs of " + files + " files");
+        if (!Files.isDirectory(fixes)) {
+            c.info("the patches were tried on tokens, but neither compiled nor written: give"
+                    + " \"fixes\" after the project file to do both (README Section 25)");
+        }
         c.check("fixes: every patch offered was tried and passed; every patch file applies to"
                         + " the text as read, and one that says it changes comments alone leaves"
                         + " the code tokens as they were",

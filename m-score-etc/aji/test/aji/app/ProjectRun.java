@@ -63,7 +63,8 @@ record ProjectRun(String report, String csv, SystemModel model, Result result, R
      * checks and then the project's own, and ends the program with status 0 when every check
      * passed, otherwise 1.
      *
-     * @param args         the command-line arguments; the first, if any, is the project file
+     * @param args         the command-line arguments; the first, if any, is the project file,
+     *                     and {@code fixes} after it has the patches of C++ compiled
      * @param defaultFile  the project file used when no argument is given
      * @param architecture the checks of the project's own architecture
      */
@@ -98,7 +99,7 @@ record ProjectRun(String report, String csv, SystemModel model, Result result, R
         run.checkMeasures(c);
         System.out.println();
         System.out.println("Checks on the text that hold for every project");
-        TextChecks.run(file, run, c);
+        TextChecks.run(file, List.of(args).contains("fixes"), run, c);
         System.out.println();
         System.out.println("Rules of the project's architecture");
         architecture.accept(run, c);

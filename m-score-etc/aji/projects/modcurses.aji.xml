@@ -8,6 +8,11 @@
   <baseline file="../baselines/panj.profile.csv"/>
   <ai-profile file="../baselines/expert-goggles.ai.profile.csv"/>
   <rule id="section-decoration" enabled="false"/>
+  <!-- How to read and compile the C++ (README Section 25). CLion keeps the compile commands
+       up to date. -->
+  <clang clangd="C:/Users/bwise/AppData/Local/Programs/CLion/bin/clang/win/x64/bin/clangd.exe"
+         compile-commands="../../../modcurses/cmake-build-debug/compile_commands.json"
+         environment="C:/Program Files/Microsoft Visual Studio/18/Community/VC/Auxiliary/Build/vcvars64.bat"/>
   <include dir="include"/>
   <exclude glob="tests/**"/>
   <tests glob="tests/**"/>

@@ -16,6 +16,7 @@ import aji.slop.grades.Slop;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -43,10 +44,11 @@ public final class SlopWriter {
      * @param score      the M-score's result, for the modules
      * @param top        the number of rows in a ranked list
      * @param implemented the number of rules that are written
+     * @param notes      what the report says of how C++ was read and compiled
      */
     public record Input(Corpus corpus, FixTrials.Result trials, Slop slop, Origin origin,
                         Calibration calibration, Provenance provenance, SystemModel model,
-                        Result score, int top, int implemented) {
+                        Result score, int top, int implemented, List<String> notes) {
 
         public Findings findings() {
             return trials.findings();
@@ -71,6 +73,7 @@ public final class SlopWriter {
         StringBuilder b = new StringBuilder();
         Slop slop = in.slop();
         b.append(grades(in, slop));
+        in.notes().forEach(n -> b.append("  ").append(n).append('\n'));
         b.append(byRule(slop));
 
         for (String off : in.findings().switchedOff()) {
@@ -220,6 +223,7 @@ public final class SlopWriter {
                         + " that passed their trial,%n  %d moves in the combined list below, %d"
                         + " pieces of advice)%n", trials.count(FixTrials.Status.PROVED_SAFE),
                 trials.count(FixTrials.Status.PASSED), moves, advice));
+        b.append(compiled(trials));
 
         if (in.findings().found().isEmpty()) {
             b.append("    none: no rule reported a finding.\n");
@@ -246,13 +250,40 @@ public final class SlopWriter {
         return b.toString();
     }
 
+    /** What compiling the C++ patches showed, or "" when none was compiled. */
+    private static String compiled(FixTrials.Result trials) {
+        long same = trials.count(FixTrials.Status.SAME_CODE);
+        long other = trials.count(FixTrials.Status.COMPILED);
+        long faulty = trials.count(FixTrials.Status.FAULTY);
+
+        if (same + other + faulty == 0) {
+            return "";
+        }
+
+        StringBuilder b = new StringBuilder();
+        b.append(String.format(Locale.ROOT, "  Compiled: %d patches that leave the machine code"
+                + " the same, %d that may change it.%n", same, other));
+        trials.outcomes().stream().filter(o -> o.status() == FixTrials.Status.FAULTY)
+                .forEach(o -> b.append("  FAULT OF AJI, patch withheld: ")
+                        .append(o.found().finding().rule()).append(" at ")
+                        .append(o.found().finding().file()).append(':')
+                        .append(o.found().finding().fromLine()).append(": ").append(o.note())
+                        .append('\n'));
+        return b.toString();
+    }
+
     private static String kind(Findings.Found found, FixTrials.Outcome o) {
         if (found.fix().kind() == Fix.Kind.PATCH) {
-            if (o != null && o.status() == FixTrials.Status.PROVED_SAFE) {
-                return "patch, proved safe";
+            switch (o == null ? FixTrials.Status.PASSED : o.status()) {
+                case PROVED_SAFE:
+                    return "patch, proved safe";
+                case SAME_CODE:
+                    return "patch, compiled to the same machine code";
+                case COMPILED:
+                    return "patch, compiled";
+                default:
+                    return "patch, not compiled";
             }
-
-            return "patch, not compiled";
         }
 
         return found.fix().kind() == Fix.Kind.MOVE ? "move" : "advice";
@@ -312,7 +343,7 @@ public final class SlopWriter {
         Map<Finding, FixTrials.Outcome> outcome = new IdentityHashMap<>();
         in.trials().outcomes().forEach(o -> outcome.put(o.found().finding(), o));
         Map<String, Map<String, List<Fix.Edit>>> edits = new TreeMap<>();
-        Map<String, Boolean> allSafe = new TreeMap<>();
+        Map<String, Set<FixTrials.Status>> statuses = new TreeMap<>();
         Map<String, Set<String>> left = new TreeMap<>();
 
         for (Findings.Found found : in.findings().found()) {
@@ -325,8 +356,8 @@ public final class SlopWriter {
                     .computeIfAbsent(found.finding().file(), k -> new ArrayList<>())
                     .addAll(found.fix().edits());
             FixTrials.Outcome o = outcome.get(found.finding());
-            allSafe.merge(found.finding().rule(), o != null
-                    && o.status() == FixTrials.Status.PROVED_SAFE, Boolean::logicalAnd);
+            statuses.computeIfAbsent(found.finding().rule(), k -> new HashSet<>())
+                    .add(o == null ? FixTrials.Status.PASSED : o.status());
         }
 
         Map<String, String> out = new LinkedHashMap<>();
@@ -335,15 +366,9 @@ public final class SlopWriter {
             b.append("# Fixes of the rule ").append(rule).append(", written by aji. aji applied"
                     + " none of them.\n");
 
-            if (allSafe.get(rule)) {
-                b.append("# Every patch here changes comments or spacing alone: the code tokens are\n"
-                        + "# the same before and after.\n");
-            } else {
-                b.append("# These patches change code. They were checked on tokens and NOT COMPILED:\n"
-                        + "# build the project and run its tests after applying any of them.\n");
-            }
+            b.append(howTried(statuses.get(rule)));
 
-            if (!allSafe.get(rule)) {
+            if (!statuses.get(rule).equals(Set.of(FixTrials.Status.PROVED_SAFE))) {
                 left.get(rule).forEach(item -> b.append("# Left to the reader: ").append(item)
                         .append('\n'));
             }
@@ -361,6 +386,29 @@ public final class SlopWriter {
             out.put(rule, b.toString());
         });
         return out;
+    }
+
+    /** The lines of a patch file that say how its patches were tried. */
+    private static String howTried(Set<FixTrials.Status> statuses) {
+        if (statuses.equals(Set.of(FixTrials.Status.PROVED_SAFE))) {
+            return "# Every patch here changes comments or spacing alone: the code tokens are\n"
+                    + "# the same before and after.\n";
+        }
+
+        if (statuses.contains(FixTrials.Status.PASSED)) {
+            return "# These patches change code. They were checked on tokens and NOT COMPILED:\n"
+                    + "# build the project and run its tests after applying any of them.\n";
+        }
+
+        if (statuses.contains(FixTrials.Status.COMPILED)) {
+            return "# These patches change code. The project compiles with all of them in place, but\n"
+                    + "# they may change what it does: run its tests after applying any of them.\n";
+        }
+
+        return "# These patches change code. The project was compiled with all of them in place, and\n"
+                + "# the machine code is the same as before, but for the text of code that a macro such\n"
+                + "# as assert stores. A template that nothing uses gives no machine code, so there only\n"
+                + "# its syntax is checked.\n";
     }
 
     /** The findings that need judgment, for a person or a coding agent to work from. */

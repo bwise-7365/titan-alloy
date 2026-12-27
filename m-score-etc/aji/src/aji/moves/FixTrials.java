@@ -29,7 +29,7 @@ import java.util.Set;
  * safe</em>;</li>
  * <li>otherwise the braces must still match and the dependencies of the file must be as they
  *     were (unless the fix says that it changes them): the patch <em>passed</em>. It was
- *     checked on tokens and not compiled.</li>
+ *     checked on tokens and not compiled. {@link Proof} compiles those of C++.</li>
  * </ul>
  * A patch that fails becomes advice, with the reason.
  */
@@ -38,7 +38,11 @@ public final class FixTrials {
     private FixTrials() {
     }
 
-    public enum Status { PROVED_SAFE, PASSED, DEMOTED }
+    /**
+     * PROVED_SAFE, PASSED and DEMOTED come from this trial. The others come from {@link Proof}:
+     * the machine code is the same, the project still compiles, or the patch is at fault.
+     */
+    public enum Status { PROVED_SAFE, PASSED, DEMOTED, SAME_CODE, COMPILED, FAULTY }
 
     /**
      * @param found  the finding with its fix as it is offered: the patch, or the advice it became
@@ -60,6 +64,14 @@ public final class FixTrials {
 
         public long count(Status status) {
             return outcomes.stream().filter(o -> o.status() == status).count();
+        }
+
+        /** The same with other outcomes for some of the findings. */
+        Result with(Map<Findings.Found, Outcome> changed) {
+            List<Findings.Found> found = findings.found().stream().map(f -> changed.containsKey(f)
+                    ? changed.get(f).found() : f).toList();
+            return new Result(findings.withFixes(found), outcomes.stream()
+                    .map(o -> changed.getOrDefault(o.found(), o)).toList());
         }
     }
 
@@ -91,9 +103,7 @@ public final class FixTrials {
             try {
                 SourceFile changed = file.withText(Edits.apply(file.text(), found.fix().edits()),
                         context.corpus().dialect());
-                Corpus corpus = context.corpus().with(changed);
-                Rule.Context after = new Rule.Context(context.model(), corpus, context.options(),
-                        context.provenance(), context.baseline());
+                Rule.Context after = context.after(changed, found.fix().edits());
                 // The rules are run again on the changed file alone. The counts before the change
                 // are kept, since one file may have many patches.
                 Map<String, Integer> was = before.computeIfAbsent(file.path(),
@@ -111,7 +121,7 @@ public final class FixTrials {
                         if (baseDeps[0] == null) {
                             baseDeps[0] = deps.of(context.corpus());
                         }
-                        if (!from(baseDeps[0], file.path()).equals(from(deps.of(corpus),
+                        if (!from(baseDeps[0], file.path()).equals(from(deps.of(after.corpus()),
                                 file.path()))) {
                             fault = "the dependencies of the file would change";
                         }

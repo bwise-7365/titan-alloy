@@ -214,6 +214,12 @@ nonzero when a CODE rule breaks:
 
     java -cp build roomgraph.ConformanceTest --cmd "./build/roomgraph-cpp"
 
+The suite runs only the one, correct, rule file. `roomgraph.rules.RuleReaderTest`
+covers the rest of the loader: it checks that eighteen faulty rule files, such as
+one with an unbound variable or a misspelled primitive, are rejected when loaded:
+
+    java -cp build roomgraph.rules.RuleReaderTest
+
 For a single report already on disk, `roomgraph.ReportCompare` is the same
 comparison one plan at a time. It exits 0 when the two agree and 1 when they do
 not, ignoring the order of verdicts and findings:

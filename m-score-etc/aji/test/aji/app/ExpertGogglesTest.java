@@ -15,7 +15,9 @@ import java.util.List;
  * headers in {@code apps/NAME/include/NAME/}. Run it from the aji folder, or pass the project
  * file:
  *
- * <pre>  java -cp out aji.app.ExpertGogglesTest [projects/expert-goggles.aji.xml]</pre>
+ * <pre>  java -cp out aji.app.ExpertGogglesTest [projects/expert-goggles.aji.xml [fixes]]</pre>
+ *
+ * With {@code fixes} the patches of the project are compiled as well, which takes many minutes.
  *
  * The checks do not depend on how finely the layers are declared, so the test also accepts
  * {@code projects/expert-goggles-shared-layer.aji.xml}, which declares one layer for each

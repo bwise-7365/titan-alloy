@@ -1,5 +1,6 @@
 package aji.app;
 
+import aji.clang.Clang;
 import aji.deps.CppDeps;
 import aji.deps.JavaDeps;
 import aji.deps.SourceUnit;
@@ -17,7 +18,9 @@ import aji.measure.Move;
 import aji.model.Dep;
 import aji.model.SystemModel;
 import aji.moves.FixTrials;
+import aji.moves.Proof;
 import aji.score.Result;
+import aji.shape.Conditions;
 import aji.shape.Corpus;
 import aji.shape.Provenance;
 import aji.shape.SourceFile;
@@ -55,9 +58,10 @@ import java.util.Set;
  *
  * @param input      everything the report sections and tables are written from
  * @param provenance how the provenance was asked for: "none", "git", or the path of a table
+ * @param faults     the patches that turned out to be wrong when they were compiled
  */
 record TextRun(SlopWriter.Input input, String provenance, StyleWriter.Input style,
-               EstimateWriter.Input estimate, Profile aiLines) {
+               EstimateWriter.Input estimate, Profile aiLines, List<Proof.Fault> faults) {
 
     /** The rows of a ranked list in the sections on the text. */
     static final int LISTED = 10;
@@ -74,11 +78,10 @@ record TextRun(SlopWriter.Input input, String provenance, StyleWriter.Input styl
 
         List<Rule> rules = Engine.enabled(Rulebook.implemented(), settings, corpus.dialect(),
                 options.rules());
-        Findings found = Engine.run(context, rules);
         // Each patch is tried before anything is counted, since one that fails its trial becomes
         // advice.
-        FixTrials.Result trials = FixTrials.tryPatches(context, rules, found,
-                c -> dependencies(spec, c));
+        Tried tried = tried(options, spec, context, rules);
+        FixTrials.Result trials = tried.trials();
         Slop slop = Slop.of(corpus, trials.findings());
         Calibration calibration = calibration(options, corpus, provenance, trials.findings());
 
@@ -132,9 +135,80 @@ record TextRun(SlopWriter.Input input, String provenance, StyleWriter.Input styl
         StyleWriter.Input style = StyleRun.of(options, spec, corpus, provenance, baselines, context,
                 rules, trials.findings());
         return new TextRun(new SlopWriter.Input(corpus, trials, slop, origin, calibration,
-                provenance, model, score, LISTED, Rulebook.implemented().size()),
+                provenance, model, score, LISTED, Rulebook.implemented().size(), tried.notes()),
                 options.provenance(), style, estimate,
-                StyleRun.aiLines(spec, corpus, provenance, style, trials.findings()));
+                StyleRun.aiLines(spec, corpus, provenance, style, trials.findings()),
+                tried.faults());
+    }
+
+    /**
+     * @param notes what the report says of the reading and the compiling of C++
+     */
+    private record Tried(FixTrials.Result trials, List<Proof.Fault> faults, List<String> notes) {
+    }
+
+    /**
+     * Runs the rules and tries their patches. Clang reads the C++ where a rule needs it, and
+     * with {@code --findings fixes} every C++ patch that changes code is compiled.
+     */
+    private static Tried tried(Options options, ProjectSpec spec, Rule.Context context,
+                               List<Rule> rules) throws IOException {
+        boolean cpp = spec.language() == Language.CPP;
+        boolean reads = rules.stream().anyMatch(r -> r.readsConditions(context));
+        boolean proves = cpp && options.findings().equals("fixes");
+
+        if (reads && options.profile() != null && !options.profile().equals("now")) {
+            throw new IllegalArgumentException("--profile with a date cannot be used while a rule"
+                    + " reads C++ with Clang, which can only read the files as they stand now."
+                    + " Leave out the baseline, or switch the rule off in the project file");
+        }
+
+        if (!reads && !proves) {
+            return new Tried(trials(spec, context, rules), List.of(), List.of());
+        }
+
+        try (Clang clang = Clang.of(spec, context.corpus())) {
+            Rule.Context read = reads ? context.withConditions(clang.conditions()) : context;
+            FixTrials.Result trials = trials(spec, read, rules);
+
+            if (!proves) {
+                return new Tried(trials, List.of(), notes(clang, read.conditions(), null));
+            }
+
+            Proof.Result proof = Proof.of(context.corpus(), trials, clang.build(),
+                    line -> System.err.println("aji: " + line));
+            return new Tried(proof.trials(), proof.faults(), notes(clang, read.conditions(),
+                    proof));
+        }
+    }
+
+    private static FixTrials.Result trials(ProjectSpec spec, Rule.Context context,
+                                           List<Rule> rules) {
+        return FixTrials.tryPatches(context, rules, Engine.run(context, rules),
+                c -> dependencies(spec, c));
+    }
+
+    /** What the report says of Clang: what it read, what it did not, and what was compiled. */
+    private static List<String> notes(Clang clang, Conditions read, Proof.Result proof) {
+        List<String> notes = new ArrayList<>();
+
+        if (read != null) {
+            notes.add("The conditions were read by " + clang.describe() + ".");
+            read.skipped().forEach((file, reason) -> notes.add("Not read, as the project file"
+                    + " says: " + file + " (" + reason + ")"));
+            read.unread().forEach((file, lines) -> notes.add("Not in Clang's tree, as in a"
+                    + " branch that the build leaves out: && or || in " + file + ", lines "
+                    + lines));
+        }
+
+        if (proof != null) {
+            notes.add("The patches that change code were compiled: " + proof.sources()
+                    + " sources, before and after.");
+            proof.stored().forEach(source -> notes.add("The same machine code but for the text of"
+                    + " code that a macro such as assert stores: " + source));
+        }
+
+        return notes;
     }
 
     /**

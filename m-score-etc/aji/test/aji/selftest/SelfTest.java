@@ -1,5 +1,6 @@
 package aji.selftest;
 
+import aji.clang.PartsTest;
 import aji.deps.CppDeps;
 import aji.deps.JavaDeps;
 import aji.deps.SourceUnit;
@@ -117,6 +118,11 @@ public final class SelfTest {
         trials();
 
         SlopSelfTest.run(fixtures, CHECKS);
+
+        System.out.println();
+        System.out.println("The parts that read and compile C++, without Clang or a compiler");
+        PartsTest.run(CHECKS);
+        ProofSelfTest.run(CHECKS);
 
         System.exit(CHECKS.finish());
     }

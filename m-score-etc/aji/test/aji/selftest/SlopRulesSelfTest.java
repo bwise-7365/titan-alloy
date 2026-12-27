@@ -6,6 +6,7 @@ import aji.model.Dep;
 import aji.model.FileNode;
 import aji.model.SystemModel;
 import aji.moves.FixTrials;
+import aji.shape.Conditions;
 import aji.shape.Corpus;
 import aji.shape.Provenance;
 import aji.shape.SourceFile;
@@ -1031,9 +1032,7 @@ final class SlopRulesSelfTest {
                         && bare.get(0).finding().function().equals("inside")
                         && bare.get(0).fix().unchecked().equals(List.of("that the project builds"
                         + " and its tests pass")), bare.get(0).finding().why());
-        styled("bare-operands", "cpp/operands10.cpp", "cpp/operands10.after.txt",
-                FixTrials.Status.PASSED, "4 bare-operands PATCH 1.000",
-                "7 bare-operands PATCH 1.000");
+        cppOperands();
 
         styled("unbraced-body", "java/BraceNotes.java", "java/BraceNotes.after.txt",
                 FixTrials.Status.PASSED, "7 unbraced-body PATCH 1.000",
@@ -1291,6 +1290,45 @@ final class SlopRulesSelfTest {
         }
 
         return out;
+    }
+
+    /** In C++ the rule judges by what the parser said of each operand, and by nothing else. */
+    private void cppOperands() {
+        String text = "bool f(int a, int b) {\n    return one<a, b> || a < b || b > a;\n}\n";
+        int from = text.indexOf("one<a, b>");
+        Conditions read = new Conditions(Map.of("a.cpp", List.of(new Conditions.Chain(List.of(
+                new Conditions.Operand(from, from + 9, false),
+                new Conditions.Operand(from + 13, from + 18, true),
+                new Conditions.Operand(from + 22, from + 27, true))))), Map.of(), Map.of());
+        SourceFile file = SourceFile.of("a.cpp", text, Lexer.Dialect.CPP, false, false, false,
+                false);
+        Settings settings = option("bare-operands", "always", "true");
+        Rule.Context context = new Rule.Context(new SystemModel("cpp", List.of(
+                new FileNode("a.cpp", 1)), Set.of()), new Corpus(Lexer.Dialect.CPP, List.of(file)),
+                settings.options(), Provenance.none(""));
+        List<Rule> rules = Engine.enabled(Rulebook.implemented(), settings, Lexer.Dialect.CPP,
+                Set.of("bare-operands"));
+        Rule.Context known = context.withConditions(read);
+        FixTrials.Result r = FixTrials.tryPatches(known, rules, Engine.run(known, rules),
+                c -> Set.of());
+        check("bare-operands: in C++ the operands and what they are come from the parser, and the"
+                        + " trial sees that a patched operand is no longer bare",
+                r.outcomes().size() == 1 && r.outcomes().get(0).status() == FixTrials.Status.PASSED
+                        && Edits.apply(text, r.findings().found().get(0).fix().edits()).equals(
+                        "bool f(int a, int b) {\n    return one<a, b> || (a < b) || (b > a);\n}\n"),
+                r.toString());
+        String refusal = "";
+
+        try {
+            Engine.run(context.withConditions(new Conditions(Map.of(), Map.of(), Map.of())), rules);
+        } catch (IllegalStateException ex) {
+            refusal = ex.getMessage();
+        }
+
+        check("bare-operands: a C++ file that the parser has not read is an error, not a file"
+                        + " without findings",
+                rules.get(0).readsConditions(context)
+                        && refusal.equals("the C++ parser has not read a.cpp"), refusal);
     }
 
     private void usingNames() throws IOException {

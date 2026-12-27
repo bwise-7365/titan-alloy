@@ -3,6 +3,7 @@ package aji.io;
 import aji.model.Dep;
 import aji.model.FileNode;
 import aji.model.SystemModel;
+import aji.spec.ClangSetting;
 import aji.spec.Glob;
 import aji.spec.Language;
 import aji.spec.LayerRule;
@@ -165,7 +166,37 @@ public final class XmlFiles {
         }
 
         return new Settings(generated, vendored, entries, adopted, ai, rules,
-                files(root, "baseline", p), files(root, "ai-profile", p));
+                files(root, "baseline", p), files(root, "ai-profile", p), clang(root, p));
+    }
+
+    /** The line that says how the C++ is read and compiled, or null when there is none. */
+    private static ClangSetting clang(Element root, Path p) throws IOException {
+        List<Element> lines = children(root, "clang");
+
+        if (lines.isEmpty()) {
+            return null;
+        }
+
+        if (lines.size() > 1) {
+            throw new IOException(p + ": more than one <clang>");
+        }
+
+        Element e = lines.get(0);
+        List<ClangSetting.Skip> skips = new ArrayList<>();
+
+        for (Element s : children(e, "skip")) {
+            skips.add(new ClangSetting.Skip(Glob.of(required(s, "glob", p)),
+                    required(s, "reason", p)));
+        }
+
+        Path environment = null;
+
+        if (!e.getAttribute("environment").isBlank()) {
+            environment = file(e.getAttribute("environment"), p);
+        }
+
+        return new ClangSetting(file(required(e, "clangd", p), p),
+                file(required(e, "compile-commands", p), p), environment, skips);
     }
 
     /** The patterns that the elements of one name give, each in its attribute glob. */
@@ -185,13 +216,17 @@ public final class XmlFiles {
         List<String> files = new ArrayList<>();
 
         for (Element e : children(root, tag)) {
-            Path file = Path.of(required(e, "file", p));
-            Path folder = p.toAbsolutePath().getParent();
-            files.add((file.isAbsolute() || folder == null ? file : folder.resolve(file))
-                    .normalize().toString());
+            files.add(file(required(e, "file", p), p).toString());
         }
 
         return files;
+    }
+
+    /** A path as given, a relative one from the folder of the project file. */
+    private static Path file(String given, Path p) {
+        Path file = Path.of(given.trim());
+        Path folder = p.toAbsolutePath().getParent();
+        return (file.isAbsolute() || folder == null ? file : folder.resolve(file)).normalize();
     }
 
     /** The date as given, once it is found to be one. */

@@ -8,8 +8,8 @@
                             counts of a file, and the text of a project
        3 score, extract,    the M-score; the extraction of a model from a project;
          measure, style,    the four measures beside the M-score; the style profile;
-         text               the word lists, and the blocks, variables and catch
-                            blocks of a file
+         text, clang        the word lists, and the blocks, variables and catch
+                            blocks of a file; the reading and compiling of C++
        4 names, slop        the names that Java and C++ files declare and use; a
                             finding, a fix, a rule and the table of the rules
        5 slop.edits,        the edits that a fix consists of; the trial of an
@@ -52,12 +52,13 @@
     <path glob="src/aji/deps/**"/>
     <path glob="src/aji/shape/**"/>
   </layer>
-  <layer number="3" name="score, extract, measure, style, text">
+  <layer number="3" name="score, extract, measure, style, text, clang">
     <path glob="src/aji/score/**"/>
     <path glob="src/aji/extract/**"/>
     <path glob="src/aji/measure/**"/>
     <path glob="src/aji/style/**"/>
     <path glob="src/aji/text/**"/>
+    <path glob="src/aji/clang/**"/>
   </layer>
   <layer number="4" name="names, slop">
     <path glob="src/aji/names/**"/>

@@ -25,7 +25,7 @@ A secret that someone else takes and publishes is a harder case, and what follow
 
 ## 3. Building
 
-**IntelliJ.** Open the `aji` folder as a project. The project expects a JDK named `corretto-17`. If yours has another name, choose it under *File > Project Structure > Project > SDK*. Six run configurations are included:
+**IntelliJ.** Open the `aji` folder as a project. The project expects a JDK named `corretto-17`. If yours has another name, choose it under *File > Project Structure > Project > SDK*. Seven run configurations are included:
 
 | Run configuration | What it does |
 |---|---|
@@ -35,6 +35,7 @@ A secret that someone else takes and publishes is a harder case, and what follow
 | `aji on expert-goggles` | scores `..\..\..\..\expert-goggles` |
 | `aji test hexkrieg` | scores HexKrieg, then checks the outputs and the rules of HexKrieg's architecture (Section 8) |
 | `aji test expert-goggles` | the same for expert-goggles |
+| `aji test clang` | tests the reading and compiling of C++ with CLion's clangd and GCC (Section 25) |
 
 Each runs with the `aji` folder as the working directory. Reports go to `aji-out\<name>\`.
 
@@ -71,7 +72,8 @@ aji INPUT.xml [options]
                          partition-fit measures (default: folder for Java, component
                          for C++; Section 12)
   --findings off|report|fixes   read the text of the project as well (default off;
-                         Section 13)
+                         Section 13); for C++, fixes also compiles every patch that
+                         changes code (Section 25)
   --rule ID[,ID]         run these rules alone (Section 13)
   --provenance none|git|FILE    who wrote each line (default none; Section 13)
   --adopted DATE         the date before which every line counts as a person's
@@ -92,7 +94,7 @@ The main class is `aji.app.Main`. It writes five files in the output folder, and
 - `moves.csv`: every move tried, in rank order, with the grades after it (Section 12);
 - `model.xml`: the files, layers and dependencies that were scored, and the tests with their dependencies, in the `<system>` format. You can edit it and score it again, or compare it between runs.
 
-Exit status: 0 on success, 1 for a usage or input error, 2 when `--upward FAIL` finds a layering violation.
+Exit status: 0 on success, 1 for a usage or input error, 2 when `--upward FAIL` finds a layering violation, 3 when a patch of aji turned out to be wrong when it was compiled (Section 25).
 
 ## 5. Input formats
 
@@ -123,6 +125,7 @@ Exit status: 0 on success, 1 for a usage or input error, 2 when `--upward FAIL` 
 | `default-excludes="false"` | Turns off the built-in exclusions: `.git`, `.idea`, `.vs`, `.vscode`, `build`, `cmake-build-*`, `out`, `target` and `node_modules` folders. |
 | `<layer number="N" name="...">` | A declared layer, with one or more `<path glob="..."/>`. Layer 1 is the **top**, the layer most depended upon; larger numbers are lower layers. Several `<layer>` elements may share a number. A file belongs to the first layer whose pattern it matches. |
 
+| `<clang clangd="..." compile-commands="...">` | How to read and compile the C++ (Section 25). |
 | `<generated>`, `<vendored>`, `<entry>`, `<provenance>`, `<rule>` | Read with `--findings` and `--provenance` (Section 13). They take no part in the dependency model. |
 
 When a project declares layers, files that match no layer are left out and listed at the end of the report. When it declares none, aji derives layers for all files.
@@ -195,7 +198,7 @@ The published definition leaves two choices open. aji makes each one a switch an
 - the infrastructure of Section 13, from the fixture files in `fixtures/slop` and from small texts, with every expected value worked by hand: the lexer with comments; the functions of six Java and six C++ files with their complexity, nesting, statements and parameters; the comment blocks and line counts; edits and unified diffs, which are also applied again; the engine with suppressions and the switch for the style of the house; the trial of patches (proved safe, passed, turned into advice); the moves that carry a delta, with nine grades; the three text grades and an extraction; the reading of a git log and a blame; the calibration and the origin; the output files; and the new lines of a project file. The test of these parts brings four small rules of its own.
 - the rules of Section 13 that are written, rules 1 to 6: the word lists; for each rule a fixture file with the findings worked out by hand, the text that its patches must leave, a fixture file in which it must find nothing, and its options; and two C++ files read by all of them.
 
-The self-test makes 294 checks: the 55 of 8 November, 79 for the infrastructure of Section 13, 40 for its rules, 16 for the style profile of Section 14, 4 for the estimate of Section 15 and 9 for that of Section 21, 9 for the additions of Section 22, 9 for the two rules of Section 16, 9 for the rules of Section 17, 15 for the rules of Section 18, 23 for the rules of Section 19, 12 for the rules of Section 23, and 15 for the rule of Section 24.
+The self-test makes 314 checks: the 55 of 8 November, 79 for the infrastructure of Section 13, 40 for its rules, 16 for the style profile of Section 14, 4 for the estimate of Section 15 and 9 for that of Section 21, 9 for the additions of Section 22, 9 for the two rules of Section 16, 9 for the rules of Section 17, 15 for the rules of Section 18, 23 for the rules of Section 19, 12 for the rules of Section 23, 15 for the rule of Section 24, and 20 for Section 25. `aji.app.ClangTest` tests the reading and the compiling of C++ with the real programs (Section 25).
 
 ### Tests on HexKrieg and expert-goggles
 
@@ -213,7 +216,7 @@ For every project:
 - the M-score lies between 0 and 1 under all four readings, and `--cross FILES` never scores below `--cross PAIRS`;
 - the propagation cost lies between 1/N and 1;
 - derived layers leave no upward dependency;
-- for the text (Section 13): a second run with `--findings fixes --provenance git` has the report of the first with the new sections put before the combined list of moves, the same `modules.csv` and `model.xml`, and the same six grades for every move; in every file the tokens with comments, less the comments, are the tokens without; the code, comment and blank lines add up; the functions follow one another, each with a body and its statements inside it; the grades lie in their bounds; the kinds of line in `origin.csv` add up; every finding names a rule of the table and lines of its file; every patch offered was tried, and every patch file applies to the text as read and, where it says that it changes comments alone, leaves the code tokens as they were; and a third run that reads `provenance.csv` gives the same origin;
+- for the text (Section 13): a second run with `--findings fixes --provenance git` (`report` for C++, unless `fixes` is given after the project file; Section 25) has the report of the first with the new sections put before the combined list of moves, the same `modules.csv` and `model.xml`, and the same six grades for every move; in every file the tokens with comments, less the comments, are the tokens without; the code, comment and blank lines add up; the functions follow one another, each with a body and its statements inside it; the grades lie in their bounds; the kinds of line in `origin.csv` add up; every finding names a rule of the table and lines of its file; every patch offered was tried, and every patch file applies to the text as read and, where it says that it changes comments alone, leaves the code tokens as they were; and a third run that reads `provenance.csv` gives the same origin;
 - for the measures of Section 12: CCD lies between N and N squared and agrees with the propagation cost; every cut offered lowers CCD by the amount stated; the dependencies that break the Stable Dependencies Principle add up by group and by pair; every instability lies in [0, 1]; the profile counts of every group add up to its files; every move offered raises Q by the amount stated; the reached and unreached files add up; the tests in `model.xml` depend on files only; every triable move is tried once and ranked by the measures it improves; and `report.txt` holds the sections that `model.xml` gives when measured again.
 
 For HexKrieg: every declared layer but the tests holds files, the tests are left out, there is no layering violation (no package of the engine uses a later one, the engine uses no game and no front end, and no layer of the front ends uses a later one), no game uses another game's files except the game whose rules and counters it plays (Panzergruppe Kleist plays Panzergruppe Guderian's, so `src-pgk/` may use `src-pgg/`; the map `RULES_PLAYED` in the test names such pairs), each game uses the engine directly or through that game, both games of each such pair are in the tree, each front end uses the engine, of the Swing front end the simulation uses the widgets alone, and its vehicle and its tank use none of it. A game is a source root `src-NAME` other than `src-gui` and `src-hksim`.
@@ -306,6 +309,7 @@ The packages are aji's own layers, declared in `projects/aji.aji.xml`:
 | 3 | `aji.extract` | `Extractor`, which turns a project specification into a model, and reads the tests; `GitHistory`, which reads the provenance from git; `GitTree`, which reads the files of a commit |
 | 3 | `aji.measure` | the four measures beside the M-score: `Reach`, `Direction`, `Fit`, `TestReach`; `Move`, one suggested change; `Grouping` |
 | 3 | `aji.style` | the style profile: `Feature`, `Style` (the counts of a file), `Tally`, `Profile`, `Difference` |
+| 3 | `aji.clang` | the reading and the compiling of C++ (Section 25): `Clang`, which the other packages use, with `Clangd` (the talk with clangd) and `ConditionReader` (the operands in a syntax tree); `Build`, with `StagedBuild` (the copy of the project), `Compiler`, `ObjectFile` and `BlockNumbers` (the machine code function by function) and `StoredText` (the text that macros store); `CompileCommands`, `CommandLine`, `Includes` and `Json` |
 | 3 | `aji.text` | what several readers of text share: `Words` (the word lists), `Blocks` (braces, statements, and what a run of tokens names), `Variables` (what a run of tokens assigns and leaves), `Catches` (each catch block with the try it belongs to) |
 | 4 | `aji.names` | `JavaNames` (what a Java file imports and declares, and what a bare name stands for) with `JavaIndex` (the types of a project); `CppNames` (the namespaces of a C++ project and the scopes that declare each name) with `CppFacts` (what one file declares) |
 | 4 | `aji.slop` | the records: `Finding`, `Fix`, `Rule`, `Rules` (the rule table), `Findings` |
@@ -314,7 +318,7 @@ The packages are aji's own layers, declared in `projects/aji.aji.xml`:
 | 6 | `aji.slop.rules` | the rules, one class each: `ProcessComment`, `RestatingComment`, `NarrationComment`, `SectionDecoration`, `DocRestatesName`, `PlaceholderRemark`, `EmptyCatch`, `CatchWithoutCause`, `CatchReturnsDefault`, `CatchOnlyRethrows`, `BroadThrowsOrCatch`, `RedundantGuard`, `ThinWrapper`, `LocalReturnedAtOnce`, `DuplicateAcrossFiles`, `DuplicateBlock`, `LiteralOnlyRepetition`, `DispatchLadder`, `WrappingCondition`, `ErodedFunction`, `Stub`, `UnusedFunctionOrImport`, `OrphanFile`, `ConsoleOutput`, `IneffectiveTest`, `NoBlankLines`, `BareOperands`, `UnbracedBody`, with `NamespaceUses`, which the rule on C++ names reads |
 | 7 | `aji.slop.grades` | `Rulebook` (the list of the rules), `Engine`, `Slop` (the three text grades), `Calibration`, `Evidence` (the estimate of Section 15), `CommitEvidence` (Section 21), `Origin` |
 | 8 | `aji.diagnose` | why the modules that lose the most lose points: folders, joining files, what-if scores, cycles, dependencies from lower layers |
-| 8 | `aji.moves` | `Trials`: every triable move tried on the model, with the change to every measure; `FixTrials`: every patch tried on the text |
+| 8 | `aji.moves` | `Trials`: every triable move tried on the model, with the change to every measure; `FixTrials`: every patch tried on the text; `Proof`: every C++ patch that changes code compiled |
 | 9 | `aji.io` | XML input and output; the parts of the text report, one writer for each (`ReportWriter`, `ExplanationWriter`, `MeasureWriter`, `MovesWriter`, `SlopWriter`, `StyleWriter`, `EstimateWriter`, `OriginWriter`, `StyleBrief`); unified diffs; the tables of provenance, calibration and style; `Csv` and `Format`, which the writers share |
 | 10 | `aji.app` | `Main` (one run), `Options` (the command line), `TextRun` and `StyleRun` (the part of a run that reads the text) |
 | 11 | `aji.testing` (in `test/`) | `Checks`, which the tests share |
@@ -400,7 +404,7 @@ A rule reports a finding (rule, file, lines, strength from 0 to 1, reason) toget
 
 | Class | What it is | How it is tried |
 |---|---|---|
-| Patch | Edits to the text of the file | Applied in memory and lexed again. The finding must be gone and no new finding may appear. If the code tokens are the same before and after, the patch changed comments or spacing alone and is **proved safe**. Otherwise the braces must still match and the dependencies of the file must be as they were (unless the fix says that it changes them); the patch **passed**, which means checked on tokens and not compiled. A patch that fails becomes advice, with the reason. |
+| Patch | Edits to the text of the file | Applied in memory and lexed again. The finding must be gone and no new finding may appear. If the code tokens are the same before and after, the patch changed comments or spacing alone and is **proved safe**. Otherwise the braces must still match and the dependencies of the file must be as they were (unless the fix says that it changes them); the patch **passed**, which means checked on tokens and not compiled. A patch that fails becomes advice, with the reason. With `--findings fixes` the patches of C++ that passed are then compiled (Section 25). |
 | Move | A change to the model: `INLINE`, `MERGE`, `DELETE`, or `EXTRACT` | The rule states what the change does as a delta (files and dependencies added and removed, and the change to the counts behind the text grades). The move joins the combined list of Section 12 and is tried there. |
 | Advice | Text for a person, with a sketch where one can be generated | Not tried. |
 
@@ -606,7 +610,7 @@ The functions of every file were found in all five. The adoption date is 2026-07
 
 The lower end for `nwu-desim` includes 6 lines that the estimate counts as AI-written, by the weight of rule 1; in every other row the estimate adds nothing yet.
 
-aji on aji, on 22 December 2026, after its longest functions were divided and its packages set out as in Section 11: 138 files, 986 dependencies, 12 layers, M-score 80.319 %, NCCD 3.715652, direction 93.645 %, Q 0.008287, no layering violation; erosion 63.663 % (217 of 1300 functions above complexity 10, and none above 20 outside the tests), duplication 0.085 %.
+aji on aji, on 23 December 2026, with the package `aji.clang` and the proof of Section 25: 159 files, 1078 dependencies, 12 layers, M-score 77.784 %, NCCD 3.641451, direction 92.284 %, Q 0.035117, no layering violation; erosion 59.918 % (217 of 1545 functions above complexity 10), duplication 0.075 %. On 22 December 2026, after its longest functions were divided and its packages set out as in Section 11: 138 files, 986 dependencies, 12 layers, M-score 80.319 %, NCCD 3.715652, direction 93.645 %, Q 0.008287, no layering violation; erosion 63.663 % (217 of 1300 functions above complexity 10, and none above 20 outside the tests), duplication 0.085 %.
 
 On 6 December 2026, with the rules of Sections 23 and 24, it had 121 files, 897 dependencies, 11 layers, M-score 77.239 %, NCCD 4.192948, direction 91.604 %, Q -0.014120, no layering violation; erosion 76.991 % (218 of 1079 functions above complexity 10), duplication 0.092 %. With the rules of Section 23 alone it had 119 files, 878 dependencies and 77.335 %. On 4 December it had 116 files, 852 dependencies, M-score 77.296 %, NCCD 4.139088, direction 91.546 %, Q -0.007172, erosion 76.213 % (186 of 977 functions) and duplication 0.102 %. Before the estimate by commit of Section 21 it had 112 files, 803 dependencies and 79.007 %; after it, 113 files, 823 dependencies and 78.311 %. Before Stage 3 it had 99 files, 649 dependencies and 78.161 %; after it, 104 files, 709 dependencies and 77.817 %. With its Java baseline, rule 26 finds 350 of aji's own functions without a blank line between their phases. (77 files and 76.847 % before the style profile of Section 14; 68 files, 378 dependencies, 10 layers and 75.973 % before the rules; 72 files and 76.438 % with two rules).
 
@@ -837,9 +841,10 @@ Rules 26 and 27 (`PLAN-slop.md` Section 12, C5 and C6) are matters of one author
 
 **Rule 27, `bare-operands`.** A comparison that stands bare as an operand of `&&` or `||`: `a == b && c < d` where the author writes `(a == b) && (c < d)`. It runs where `parenthesized-operands` is a habit of the baseline (83.4 % in Ben's C++; 4.3 % in his Java, so it does not run for a Java project of his).
 
-- An operand runs from the operator to the nearest thing that binds more loosely: another `&&` or `||`, an assignment, `?`, `:`, a comma, a semicolon, a brace, the enclosing parenthesis, `return`, or in Java the arrow of a lambda.
-- An operand is put in parentheses when it holds exactly one comparison outside any parentheses of its own. One in which `<` or `>` may belong to a template, a generic type or a shift is left alone, so some comparisons stay bare.
-- The fix is a patch. A comparison binds tighter than `&&` and `||`, so the meaning is the same. The patch changes code tokens, so it is checked on tokens and not compiled, and it names the build as left to the reader.
+- In C++ the operands and what they are come from Clang (Section 25). What follows holds for Java.
+- An operand runs from the operator to the nearest thing that binds more loosely: another `&&` or `||`, an assignment, `?`, `:`, a comma, a semicolon, a brace, the enclosing parenthesis, `return`, or the arrow of a lambda.
+- An operand is put in parentheses when it holds exactly one comparison outside any parentheses of its own. One in which `<` or `>` may belong to a generic type or a shift is left alone, so some comparisons stay bare.
+- The fix is a patch. A comparison binds tighter than `&&` and `||`, so the meaning is the same. In C++ the patch is compiled, and the machine code must be the same (Section 25). In Java it is checked on tokens and not compiled, and it names the build as left to the reader.
 
 On the real projects, 4 December 2026:
 
@@ -866,7 +871,7 @@ Stage 2 of `PLAN-slop.md`. `aji.text` reads what these rules share: `Blocks` the
 | 12, `redundant-guard` | (a) a test for null of a variable that the statement before assigned from `new`; (b) C++ `if (p) delete p;`; (c) a test for emptiness whose whole body is one loop over the same collection; (d) in Java, a cast of a parameter or local to the type it was declared with. | A patch that removes the test, or the cast, and keeps the rest; advice where whole lines cannot go. |
 | 14, `local-returned-at-once` | `T x = expr; return x;` as the last two statements of a function, with `x` named nowhere else. Exempt: a declared type that differs from the return type. | A patch: `return expr;`. |
 
-The patches of rules 8, 10, 12 and 14 change code. They are checked on tokens and not compiled, and each names the build as left to the reader. The fixture files of these rules were compiled with `javac` before and after their patches, without error.
+The patches of rules 8, 10, 12 and 14 change code. They are checked on tokens, those of C++ are compiled as well (Section 25), and each names the build and the tests as left to the reader. The fixture files of these rules were compiled with `javac` before and after their patches, without error.
 
 Departures from the plan, each from the first run on real code:
 
@@ -1290,7 +1295,7 @@ A name is the namespaces and the first name behind them: `std::chrono::seconds`,
 
 The first version of the second test refused a name whenever the project declared the last name anywhere else. On pershing, which is many programs in one repository, that refused 35 of 44 names, most of them for a declaration in a program that the file never includes. The test now asks what can be found at the use.
 
-**The warning.** aji reads only the files of the project. What a library outside the project declares is not seen, so a using statement can clash with such a name or change what a bare name means, and the rule cannot know. Every patch of the rule says so: in its advice ("compile afterwards: what a library outside the project declares is not seen"), among what it leaves to the reader, and at the head of the patch file. From this rule on, the head of a patch file that changes code lists what its patches leave to the reader, for every rule. Compile the project and run its tests after a patch of this rule.
+**The warning.** aji reads only the files of the project. What a library outside the project declares is not seen, so a using statement can clash with such a name or change what a bare name means, and the rule cannot know. Every patch of the rule says so: in its advice ("compile afterwards: what a library outside the project declares is not seen"), among what it leaves to the reader, and at the head of the patch file. From this rule on, the head of a patch file that changes code lists what its patches leave to the reader, for every rule. In C++ aji now compiles the patches of this rule and compares the machine code (Section 25), which settles the question for the build that it was given.
 
 **How the declarations are read.** `aji.names.CppNames` reads them from their form and compiles nothing: a class, struct, union or enum with its name; the enumerators of an enum that is not scoped; an alias; a function with a body; and, outside the bodies of functions, a name that a type precedes and that `=`, `;`, `[` or a parenthesis follows, which is the form of a typedef, a variable, a data member and a prototype. A constructor, a destructor, an operator and a friend declaration declare no name. An include is followed to every file of the project with that file name, whatever its folder, so that the include folders need not be declared. What a library outside the project declares is not seen; the patch says so among what it leaves to the reader.
 
@@ -1317,3 +1322,104 @@ A name is counted once for each file or function that it is found in. Every patc
 On modcurses, the patch of the corrected rule, applied unchanged to the code as it stood before it, compiled without a warning, and the 275 tests of the project passed. On expert-goggles the first version wrote 280 declarations and the corrected rule writes 274. Of these, 91 at the tops of files now carry the namespaces in front (`using vimcp::core::Vector;` where the first version wrote `using core::Vector;`). Six are refused: in four test files the first version put `using solve::Method;` and the like at the top, above the `using namespace vimcp;` inside an unnamed namespace that makes `solve` visible. One name moved from the top of a file into a function, since the file reaches its namespace through a using directive. Another moved from a function to the top of its file: `appsupport/nonlinear_solver.cpp` writes `core::Vector` after the alias `namespace core = vimcp::core;` in a function body, and `vimcp::core::Vector` in the head of that function. The first version took the two for different names, and its declaration `using core::Vector;` at the start of the function stood above that alias.
 
 There are now 32 rules. The self-test adds fifteen checks: the two fixtures with the text their patches leave (four checks), the wording of the findings in a source file and in a header with what a patch leaves to the reader, a name that a using declaration covers, the gate, and five on projects of several files worked by hand: a type of the project with a definition that keeps its qualifier; the three kinds of name that are refused; a member of a class that the declaration in a function comes before; a using directive with a local name, a second directive and a call; a namespace inside `std`; a name written relative to a namespace or through an alias, with a using statement that writes it in full; and the two places where a declaration would stand before what it names.
+
+## 25. C++ read by Clang, and its patches proved by the compiler (23 December 2026)
+
+In C++ the meaning of `<` depends on declarations, which may stand in another file. `x < y && z > (w)` is two comparisons where `x` and `z` are variables, and one call of a function template where `x` is a template. The first version of rule 27 judged by tokens, and it wrote two kinds of wrong patch: `is_same_v<T, A> || is_same_v<T, B>` became `is_same_v<T, A> || (is_same_v<T), B>`, and `Box<Pair<int, char>>::value == x || y` became `Box<Pair<int, (char>>::value == x) || y`. Neither compiles. Since no rule on tokens can settle the question, aji now does two things, at Dr. Wise's direction:
+
+1. **Clang reads the conditions.** The operands of `&&` and `||`, where each begins and ends, and whether it is a comparison all come from Clang's syntax tree. aji asks `clangd`, the language server that comes with Clang and with CLion, for the tree of every file that has a `&&` or `||`.
+2. **The compiler proves the patches.** With `--findings fixes`, every C++ patch that changes code is applied to a copy of the project, and every source that reads a changed file is compiled before and after.
+
+**There is no way round either.** Where one of them cannot be done as described, aji stops with exit status 1 and a message that names the cause. It does not go on with less.
+
+### The project file
+
+```xml
+<clang clangd="C:/path/to/clangd.exe"
+       compile-commands="C:/path/to/build/compile_commands.json"
+       environment="C:/path/to/vcvars64.bat">
+  <skip glob="apps/old/**" reason="no build compiles it"/>
+</clang>
+```
+
+| Attribute or element | Meaning |
+|---|---|
+| `clangd` | The program. |
+| `compile-commands` | The commands of a configured build. CMake writes the file with `CMAKE_EXPORT_COMPILE_COMMANDS=ON`; CLion always does. |
+| `environment` | A batch file that sets the environment of the compiler. The Microsoft compiler needs `vcvars64.bat`; GCC needs none. |
+| `<skip glob="..." reason="..."/>` | Files that are not to be read or compiled, with the reason, which is required. The report names each of these files. No rule that reads conditions finds anything in them, and a patch in a file that no build compiles becomes advice. |
+
+Paths are absolute, or relative to the folder of the project file.
+
+A project needs the line when its language is C++ and either a rule that reads conditions runs (rule 27, which needs a baseline with the habit, or `always="true"`) or `--findings fixes` is given. Other runs, and every run on Java, do without.
+
+**What stops a run:**
+
+- no `<clang>` line, no `clangd` at its path, or a program there that is not `clangd`;
+- no compile commands at their path, or a file that is not JSON;
+- a file of the project with no compile command, and a header that no compiled source includes, unless a `<skip>` names it;
+- a `<skip>` without a reason, or one that fits no file;
+- a file in which Clang finds an error, since what it says of such a file cannot be trusted; for an error in an included file the message also names the place in the project that it comes from;
+- with `fixes`: a batch file that is missing or fails, a source that does not compile as it stands, or a compiler that does not give the same object file twice for the same source;
+- `--profile` with a date while a rule reads conditions, since Clang reads the files with the commands of today's build.
+
+A `&&` or `||` that is not in Clang's tree, as in a branch of `#if` that the build leaves out, does not stop the run. The report names its file and line.
+
+### The proof
+
+The patches of one rule are applied together, as its patch file would apply them, to a copy in a temporary folder. The project itself is not touched. Each source is compiled with its own command, without debug information, from the same path to the same object file.
+
+- **A rule of the author's style** (for C++ rules 26, 27, 28 and 32) must leave the machine code as it was: every function, every constant and every reference between them. Its patches then say "compiled to the same machine code", and nothing is left to the reader.
+- **Any other rule** may change what the code does; `console-output` deletes statements. There the proof is that the project still compiles, and the patch file says that the tests must be run.
+
+Three things would make equal code differ, and all are taken out of the comparison:
+
+- **The numbers of the lines**, which macros such as `assert` store. Where a patch adds lines, the text before it gets blank lines at the same places; where it takes lines out, the text after it does. aji checks that the blank lines left the tokens as they were.
+- **The text of the code**, which such macros store as well. `EXPECT_TRUE(a == b && c)` keeps `a == b && c` as a string. Where the object files differ, both texts are run through the preprocessor, the strings of the second are set to those of the first, and the results are compiled and compared. That is done only when the strings differ in nothing but parentheses, braces, blanks and namespaces, and the patch leaves the string constants of the file alone. The report names each source that needed it.
+- **The numbers of the blocks**, with the Microsoft compiler only. It names a lambda, or a static object inside a function, after the number of the block that holds it, and it sorts the functions of an object file by name. One new pair of braces can therefore rename and reorder functions whose code is the same. aji reads the object file and compares it function by function, with these numbers left out. Two names that differ only in such a number are told apart by their order, so exchanging two lambdas is still seen. The names that `typeid` gives for types inside functions hold such numbers too, and may change.
+
+**A patch that fails is a fault of aji.** aji looks for the culprits, first by file and then patch by patch, withholds them, and proves the rest again without them. The report marks each as FAULT OF AJI, the console lists them with what the compiler said, and the exit status is 3. Please report such a fault: it is an error in a rule and not in the project.
+
+**What the proof does not cover.** A template that no source uses gives no machine code, so for a patch inside one there is Clang's reading and a check of the syntax, and no comparison. The proof holds for the build whose commands were given, not for another compiler or for a branch of `#if` that this build leaves out. A source that several targets compile is compiled with the first of its commands.
+
+The trial on tokens (Section 13) still comes first, for every patch. It decides whether the finding is gone and whether the patch brings another.
+
+### clangd and its headers
+
+GCC's library needs some headers that belong to Clang itself, and the `clangd` inside CLion comes without them; Microsoft's library does not need them. For a project built with GCC, name the `clangd` of a full installation of LLVM. With the wrong one the run stops, and the message names the missing header (`mm_malloc.h`).
+
+### On expert-goggles
+
+The first run on this project, on 23 December 2026, stopped with exit status 1. The header `facilities/gms/include/vimcp/gms/gmsast.hpp` defaulted the `operator==` of `LoopStmt` at a place where `IfStmt`, which a `LoopStmt` can hold, was not yet complete. The Microsoft compiler accepted that and Clang did not, so Clang reported an error in 14 of the 244 files that it read, and each message named the place in this one header. On 24 December 2026 the header was corrected: the operator is declared in the class and defaulted after `IfStmt`. The Microsoft compiler, GCC and Clang all accept it, and aji reads the whole project.
+
+The figures below were taken on 23 December on a copy of the project with the same correction.
+
+| Rule | Patches | Same machine code | May change it | Sources compiled |
+|---|---|---|---|---|
+| `unbraced-body` | 1439 | 1439 | - | 173 |
+| `bare-operands` | 103 | 103 | - | 93 |
+| `repeated-namespace-name` | 61 | 61 | - | 60 |
+| `console-output` | 8 | - | 8 | 27 |
+| `unused-function-or-import` | 1 | - | 1 | 1 |
+
+No patch was found at fault. The first version of rule 27 found 52 patches here where Clang finds 103. Reading takes about 100 s, the brace rule about 7 minutes in all, and the other rules together about 13 minutes with other work on the computer. In 45 test sources the macros of GoogleTest had stored the text that a patch changed.
+
+On modcurses, with a debug build, all 60 patches of the four rules that apply were proved in 140 s.
+
+### Tests
+
+`aji.app.ClangTest` runs aji with a real `clangd` and a real compiler on three fixtures, `operands10.cpp`, `operands16.cpp` and `blocks.cpp`, and needs neither project. Its 24 checks cover both known faults, the expression with two meanings, overloaded and rewritten operators, macros, fold expressions, references and a branch left out by `#if`; five wrong patches, which the proof must find; braces that change the names of the lambdas after them, which it must accept; and 16 faults in the settings and in the project, each of which must stop the run or, for a skip, be reported.
+
+```powershell
+java -cp out\cli aji.app.ClangTest fixtures CLANGD COMPILER [ENVIRONMENT]
+```
+
+On 23 December 2026 it passed with GCC 15.2 and with the Microsoft compiler 19.52, both with clangd 24.0.0git. The self-test needs none of these programs and makes 314 checks, 20 more than before. The new ones cover the reading of JSON and of command lines, the strings that macros store, object files that the test writes itself, the search for the patches at fault, with a build that only looks at the text, and rule 27 in C++ with conditions that are given to it.
+
+For Java nothing changed: the output for aji and for HexKrieg, with rule 27 switched on, is byte for byte what it was.
+
+`ExpertGogglesTest` runs aji four times, three of them with Clang, and takes up to ten minutes. It does not compile the patches of the project, and says so. To compile them as well, give `fixes` after the project file:
+
+```powershell
+java -cp out\cli aji.app.ExpertGogglesTest projects\expert-goggles.aji.xml fixes
+```

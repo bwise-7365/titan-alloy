@@ -17,6 +17,7 @@ import aji.measure.Reach;
 import aji.measure.TestReach;
 import aji.model.Params;
 import aji.model.SystemModel;
+import aji.moves.Proof;
 import aji.moves.Trials;
 import aji.score.MScore;
 import aji.score.Result;
@@ -44,7 +45,7 @@ import java.util.Map;
  *
  * INPUT is a project file ({@code <aji-project>}) or a dependency model ({@code <system>}).
  * Exit status: 0 on success, 1 for a usage or input error, 2 when {@code --upward FAIL} finds
- * an upward dependency.
+ * an upward dependency, 3 when a patch of aji turned out to be wrong when it was compiled.
  */
 public final class Main {
 
@@ -70,7 +71,9 @@ public final class Main {
               --findings off|report|fixes  read the text of the project as well: report
                                    what the rules find, three grades of the text and
                                    the fixes; fixes also writes a patch file for each
-                                   rule and a brief (default off; needs a project file)
+                                   rule and a brief, and compiles every patch of C++ that
+                                   changes code (default off; needs a project file, and
+                                   for C++ its line <clang .../>)
               --rule ID[,ID]       run these rules alone
               --provenance none|git|FILE  who wrote each line, for the share of AI-written
                                    code: from the git history, or from a table that an
@@ -197,7 +200,22 @@ public final class Main {
         written.addAll(more);
         System.out.println("Wrote " + String.join(", ", written) + " and model.xml in "
                 + out.toAbsolutePath().normalize());
-        return 0;
+        return text == null || text.faults().isEmpty() ? 0 : faults(text.faults());
+    }
+
+    /** Names the patches that are at fault; the exit status that says so. */
+    private static int faults(List<Proof.Fault> faults) {
+        System.err.println("aji: " + faults.size() + (faults.size() == 1 ? " patch is" : " patches"
+                + " are") + " wrong, which is a fault of aji. None of them is in the patch"
+                + " files:");
+
+        for (Proof.Fault f : faults) {
+            System.err.println("  " + f.found().finding().rule() + " at "
+                    + f.found().finding().file() + ":" + f.found().finding().fromLine() + ": "
+                    + f.reason());
+        }
+
+        return 3;
     }
 
     /** Reads the input, a project file or a dependency model, and gives every file a layer. */

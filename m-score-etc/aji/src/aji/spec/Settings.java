@@ -21,17 +21,19 @@ import java.util.Map;
  *                   earlier runs wrote as profile.csv
  * @param aiProfiles the profiles of lines recorded as AI-written, for the estimate: the paths
  *                   of files that earlier runs wrote as profile-ai.csv
+ * @param clang      how the C++ is read and compiled, or null when the project file does not say
  */
 public record Settings(List<Glob> generated, List<Glob> vendored, List<Glob> entries,
                        String adopted, List<String> aiPatterns, List<RuleSetting> rules,
-                       List<String> baselines, List<String> aiProfiles) {
+                       List<String> baselines, List<String> aiProfiles, ClangSetting clang) {
 
     public static final Settings NONE =
             new Settings(List.of(), List.of(), List.of(), "", List.of(), List.of());
 
     public Settings(List<Glob> generated, List<Glob> vendored, List<Glob> entries,
                     String adopted, List<String> aiPatterns, List<RuleSetting> rules) {
-        this(generated, vendored, entries, adopted, aiPatterns, rules, List.of(), List.of());
+        this(generated, vendored, entries, adopted, aiPatterns, rules, List.of(), List.of(),
+                null);
     }
 
     public Settings {

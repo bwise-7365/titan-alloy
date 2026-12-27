@@ -2,7 +2,7 @@ package aji.slop.rules;
 
 import aji.lex.Lexer;
 import aji.lex.Token;
-import aji.shape.Shapes;
+import aji.shape.Conditions;
 import aji.shape.SourceFile;
 import aji.slop.Finding;
 import aji.slop.Fix;
@@ -26,23 +26,25 @@ import java.util.Set;
  * habit: at least half of the baseline's {@code &&} and {@code ||} have a parenthesis on both
  * sides (README Section 14). The option {@code always="true"} makes it run without a baseline.
  *
- * <p>An operand runs from the operator to the nearest thing that binds more loosely: another
- * {@code &&} or {@code ||}, an assignment, {@code ?}, {@code :}, a comma, a semicolon, a
- * brace, the parenthesis that encloses the whole, {@code return}, or in Java the arrow of a
- * lambda. It is put in parentheses
- * when it holds exactly one comparison outside any parentheses of its own and is not already
- * in parentheses. An operand in which {@code <} or {@code >} may belong to a template or a
- * generic type, a shift, or a lambda is left alone.
+ * <p>In C++ the operands come from Clang (README Section 25), since tokens cannot show whether
+ * {@code <} compares two values or begins the arguments of a template.
+ *
+ * <p>In Java the rule reads the tokens. An operand runs from the operator to the nearest thing
+ * that binds more loosely: another {@code &&} or {@code ||}, an assignment, {@code ?},
+ * {@code :}, a comma, a semicolon, a brace, the parenthesis that encloses the whole,
+ * {@code return}, or the arrow of a lambda. It is put in parentheses when it holds exactly one
+ * comparison outside any parentheses of its own and is not already in parentheses. An operand
+ * in which {@code <} or {@code >} may belong to a generic type, a shift, or a lambda is left
+ * alone.
  *
  * <p>The fix is a patch that adds the parentheses. A comparison binds tighter than
- * {@code &&} and {@code ||}, so the meaning is the same; the patch changes code tokens, so it
- * is checked on tokens and not compiled.
+ * {@code &&} and {@code ||}, so the meaning is the same.
  */
 public final class BareOperands implements Rule {
 
     private static final Info INFO = Rules.info("bare-operands");
     private static final Set<String> STOP_WORDS = Set.of("return", "throw", "case", "else", "do",
-            "co_return", "co_yield", "assert", "new", "delete");
+            "assert", "new");
     private static final Set<String> BRACKETS = Set.of("(", ")", "[", "]");
     private static final Set<String> STOP_MARKS = Set.of("?", ":", ",", ";", "{", "}");
 
@@ -52,12 +54,49 @@ public final class BareOperands implements Rule {
     }
 
     @Override
+    public boolean readsConditions(Context context) {
+        return context.corpus().dialect() == Lexer.Dialect.CPP && runs(context);
+    }
+
+    private static boolean runs(Context context) {
+        return Rule.habit(context, INFO.id(), Feature.PARENTHESIZED_OPERANDS);
+    }
+
+    @Override
     public void find(Context context, SourceFile file, Sink sink) {
-        if (!Rule.habit(context, INFO.id(), Feature.PARENTHESIZED_OPERANDS)) {
+        if (!runs(context)) {
             return;
         }
 
-        boolean java = context.corpus().dialect() == Lexer.Dialect.JAVA;
+        if (context.corpus().dialect() == Lexer.Dialect.CPP) {
+            inCpp(context.conditions(), file, sink);
+        } else {
+            inJava(file, sink);
+        }
+    }
+
+    // ---- C++, from the syntax tree ----------------------------------------------------------
+
+    private static void inCpp(Conditions conditions, SourceFile file, Sink sink) {
+        for (Conditions.Chain chain : conditions.of(file.path())) {
+            List<Conditions.Operand> bare = chain.bare();
+            if (!bare.isEmpty()) {
+                List<Fix.Edit> edits = new ArrayList<>();
+                bare.forEach(o -> wrap(o.start(), o.end(), edits));
+                report(file, sink, file.lineOf(bare.get(0).start()), bare.size(), edits);
+            }
+        }
+    }
+
+    /** Adds the two edits that put the characters from start to end in parentheses. */
+    private static void wrap(int start, int end, List<Fix.Edit> edits) {
+        edits.add(new Fix.Edit(start, start, "("));
+        edits.add(new Fix.Edit(end, end, ")"));
+    }
+
+    // ---- Java, from the tokens --------------------------------------------------------------
+
+    private static void inJava(SourceFile file, Sink sink) {
         List<Token> code = file.code();
         int[] match = matches(code);
         Set<Integer> wrapped = new HashSet<>();
@@ -67,11 +106,11 @@ public final class BareOperands implements Rule {
         int chainEnd = -1;                              // The last token of the open chain
 
         for (int k = 0; k + 1 < code.size(); k++) {
-            if (!logical(code, k, java)) {
+            if (!logical(code, k)) {
                 continue;
             }
-            int[] left = {leftEnd(code, k - 1, java), k - 1};
-            int[] right = {k + 2, rightEnd(code, k + 2, java)};
+            int[] left = {leftEnd(code, k - 1), k - 1};
+            int[] right = {k + 2, rightEnd(code, k + 2)};
             // A chain of conditions is one finding, however many operands it has.
             if (left[0] > chainEnd && count > 0) {      // A new chain begins: report the last
                 report(file, sink, line, count, edits);
@@ -80,11 +119,8 @@ public final class BareOperands implements Rule {
             }
             for (int[] operand : new int[][] {left, right}) {
                 if (operand[0] <= operand[1] && wrapped.add(operand[0])
-                        && bareComparison(code, match, operand[0], operand[1], java)) {
-                    edits.add(new Fix.Edit(code.get(operand[0]).start(),
-                            code.get(operand[0]).start(), "("));
-                    edits.add(new Fix.Edit(code.get(operand[1]).end(), code.get(operand[1]).end(),
-                            ")"));
+                        && bareComparison(code, match, operand[0], operand[1])) {
+                    wrap(code.get(operand[0]).start(), code.get(operand[1]).end(), edits);
                     line = count == 0 ? code.get(operand[0]).line() : line;
                     count++;
                 }
@@ -136,9 +172,8 @@ public final class BareOperands implements Rule {
     }
 
     /** Whether the tokens at k and k + 1 are {@code &&} or {@code ||} between two operands. */
-    private static boolean logical(List<Token> code, int k, boolean java) {
-        return pair(code, k, "|", "|")
-                || (pair(code, k, "&", "&") && (java || !Shapes.rvalueReference(code, k)));
+    private static boolean logical(List<Token> code, int k) {
+        return pair(code, k, "|", "|") || pair(code, k, "&", "&");
     }
 
     /** Whether the "=" at k is an assignment and no part of ==, !=, <= or >=. */
@@ -155,7 +190,7 @@ public final class BareOperands implements Rule {
     }
 
     /** The first token of the operand that ends at {@code from}. */
-    private static int leftEnd(List<Token> code, int from, boolean java) {
+    private static int leftEnd(List<Token> code, int from) {
         int depth = 0;
         int k = from;
 
@@ -171,7 +206,7 @@ public final class BareOperands implements Rule {
             } else if (depth == 0 && (STOP_MARKS.contains(t.text()) && t.kind() == Token.Kind.PUNCT
                     || (t.isIdent() && STOP_WORDS.contains(t.text())) || assignment(code, k)
                     || pair(code, k - 1, "&", "&") || pair(code, k - 1, "|", "|")
-                    || (java && pair(code, k - 1, "-", ">"))      // The arrow of a lambda
+                    || pair(code, k - 1, "-", ">")      // The arrow of a lambda
                     || t.kind() == Token.Kind.DIRECTIVE)) {
                 break;
             }
@@ -181,7 +216,7 @@ public final class BareOperands implements Rule {
     }
 
     /** The last token of the operand that starts at {@code from}. */
-    private static int rightEnd(List<Token> code, int from, boolean java) {
+    private static int rightEnd(List<Token> code, int from) {
         int depth = 0;
         int k = from;
 
@@ -208,13 +243,12 @@ public final class BareOperands implements Rule {
      * Whether the tokens from a to b are one comparison that is not in parentheses and in
      * which no mark can be mistaken for one.
      */
-    private static boolean bareComparison(List<Token> code, int[] match, int a, int b,
-                                          boolean java) {
+    private static boolean bareComparison(List<Token> code, int[] match, int a, int b) {
         if (code.get(a).isPunct("(") && match[a] == b) {
             return false;                               // Already in parentheses
         }
 
-        Marks m = marks(code, match, a, b, java);
+        Marks m = marks(code, match, a, b);
         return m != null && m.comparisons() == 1 && !(m.angle() && m.doubtful())
                 && !(m.angle() && generic(code, a, b));
     }
@@ -227,7 +261,7 @@ public final class BareOperands implements Rule {
     }
 
     /** The marks of the tokens a..b, or null when they are no operand. */
-    private static Marks marks(List<Token> code, int[] match, int a, int b, boolean java) {
+    private static Marks marks(List<Token> code, int[] match, int a, int b) {
         int comparisons = 0;
         boolean angle = false;
         boolean doubtful = false;
@@ -246,15 +280,15 @@ public final class BareOperands implements Rule {
                 k++;
             } else if (pair(code, k, "<", "<") || pair(code, k, ">", ">")
                     || pair(code, k, "-", ">")) {
-                doubtful |= !pair(code, k, "-", ">") || java;      // A shift, or a Java lambda
+                doubtful = true;                        // A shift or a lambda
                 k++;
             } else if (t.isPunct("<") || t.isPunct(">")) {
                 comparisons++;
                 angle = true;
             } else if (t.isIdent("instanceof")) {
                 comparisons++;
-            } else if (template(t)) {
-                doubtful = true;
+            } else if (t.isPunct("::")) {
+                doubtful = true;                        // A reference to a method
             } else if (t.isPunct("?") || t.isPunct("=")) {
                 return null;
             }
@@ -267,12 +301,6 @@ public final class BareOperands implements Rule {
     private static boolean comparison(List<Token> code, int k) {
         return pair(code, k, "=", "=") || pair(code, k, "!", "=") || pair(code, k, "<", "=")
                 || pair(code, k, ">", "=");
-    }
-
-    /** Whether a token shows that an angle bracket near it may belong to a template. */
-    private static boolean template(Token t) {
-        return t.isPunct("::") || (t.isIdent() && (t.text().endsWith("_cast")
-                || t.text().equals("template") || t.text().equals("operator")));
     }
 
     /** Whether a lone angle bracket stands after a name that begins with a capital. */

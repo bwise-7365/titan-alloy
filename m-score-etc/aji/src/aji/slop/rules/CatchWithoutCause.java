@@ -23,7 +23,7 @@ import java.util.Set;
  * with the level trace, debug, warn, error or fatal: the caught variable is added as the last
  * argument, which the common logging libraries take as the failure. For any other form the
  * fix is advice to rethrow, or to report through the project's logger with the failure. The
- * patch changes code, so it is checked on tokens and not compiled.
+ * patch changes code, so it is checked on tokens, and in C++ compiled.
  *
  * <p>The idea comes from aislop (silent recovery); the names of the smell from Robusta.
  */

@@ -21,8 +21,8 @@ import java.util.Set;
  * conversion is meant. A declaration with {@code var} or {@code auto} has no type of its own
  * to compare and is not exempt.
  *
- * <p>The fix is a patch: {@code return expr;}. It changes code, so it is checked on tokens and
- * not compiled. The idea comes from aislop and from Orlanski et al. (2026): the prompts
+ * <p>The fix is a patch: {@code return expr;}. It changes code, so it is checked on tokens, and
+ * in C++ compiled. The idea comes from aislop and from Orlanski et al. (2026): the prompts
  * with which they ask an agent for plainer code name "variables that are only used a single
  * time after declaration" (Appendix C.4), and their Listing 5 shows "single-use variables".
  */

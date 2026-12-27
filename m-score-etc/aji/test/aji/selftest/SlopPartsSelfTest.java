@@ -793,7 +793,7 @@ final class SlopPartsSelfTest {
         Slop slop = Slop.of(corpus, trials.findings());
         SlopWriter.Input in = new SlopWriter.Input(corpus, trials, slop, null, Calibration.none(),
                 Provenance.none(""), context.model(), MScore.evaluate(context.model(),
-                Params.defaults()), 10, Rulebook.implemented().size());
+                Params.defaults()), 10, Rulebook.implemented().size(), List.of());
         Map<String, String> patches = SlopWriter.patches(in);
         String marker = patches.getOrDefault("test-marker", "");
         String diff = marker.lines().filter(l -> !l.startsWith("#"))
