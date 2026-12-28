@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=QDC
+Comment=Browse and manage local files in two panes
+Exec=qdc
+Icon=qdc
+Terminal=false
+Categories=System;FileTools;FileManager;

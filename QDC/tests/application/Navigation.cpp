@@ -1,0 +1,186 @@
+#include "../Check.hpp"
+#include <qdc/app/Navigator.hpp>
+#include <deque>
+
+using namespace qdc::domain;
+using namespace qdc::app;
+
+namespace {
+struct Reader final : IDirectoryReader {
+    ListResult list(const Location& location, std::stop_token) const override {
+        if (location.path.filename() == "denied")
+            return FileError{"Open directory", location.path, std::make_error_code(std::errc::permission_denied)};
+        Listing result;
+        for (const auto* name : {"sub", "a.txt", "b.txt", ".secret"}) {
+            Entry entry;
+            entry.name = name;
+            entry.hidden = entry.name == ".secret";
+            if (entry.name == "sub")
+                entry.kind = Kind::Directory;
+            result.push_back(entry);
+        }
+        return result;
+    }
+};
+
+struct Executor final : IExecutor {
+    struct Task {
+        Work work;
+        Reply reply;
+        std::stop_source handle;
+        // Simulate a slow backend that can complete successfully even after cancellation.
+        void finish() { reply(work(handle.get_token())); }
+    };
+    std::deque<Task> tasks;
+    std::stop_source submit(Work work, Reply reply) override {
+        tasks.push_back({std::move(work), std::move(reply), {}});
+        return tasks.back().handle;
+    }
+    void finish() { tasks.back().finish(); }
+};
+}
+
+int main() {
+    constexpr auto left = Side::Left, right = Side::Right;
+#ifdef _WIN32
+    const auto root = localPath("C:/");
+#else
+    const auto root = localPath("/");
+#endif
+    const Location a{root.path / "A"}, b{root.path / "B"}, sub{b.path / "sub"};
+    Workspace state;
+    Reader reader;
+    Executor executor;
+    auto& tab = state.tab(left);
+    CHECK(state.active() == left);
+    CHECK(!state.proposeCopy());
+    int changes = 0;
+    {
+        Navigator nav(state, reader, executor);
+        nav.changed = [&](Side) { ++changes; };
+        nav.open(left, a);
+        nav.open(left, b);
+        CHECK(executor.tasks.front().handle.stop_requested());
+        state.activate(right);
+        executor.finish();
+        int accepted = changes;
+        executor.tasks.front().finish();
+        CHECK(changes == accepted);
+        CHECK(tab.location == b && tab.history.size() == 1);
+        CHECK(state.active() == right && !state.tab(right).location);
+        nav.open(right, root);
+        executor.finish();
+        CHECK(state.tab(right).listing->front().kind != Kind::Parent);
+        CHECK(tab.listing->front().kind == Kind::Parent);
+        state.activate(left);
+
+        nav.enter(left, tab.listing->at(1));
+        executor.finish();
+        CHECK(tab.location == sub);
+        nav.up(left);
+        executor.finish();
+        CHECK(tab.location == b && tab.selection.cursor == "sub");
+        nav.back(left);
+        executor.finish();
+        CHECK(tab.location == sub && tab.canForward());
+        nav.forward(left);
+        executor.finish();
+        CHECK(tab.location == b && !tab.canForward());
+        nav.back(left);
+        executor.finish();
+        nav.open(left, a);
+        executor.finish();
+        CHECK(!tab.canForward());
+
+        tab.selection.moveTo("a.txt");
+        CHECK(state.proposeCopy()->items.size() == 1 && state.proposeCopy()->items[0].name == "a.txt");
+        tab.selection.toggle("a.txt");
+        tab.selection.toggle("b.txt");
+        tab.selection.moveTo("sub");
+        auto proposal = state.proposeCopy();
+        CHECK(proposal && proposal->source == a && proposal->destination == root);
+        CHECK(proposal->items.size() == 2 && proposal->items[0].name == "a.txt" &&
+              proposal->items[1].name == "b.txt");
+        CHECK(state.proposeCopy(true)->destination == a);
+        tab.selection.toggle(".secret");
+        CHECK(!state.proposeCopy());
+        tab.selection.toggle(".secret");
+        tab.selection.toggle("deleted");
+        const auto history = tab.history;
+        nav.refresh(left);
+        CHECK(!state.proposeCopy());
+        executor.finish();
+        CHECK(tab.history == history && tab.selection.marks.size() == 2);
+        const auto listing = tab.listing;
+        nav.open(left, {root.path / "denied"});
+        executor.finish();
+        CHECK(tab.location == a && tab.listing == listing && tab.history == history);
+        CHECK(tab.error && tab.error->code == std::errc::permission_denied);
+        CHECK(tab.selection.cursor == "sub" && tab.selection.marks.size() == 2);
+        nav.retry(left);
+        CHECK(tab.pending && !tab.error);
+        executor.tasks.back().reply(Cancelled{});
+        CHECK(!tab.pending && !tab.error && tab.location == a);
+
+        nav.open(left, b);
+        auto& firstB = executor.tasks.back();
+        nav.open(left, b);
+        firstB.finish();
+        CHECK(tab.pending && tab.location == a);
+        executor.finish();
+        CHECK(tab.location == b);
+
+        const auto original = tab.id;
+        const auto originalHistory = tab.history;
+        nav.closeTab(left);
+        CHECK(state.tab(left).id == original);
+        nav.cloneTab(left);
+        executor.finish();
+        const auto clone = state.tab(left).id;
+        CHECK(clone != original && state.tab(left).history == originalHistory);
+        nav.open(left, sub);
+        auto& parked = executor.tasks.back();
+        nav.selectTab(left, 0);
+        executor.finish();
+        int before = changes;
+        parked.finish();
+        CHECK(changes == before && state.tab(left).id == original);
+        CHECK(state.pane(left).tabs[1].location == sub);
+        CHECK(state.tab(left).history == originalHistory);
+        nav.selectTab(left, 1);
+        executor.finish();
+        nav.history(left, 0);
+        executor.finish();
+        CHECK(state.tab(left).position == 0 && state.tab(left).canForward());
+
+        nav.open(left, a);
+        auto& inFlight = executor.tasks.back();
+        nav.exchange();
+        inFlight.finish();
+        CHECK(state.tab(right).id == clone && state.tab(right).location == a);
+        CHECK(state.tab(left).location == root && state.pane(left).tabs[0].id == original);
+        state.tab(right).view = {2, true, true};
+        state.tab(right).selection.moveTo("b.txt");
+        nav.equalize(left);
+        executor.finish();
+        CHECK(state.tab(left).history == state.tab(right).history);
+        CHECK(state.tab(left).view.descending && state.tab(left).view.sortColumn == 2);
+        CHECK(state.tab(left).selection.cursor == "b.txt");
+        state.tab(left).selection.toggle("b.txt");
+        CHECK(state.tab(right).selection.marks.empty());
+        CHECK(state.tab(left).location == a && state.pane(left).tabs[0].location == b);
+        nav.open(left, sub);
+        auto& late = executor.tasks.back();
+        nav.closeTab(left);
+        CHECK(state.tab(left).id == original && late.handle.stop_requested());
+        executor.finish();
+        const int afterClose = changes;
+        late.finish();
+        CHECK(state.tab(left).location == b && changes == afterClose);
+        nav.open(left, sub);
+    }
+    CHECK(executor.tasks.back().handle.stop_requested());
+    int atShutdown = changes;
+    executor.finish();
+    CHECK(changes == atShutdown);
+}

@@ -162,7 +162,7 @@ OperationPlan = { jobId, kind, sourceTabId, sourceLocation, sourceEntries,
 ```
 
 - Use strongly typed, never-recycled tab and job IDs. An `EntryKey` identifies a named child within a source and parent. Distinct hard-link names remain distinct. Never store a proxy row number, display text or `QModelIndex` as file identity. Use an additional native identity check before destructive work when available.
-- For local paths use `std::filesystem::path` and native wide strings on Windows. Convert at the boundary. Preserve Unicode, UNC share roots, case and literal names. Keep display collation separate from identity. A future archive can supply a provider-specific path without treating it as a host path.
+- For local paths use `std::filesystem::path` and native wide strings on Windows. Convert at the boundary. Preserve Unicode, UNC share roots, case and literal names. Keep display collation separate from identity. M6 keeps an archive's host path and file identity separate from its internal directory path.
 - Keep the parent row synthetic. Use separate predicates for navigation, marking and mutation. A file operation resolves **marks if present, otherwise the valid cursor**. When a filter hides marked entries, show the hidden count and require explicit review before including them. Never silently expand an operation or substitute the cursor for hidden marks.
 - `IDirectoryReader::list(location, stop_token)` is blocking and worker-only. Return an explicit result, for example `std::variant<Listing, FileError, Cancelled>`. Use `std::error_code` and retain the failed operation and path. No C++23 requirement.
 - `IExecutor` schedules work and returns cancellable handles. Completion is posted to the owner thread. A deterministic fake can deliver results out of order. Later introduce `IFileMutations`, `ITrash`, `ILauncher`, `ISessionStore` and `IChangeFeed`. Expose capabilities such as list, read, rename, write, recycle and execute. The UI and use cases both check capability.
@@ -183,7 +183,7 @@ OperationPlan = { jobId, kind, sourceTabId, sourceLocation, sourceEntries,
 - Begin with one FIFO transfer queue. Use explicit queued, planning, running, awaiting-decision, paused, cancelling, completed, partial, failed and cancelled states. Jobs outlive tabs. Track current item, totals if known, transferred bytes and per-item outcomes. A worker posts a conflict request. A GUI decision resumes that job by ID. Cancellation must also release waiting or paused jobs.
 - Check source existence and identity, same-file aliases, invalid names, recursive destinations, collisions and permissions. Handle links and Windows junctions explicitly. Do not silently traverse reparse points during recursion. Reject unsupported cases with an explanation until tested.
 - Offer skip, rename, overwrite and cancel. Scope “apply to all” to the job. Stage a copy under a unique name in the destination directory, check write/close results, and publish using a platform primitive that respects the selected replacement policy. Recheck conflicts at commit time. Never truncate an existing destination in anticipation of a successful copy.
-- Prefer a same-volume rename for a move. Across volumes, finish and verify the copy, recheck the source, then remove only successfully committed originals. Report a partial move if source removal fails. On cancellation clean up only job-owned temporary files. Never promise rollback of already committed items.
+- Prefer a same-volume rename for a move. Across volumes, require SHA-256 copy verification before publication and source deletion. Recheck the source and remove only successfully committed originals. Report a partial move if source removal fails. On cancellation clean up only job-owned temporary files. Never promise rollback of already committed items.
 - Confirm recycle and permanent deletion with distinct wording. Never fall back silently to permanent deletion. Use a fake trash service in automated tests. On exit with live jobs, offer wait, cancel jobs, or return to QDC. Drain workers before destroying services.
 - Use separate executable, argument vector and working directory for launches. Keep deliberate shell commands confined to the command line. Do not interpolate filenames into shell strings. Never execute a restored history item on startup.
 
@@ -241,22 +241,239 @@ Set `QT_QPA_PLATFORM=offscreen` on headless widget tests only. Also exercise nat
 | **M1 — Read-only browser** | Implement state, fake and local listings, asynchronous navigation, five columns, cursor/marks, status and focus. Build the menu, toolbar and bottom action strip. | Pass the walkthrough below. No file mutations, process launches or writes to source directories. |
 | **M2 — Daily navigation** | Tabs, breadcrumbs, drives, history, refresh/watchers, sorting, filter/search, masks, equalize/exchange, hotlist and session restore. | Tabs keep independent history. Filtering and descending sort preserve identity. Switching sides updates prompt. Unavailable drives and corrupt session data recover. |
 | **M3 — Copy** | Queue, confirmations, progress, conflict decisions, recursive F5 and Shift+F5. Start with ordinary files then directory trees. | Verify contents in temporary fixtures. Test same-file, nested target, existing file, access denied, interrupted copy, cancel while paused and partial success. |
+| **M3.1 — Copy verification** | Hash source bytes with SHA-256 during transfer. Flush and close the staging file, read it back independently and publish only if the digests match. Enable verification by default with a per-job option. Report verification progress and retry a mismatch up to three times with a fresh staging file. | Inject same-size corruption in temporary fixtures. Test successful retry, retry exhaustion, cancellation during verification, preservation of an existing destination and staging cleanup. |
 | **M4 — Mutations** | F2, F6, F7, F8, clipboard file URLs, drag/drop via the same planner. | Test case-only rename, same/cross-volume moves, link loops, target races, failed source removal and unavailable trash. Verify cancel always leaves existing data intact for uncommitted items. |
 | **M5 — Local feature baseline** | F3 bounded text/hex preview, F4 text editor with safe save and external-editor option, file associations, F9, command history, recursive search, settings, keyboard remapping, packaging. | Complete a keyboard-only browse, view, edit, copy, move, recycle and reopen scenario. Compare with the reference and record deviations in `docs/parity.md`. |
+| **M6 — Read-only archives** | Add typed archive locations to the existing pane. Use libarchive for local ZIP, TAR, TGZ and TAR.GZ indexing and streaming. Reuse the F5 queue and require SHA-256 before publishing extracted files. | Double-click into the same pane, browse folders, return to the containing directory, then copy files and folder trees with the usual conflicts and cancellation. Exercise unsafe member paths, stale archives and verification. |
+| **M7 — Archive creation** | Add Alt+F5 to create ZIP, TAR, TGZ and TAR.GZ from marked local entries or the cursor. Use the existing transfer queue, conflict handling and verified staged publication. | Create each format, reopen it and copy it back out. Check directory trees, Unicode, empty files and folders, cancellation, preservation of an existing archive, and a destination nested under a source. |
+| **M8 — Nested archives** | Open a supported archive contained in another archive in the current tab. Stage inner archive bytes temporarily and use the existing index, navigation and F5 queue. | Open mixed archive formats across several layers, copy a folder out, and return to the enclosing archive with its inner file highlighted. Check unreadable inner archives and the nesting limit. |
+| **M9 — Recursive directory comparison** | Compare the local folders in the two panes by relative path. Use sizes and modification times for the quick pass and optional SHA-256 for content comparison. Show read-only results with navigation to either pane. | Detect one-sided entries, type and metadata differences, and different contents with identical size and timestamps. Follow a result to either pane, including hidden files, and verify cancellation and skipped links. |
+| **M10 — Configuration** | Expand the Settings popup into the four tabs in section 6. Add the file-panel display controls and file-list font settings. Extend the existing JSON preferences. | Exercise each display option independently, including both grid directions and the active and inactive pane tints in light and dark themes. Verify Apply, OK, Cancel, per-tab defaults, and restoration from existing, edited, and malformed preferences. |
 
 ### First implementation session checklist
 
-- [ ] Build M0. Use `QTemporaryDir` for all test trees and isolate settings. Do not run transfer tests against the home directory or either repository.
-- [ ] Write pure tests for active side, marked-or-current operands, parent exclusion and returning to the prior child. Test empty, root and inaccessible directories.
-- [ ] Implement the navigator with a fake reader/executor. Request A then B, deliver B then A. Only B may appear. Repeat after tab close and while the opposite pane is active.
-- [ ] Connect the local reader, model and two instances of the same pane widget. Exercise `QAbstractItemModelTester`, `QSignalSpy` and Qt key/mouse tests.
-- [ ] Create fixtures `left/sub/`, `left/a.txt`, `left/b.txt`, a Unicode filename, a zero-byte file and `right/`. Enter `sub`, return with Backspace, and check the cursor. On `a.txt` press Insert then Space. Both files should be marked and the cursor should stay on `b.txt`. Tab twice. Verify independent locations, marks and totals.
-- [ ] Check that a proposed copy would contain those two files and target `right/` using a pure test or fake command sink. Keep actual Copy disabled. Test a slow listing, a permission error and shutdown during loading. Record results and remaining gaps.
+- [x] Build M0. Use `QTemporaryDir` for all test trees and isolate settings. Do not run transfer tests against the home directory or either repository.
+- [x] Write pure tests for active side, marked-or-current operands, parent exclusion and returning to the prior child. Test empty, root and inaccessible directories.
+- [x] Implement the navigator with a fake reader/executor. Request A then B, deliver B then A. Only B may appear. Repeat after tab close and while the opposite pane is active.
+- [x] Connect the local reader, model and two instances of the same pane widget. Exercise `QAbstractItemModelTester`, `QSignalSpy` and Qt key/mouse tests.
+- [x] Create fixtures `left/sub/`, `left/a.txt`, `left/b.txt`, a Unicode filename, a zero-byte file and `right/`. Enter `sub`, return with Backspace, and check the cursor. On `a.txt` press Insert then Space. Both files should be marked and the cursor should stay on `b.txt`. Tab twice. Verify independent locations, marks and totals.
+- [x] Check that a proposed copy would contain those two files and target `right/` using a pure test or fake command sink. Keep actual Copy disabled. Test a slow listing, a permission error and shutdown during loading. Record results and remaining gaps.
 
 ### Follow-on scope
 
-After local parity, add brief/thumbnail modes, quick view, tab locks and favorites, multi-rename, directory comparison/synchronization, archive browsing, remote sources and plugins in separate milestones. Useful reference units include `fileviews/ubrieffileview.pas`, `fileviews/uthumbfileview.pas`, `uquickviewpanel.pas`, `fmultirename.pas`, `usyncdirsservice.pas`, `filesources/wcxarchive/` and `filesources/wfxplugin/`. Treat binary plugin compatibility, embedded terminals, scripting, and existing profile import as separate design decisions. No full parity claim until tested.
+After local parity, add brief/thumbnail modes, quick view, tab locks and favorites, multi-rename, directory synchronization from compare results, editing existing archives, remote sources and plugins in separate milestones. Useful reference units include `fileviews/ubrieffileview.pas`, `fileviews/uthumbfileview.pas`, `uquickviewpanel.pas`, `fmultirename.pas`, `usyncdirsservice.pas`, `filesources/wcxarchive/` and `filesources/wfxplugin/`. Treat binary plugin compatibility, embedded terminals, scripting, and existing profile import as separate design decisions. No full parity claim until tested.
+
+## 6. Configuration (M10)
+
+Expand the existing **Configuration → Settings** popup into a `QDialog` with a `QTabWidget`. Show the current values in editable controls, with one tab per group. Start with the everyday settings below and the controls QDC already ships. These groups represent the most useful subset of Double Commander's options for QDC's current features.
+
+### Reference in Double Commander
+
+These paths are relative to the pinned Double Commander `src/` tree named at the top of this plan.
+
+| Source | What to take from it |
+| --- | --- |
+| `foptions.pas:347`, `foptions.pas:466` | A settings window delegates to grouped editors. QDC uses four flat tabs. |
+| `frames/foptionsfilesviewscomplement.pas:82`, `frames/foptionsfilesviewscomplement.pas:107` | One setting controls system and hidden entries. Keep QDC's existing hidden-entry classification. |
+| `frames/foptionscolumnsview.pas:82`, `fileviews/ucolumnsfileview.pas:1457` | Horizontal and vertical grid lines are independent controls. |
+| `frames/foptionsfilepanelscolors.pas:138`, `fileviews/ufileview.pas:1371` | The pane has a second row background and a separate inactive appearance. QDC offers theme-based striping and a muted inactive background. |
+| `frames/foptionsfonts.pas:183`, `frames/foptionsfonts.pas:197` | Load and save a font choice with a separate size. QDC exposes one font for both file lists. |
+
+### Tabs and controls
+
+| Tab | Settings and defaults |
+| --- | --- |
+| **File Panels** | **Show hidden files and folders** defaults to off and includes dot names and Windows hidden or system entries. **Horizontal row lines** and **Vertical column lines** are separate checkboxes, both off by default. **Alternate row colors** uses the current theme's two row backgrounds and defaults to off. **Inactive panel background** defaults to **Pale orange**. The active pane uses a subtle teal tint. **Match active pane** also uses teal for the inactive list, and **Muted** uses a subdued neutral tint. |
+| **Fonts** | One file-list font for both panes, with a family selector, point size and a **Normal**, **Bold** or **Italic** style. Default to the system font. Show the resolved font when the system default is selected. |
+| **Behavior** | Move the existing external-editor path and preference, command-history persistence and Trash default into this tab. |
+| **Shortcuts** | Keep the existing shortcut editor and duplicate-key validation. |
+
+**Apply** validates and saves the draft, then updates both panels without a restart. **OK** applies and closes. **Cancel** discards edits since the last successful Apply. **Restore tab defaults** resets the current tab's draft and keeps the other tabs' edits available. A save failure keeps the draft open and the last applied settings active.
+
+Changing **Show hidden files and folders** in Settings updates all open tabs and sets the default for fresh tabs. Ctrl+. still changes the current tab only. Restore any saved per-tab visibility at startup, and copy the current visibility when cloning a tab. Applying unrelated settings preserves these overrides. Use the same display settings for local and archive lists.
+
+### Storage and integration
+
+Keep the existing versioned, pretty-printed UTF-8 `preferences.json` under Qt's application config directory. Group the new keys in `filePanels` and `fileListFont` objects. JSON gives readable keys and values, handles escaping, and reuses QDC's Qt parser and atomic `QSaveFile` writer. Keep current preference keys readable and retain the editor, shortcut, hotlist and command-history data when saving. Window geometry, open tabs, per-tab visibility, sort order and column widths stay in `session.json`.
+
+Example excerpt with default values. An empty family and a null size select the system defaults.
+
+```json
+{
+  "version": 1,
+  "filePanels": {
+    "showHiddenByDefault": false,
+    "horizontalLines": false,
+    "verticalLines": false,
+    "alternatingRows": false,
+    "inactiveBackground": "paleOrange"
+  },
+  "fileListFont": {
+    "family": "",
+    "pointSize": null,
+    "style": "normal"
+  }
+}
+```
+
+Add typed display preferences to `qdc_application`, read and write them in `qdc_runtime`, and apply them in `qdc_widgets`. Missing keys use the current defaults. Existing explicit settings are retained according to the background migration below. Validate individual values and fall back to the system font if a stored family is unavailable. Use the existing atomic writer for immediate preference saves from the dialog.
+
+Use the file-table delegate to draw each grid direction independently. Apply row striping and the inactive background through the table palette. The teal and orange tints follow pane focus and blend with the current light or dark theme. The previous `theme` background value maps to the orange default, and `muted` keeps its existing behavior. Keep selected rows and marked-entry indicators legible. Font changes update row height and preserve the chosen family and size when rendering marked entries.
+
+### Acceptance checks
+
+- Open Settings and confirm it shows the effective values in each tab. Toggle each grid direction on its own, then both together, and see the change in both file lists. Toggle row striping on and off.
+- Set a different font family and size and exercise all three styles. Switch between the two panes and verify that the teal and orange backgrounds follow focus and remain distinct from alternating rows and the selection highlight.
+- Test hidden files and directories, a per-tab Ctrl+. override, a cloned tab, and an existing restored session. Keep active locations, the cursor, and valid marks when applying appearance options.
+- Exercise Apply, OK, Cancel, and Restore tab defaults. Restart after saving and verify a round trip. Load an older preferences file and one with invalid option values. Verify the defaults, existing shortcuts and editor settings, and behavior with an unavailable font family.
 
 ## Handoff log
 
 - **2026-12-27** — Source review and planning complete. No implementation or runtime comparison yet. Start with M0 and run the M1 checklist.
+
+### 2026-12-28 — M0 and M1 complete on Windows 11 x64
+
+Double Commander HEAD was baa8568332a91600cd8e49eb7b8a2e7b3dbf6754. Used git show at the planned baseline to inspect the reference units. The reference checkout and sibling projects were untouched.
+
+Implemented the five static libraries, composition root, two-pane browser and tests. File operations and launches remain disabled. Basic sorting, hidden visibility, path editing, history and refresh are available. Next milestone is M2. See [parity notes](docs/parity.md) for remaining differences, including fixed single tabs, recursive folder sizes and session restore.
+
+CMake 4.5.2, Ninja, Qt 6.12.1 and MinGW 15.1.0 were used with the ignored local CMakeUserPresets.json. The [README](README.md) has the equivalent portable presets and Debian commands. The project accepts Qt 6.4 for Debian compatibility. Commands from QDC in PowerShell follow.
+
+```powershell
+cmake --preset qt-debug --fresh
+cmake --build --preset qt-debug --parallel 8
+ctest --preset qt-debug
+cmake --preset qt-release --fresh
+cmake --build --preset qt-release --parallel 8
+ctest --preset qt-release
+.\out\qt-release\bin\qdc.exe --left "$HOME" --right "$env:TEMP"
+
+$env:Path = "C:\Qt\Tools\mingw1510_64\bin;C:\Qt\6.12.1\mingw_64\bin;C:\Qt\Tools\Ninja;$env:Path"
+$env:QDC_TEST_SCREENSHOT = "$PWD\out\qt-debug\native.png"
+.\out\qt-debug\bin\widget_tests.exe -platform windows -o out/qt-debug/native.txt,txt
+```
+
+- Both local configurations and the portable Debug recipe passed 4/4 CTest suites after correcting MinGW UNC share roots and resolving the offscreen plugin from the kit. Native Windows Qt Test reported 4 passes including setup and cleanup. The staged Release window opened and closed with exit code 0 without adding the kit to PATH.
+- Tests use temporary fixtures and fake ports. Covered reversed and same-target replies, tab replacement, inactive panes, simulated permission denial, shutdown during a slow read, cursor restoration, exact operands and destination, Unicode and empty directories, counts, editor focus, mouse ranges, sorting and hidden visibility. No transfer ran.
+- Tested the presets through CMake. The CLion UI was not used to build. Debian was not run because WSL and Linux container tools were unavailable. Live UNC, large-directory performance, a clean-machine deployment and a running Double Commander comparison remain unverified.
+
+### 2026-12-28 — M2 daily navigation complete on Windows 11 x64
+
+- Added independent tabs, lazy tab restore, clickable ancestors, drive selection and free space, history and hotlist menus, a read-only active path prompt, keyboard sorting, quick search and filtering, masks, equalize and exchange. The pinned reference's `DoTransferPath` and `TFileView.CloneTo` informed view cloning. Unrelated tabs remain intact. Replies follow the original tab ID even across pane exchanges.
+- Added the `qdc_platform` volume monitor and runtime support for debounced directory watches, retry and atomic versioned settings. Only visible directories load on startup. Path arguments override the selected tab on each supplied side. The session keeps the layout, selected tabs, paths, sort and hidden settings. Marks, filters and history are transient. The hotlist is stored separately.
+- Verified with CLion's CMake 4.4.2, Ninja, bundled MinGW GCC 15.2 and Qt 6.12.1. Existing Windows build directories use automatic runtime deployment. Both Debug and Release passed 5/5 CTest suites. The native Windows daily navigation suite passed all six cases plus setup and cleanup. The M1 walkthrough also passed with the new layout.
+
+Commands from the QDC directory, using the existing CLion caches:
+
+```powershell
+$ide = "$env:LOCALAPPDATA\Programs\CLion"
+$tools = "$ide\plugins\cmake\bin\cmake\win\x64\bin"
+$env:Path = "C:\Qt\6.12.1\mingw_64\bin;$ide\bin\mingw\bin;$ide\bin\ninja\win\x64;$env:Path"
+& "$tools\cmake.exe" --build cmake-build-debug --parallel 8
+& "$tools\ctest.exe" --test-dir cmake-build-debug --output-on-failure
+& "$tools\cmake.exe" --build cmake-build-release --parallel 8
+& "$tools\ctest.exe" --test-dir cmake-build-release --output-on-failure
+.\cmake-build-debug\bin\widget_tests.exe -platform windows -o out/debug/m2.txt,txt
+.\cmake-build-debug\bin\daily_tests.exe -platform windows -v1 -o cmake-build-debug/daily-true.log,txt
+```
+
+The tests used temporary directories for session restoration, malformed JSON, path precedence and watcher recovery. Windows Qt logged a native watch warning when the test deliberately removed the watched folder. The reader detected the deletion, recovered after recreation and observed a subsequent new file. Unavailable drive navigation used a missing temporary target. No removable drive was unplugged. Debian, live shares and a live reference comparison remain unverified.
+
+Next milestone is M3. F5 remains disabled pending copy planning, queue and safety tests. See [the controls](README.md) and [remaining parity notes](docs/parity.md).
+
+### 2026-12-28 — M3 local copies complete on Windows 11 x64
+
+Staged the work through M2 first with `git add -- .gitignore CMakeLists.txt CMakePresets.json README.md QDC-implementation-plan.md docs src tests`. The M2 index fingerprint was checked before and after M3. M3 is separate in the working tree.
+
+F5 confirms marked-or-current copies to the other directory. Shift+F5 suggests new names in the source directory. Both support directory trees. The new application queue owns immutable plans, a single transfer worker, job and decision IDs, progress, cancellation and per-item reports. The local engine checks file identities, rejects unsafe paths and links, stages bytes in the target directory and checks for conflicts again before publication. Alt+V shows jobs. Exit offers wait, cancel jobs or return. See [copy behavior and limits](docs/parity.md) for the content-only semantics and remaining race limitations.
+
+Both CLion Debug and Release passed 7/7 CTest suites. The copy engine suite reported 12 passes including setup and cleanup, with no skips. The native Windows copy workflow suite reported 6 passes including setup and cleanup. Tests used QTemporaryDir fixtures for all copies. They covered Unicode, binary and zero-byte content, hidden files, empty directories, recursive copies, hard-link aliases, junction loops, invalid and nested paths, read-only targets, partial completion, scoped conflict choices, interrupted writes, late destination changes, real staging pause/cancel/resume, queued cancellation and stale replies. UI checks covered confirmation cancellation, clear-on-accept marks, refresh without watchers, tab changes during conflict and each exit choice.
+
+The CLion compiler needs a newer MinGW thread DLL than the Qt kit supplies. Windows deployment now sources the three compiler runtime DLLs from the selected MinGW compiler when available. Qt deployment still supplies Qt and its platform plugin.
+
+Commands from QDC using the existing CLion caches:
+
+```powershell
+$ide = "$env:LOCALAPPDATA\Programs\CLion"
+$tools = "$ide\plugins\cmake\bin\cmake\win\x64\bin"
+$env:Path = "C:\Qt\6.12.1\mingw_64\bin;$ide\bin\mingw\bin;$ide\bin\ninja\win\x64;$env:Path"
+& "$tools\cmake.exe" --build cmake-build-debug --parallel 8
+& "$tools\ctest.exe" --test-dir cmake-build-debug --output-on-failure
+& "$tools\cmake.exe" --build cmake-build-release --parallel 8
+& "$tools\ctest.exe" --test-dir cmake-build-release --output-on-failure
+.\cmake-build-debug\bin\copy_tests.exe -o cmake-build-debug/copy_tests.log,txt
+.\cmake-build-debug\bin\copy_ui_tests.exe -platform windows -o cmake-build-debug/copy_ui_tests.log,txt
+```
+
+The Debian backend has not been run here. Live network volumes and external process races during the final OS rename remain unverified. M4 is next. Move, standalone rename, create-directory and deletion commands remain disabled.
+
+### 2026-12-28 — M3.1 copy verification complete on Windows 11 x64
+
+F5 and Shift+F5 enable SHA-256 verification by default. The confirmation dialog offers a per-job opt-out. The worker hashes source bytes during the copy, flushes and closes the staging file, then reopens it to calculate the second digest. The queue displays read-back and retry progress. A mismatch causes up to three retries after the initial attempt. Each retry creates a fresh staging file and rechecks the source and destination. If verification fails on the last attempt, the job reports the failure and preserves any existing destination.
+
+Using the CLion Debug and Release commands above, both builds passed 7/7 CTest suites. The copy tests injected same-size corruption, verified recovery on the last retry, and checked cancellation, retry exhaustion, preservation of existing destinations and staging cleanup. The native Windows copy workflow also passed and verified that both copy dialogs start with verification enabled. Debian verification remains open. M4 cross-volume moves will require verification before removing the source.
+
+### 2026-12-28 — M4 local file operations complete on Windows 11 x64
+
+Staged all QDC work through M3.1 before starting M4. The M4 changes are in the working tree for review.
+
+F6 moves marked items or the cursor item through the existing queue. F2 and Shift+F6 rename only the cursor item. F7 creates one directory. F8 and Delete use the saved Trash preference. The shifted shortcuts use the alternate mode. Both deletion modes confirm the selected paths. Alt+V shows progress, conflicts and per-item results. Ctrl+C and Ctrl+V exchange local file URLs, and drops use the same copy confirmation and planning path as paste.
+
+Same-volume moves use an atomic native rename. Cross-volume moves require SHA-256 read-back verification. They recheck the planned source and verified destination before each source removal. A partial move retains the verified destination and reports any source items it could not remove. Move collisions with existing directories offer skip or rename. Cross-volume moves can change metadata and reject alternate data streams on Windows or extended attributes on Linux.
+
+Both CLion builds passed all seven CTest suites using the Debug and Release commands in the M3 entry. The engine tests used real C: and D: temporary fixtures for cross-volume moves. They covered case-only rename, target races, junction loops, a locked source, required verification with injected corruption, alternate streams, cancellation, and unavailable Trash. The native Windows Qt workflow passed the keyboard and synthetic drop cases. Clipboard automation uses Qt's offscreen clipboard. Trash tests use a fake service. Debian, the live Recycle Bin and dragging between separate applications remain unverified. Clipboard cut and drag-to-move are outside this implementation. See [parity notes](docs/parity.md) for the remaining filesystem limits.
+
+M5 is next.
+
+### 2026-12-28 — M5 local feature baseline complete on Windows 11 x64
+
+Staged the completed M4 snapshot first. The QDC index was verified against that snapshot after M5. M5 changes are in the working tree.
+
+QDC 0.5 includes bounded F3 text and hex viewing, F4 editing and Shift+F4 creation with checked atomic saves, an external editor option, system file associations, F9 terminal launch, a command prompt and optional saved history. Alt+F7 runs cancellable recursive filename search. Settings support keyboard remaps with duplicate detection and keep existing preference data compatible. The file tools use a separate worker pool and the editor shares same-directory staging with copies.
+
+Both CLion builds passed 8/8 CTest suites. The native Windows Qt walkthrough covered viewing, editing and saving, cross-pane copy and move, recycling through a fake service, reopening a result, and creating a text file. It checked file and command launch requests through a fake launcher and confirmed that recalling history does not execute it. A save fixture deliberately changed the source on disk and confirmed that QDC preserved those external edits.
+
+The installed Double Commander 1.2.13 was launched with a fresh profile and fixture directories under ignored output. Its generated defaults confirmed the principal preview, edit, terminal, search and command-history bindings. Compared the command implementation with the pinned source and recorded feature and binding differences in [parity notes](docs/parity.md).
+
+Commands from the existing CLion builds:
+
+```powershell
+cmake --build cmake-build-debug --parallel 8
+ctest --test-dir cmake-build-debug --output-on-failure
+cmake --build cmake-build-release --parallel 8
+ctest --test-dir cmake-build-release --output-on-failure
+.\cmake-build-debug\bin\local_features_tests.exe -platform windows -o cmake-build-debug/m5-native.txt,txt
+cpack --config cmake-build-release/CPackConfig.cmake -C Release -B out/packages
+```
+
+The Windows ZIP includes Qt and the selected MinGW runtime. Its extracted executable reported `QDC 0.5.0` on a clean PATH. Debian packaging is configured. Native Debian, real external-editor and terminal launch interactions, and the real Recycle Bin remain unverified. No external distribution license was selected.
+
+### 2026-12-28 — M6 read-only archives complete on Windows 11 x64
+
+Staged M5 before starting M6. QDC 0.6 opens ZIP, TAR, TGZ and TAR.GZ archives in the current tab. The location stores the native archive file, its identity and the current member directory. The normal pane and navigator use the archive index for listings, and backing out highlights the archive in its containing folder. Session restore opens that folder for each archive tab.
+
+F5 snapshots the selected members and queues them for copy-out to a local directory. Files stream in archive order through the existing conflict handling, staging and SHA-256 read-back. Entries with unsafe paths or ambiguous names reject the archive. Nested browsing and archive writes are follow-on work. Links, special entries and encrypted entries are skipped.
+
+Both CLion Windows profiles passed all nine CTest suites. The native Windows archive workflow tests double-click navigation and F5 extraction. Archive fixtures cover Unicode paths, empty archives, empty folders, cancellation during verification, unsafe paths and changes to the archive after opening it. The `QDC-0.6.0-win64.zip` executable reported `QDC 0.6.0` on a clean PATH. The package includes license notices for the statically linked libarchive and zlib. Debian uses system `libarchive-dev` and still needs a native build and test run.
+
+### 2026-12-28 — M7 archive creation
+
+Alt+F5 and Files → Create archive pack the marked local entries or the current entry. The output extension selects ZIP, TAR or gzip-compressed TAR. The normal queue handles progress, conflicts and cancellation. QDC verifies the staged archive with SHA-256 before publication and retains an existing file if verification fails or the job is cancelled. It checks source identities and prevents an archive from being created inside its own source tree. The Windows tests created and reopened all four filename variants and compared the extracted data, including Unicode names and empty folders.
+
+### 2026-12-28 — M8 nested archives
+
+QDC 0.7 opens supported inner archives in the same tab and uses F5 to copy selected files and folders to disk. The location tracks the outer file identity and the inner archive path at each layer. Inner files are staged temporarily on demand. Browsing allows up to four layers including the archive on disk and limits inner archive staging to 1 GiB per job. Up at an inner archive root highlights that archive in its enclosing folder.
+
+The Windows workflow test navigates ZIP → TGZ → TAR and copies a folder out. It also checks invalid inner data, the depth limit and a changed outer file. All nine CTest suites passed in the CLion Debug and Release profiles. Native Debian validation remains open.
+
+### 2026-12-28 — M9 recursive directory comparison
+
+QDC 0.8 opens a read-only comparison from Commands → Compare directories or Shift+F2. The dialog snapshots the two local folder paths and scans on the background file task pool. The quick pass compares size and modification time. SHA-256 mode compares equal-size files by content regardless of timestamp. Results include one-sided entries, differing file types, differences under the selected mode, and paths that could not be compared. The dialog can stop a scan and jump to either pane while keeping its results available.
+
+Both Windows CLion profiles passed all ten CTest suites. The native Windows comparison tests verified Unicode paths, detection of a late-byte change with identical size and timestamps, skipped junctions, jumps to hidden results on both sides, and cancellation with a late reply. Debian validation remains open.
+
+### 2026-12-28 — M10 configuration
+
+Staged M9 and the configuration plan before starting M10. QDC 0.9 provides File Panels, Fonts, Behavior and Shortcuts tabs in Configuration → Settings. Apply and OK atomically save the panel and font groups in the existing `preferences.json` and apply them to the two file lists. Cancel discards the pending draft. The hidden-files preference updates open tabs when changed, and individual tab overrides can still be saved in the session. The default file lists use teal for the active pane and pale orange for the inactive pane. The tints follow focus and adapt when the theme changes. The old `theme` value loads the new orange default, and `muted` preserves the neutral inactive background.
+
+Both Windows CLion profiles passed all eleven CTest suites. The native Settings tests verified JSON compatibility, independent separators, row striping, font settings, hidden visibility, and save failure behavior. The tint tests covered focus changes, switching between light and dark palettes, and text and selection contrast. M10 completes the scheduled Windows implementation milestones. Native Debian validation remains open.

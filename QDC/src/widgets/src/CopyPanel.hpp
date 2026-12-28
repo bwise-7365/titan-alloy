@@ -1,0 +1,59 @@
+#pragma once
+
+#include <qdc/app/Copy.hpp>
+#include <qdc/app/Navigator.hpp>
+#include <QPointer>
+#include <QWidget>
+#include <QUrl>
+#include <set>
+
+class QDialog;
+class QLabel;
+class QListWidget;
+class QPlainTextEdit;
+class QProgressBar;
+class QPushButton;
+class QTimer;
+
+namespace qdc::ui {
+class CopyPanel final : public QWidget {
+public:
+    CopyPanel(app::CopyQueue&, app::Workspace&, app::Navigator&, QWidget* parent);
+    void begin(app::Operation operation, bool within = false);
+    QList<QUrl> fileUrls() const;
+    void importFiles(const QList<QUrl>&, app::Side, const std::optional<domain::EntryKey>& folder = {});
+    void showJobs();
+    bool allowClose();
+    std::function<void()> selectionChanged;
+
+private:
+    void submit(const app::CopyPlan&);
+    void poll();
+    void refreshAffected(const app::CopyReport&);
+    void createViewer();
+    void updateViewer(const std::vector<app::JobSnapshot>&);
+    void showResult();
+
+    app::CopyQueue& queue_;
+    app::Workspace& workspace_;
+    app::Navigator& navigator_;
+    QLabel* status_;
+    QProgressBar* progress_;
+    QPushButton* pause_;
+    QPushButton* cancel_;
+    QPushButton* dismiss_;
+    QTimer* timer_;
+    QPointer<QDialog> conflict_;
+    std::pair<app::JobId, std::uint64_t> asked_{};
+    std::set<app::JobId> processed_;
+    app::JobId current_{};
+    bool closing_ = false;
+    bool prompting_ = false;
+    QDialog* viewer_ = nullptr;
+    QListWidget* jobs_ = nullptr;
+    QPlainTextEdit* details_ = nullptr;
+    QPushButton* cancelSelected_ = nullptr;
+    std::vector<app::JobSnapshot> history_;
+    std::shared_ptr<const app::CopyReport> displayed_;
+};
+} // namespace qdc::ui

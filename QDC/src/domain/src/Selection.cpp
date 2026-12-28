@@ -1,0 +1,62 @@
+#include <qdc/domain/Selection.hpp>
+#include <algorithm>
+
+namespace qdc::domain {
+namespace {
+bool valid(const EntryKey& key) {
+    return !key.empty() && key != ".." && key != "." && !key.has_parent_path();
+}
+}
+
+void Selection::moveTo(const EntryKey& key) {
+    cursor = anchor = key;
+}
+
+void Selection::toggle(const EntryKey& key) {
+    if (valid(key) && !marks.erase(key))
+        marks.insert(key);
+}
+
+void Selection::click(const EntryKey& key, Click mode, std::span<const EntryKey> order) {
+    if (mode == Click::Shift && anchor) {
+        auto first = std::ranges::find(order, *anchor);
+        auto last = std::ranges::find(order, key);
+        if (first != order.end() && last != order.end()) {
+            if (last < first)
+                std::swap(first, last);
+            marks.clear();
+            for (; first <= last; ++first)
+                toggle(*first);
+            cursor = key;
+            return;
+        }
+    }
+    if (mode == Click::Control) {
+        if (marks.empty() && cursor && *cursor != key)
+            toggle(*cursor);
+        toggle(key);
+    } else if (mode == Click::Plain && !marks.contains(key)) {
+        marks.clear();
+    }
+    moveTo(key);
+}
+
+void Selection::retain(const Listing& listing) {
+    std::set<EntryKey> present;
+    for (const auto& entry : listing)
+        present.insert(entry.name);
+    std::erase_if(marks, [&](const auto& key) { return !present.contains(key) || !valid(key); });
+    if (cursor && !present.contains(*cursor))
+        cursor.reset();
+    if (anchor && !present.contains(*anchor))
+        anchor = cursor;
+}
+
+std::vector<EntryKey> Selection::operands() const {
+    if (!marks.empty())
+        return {marks.begin(), marks.end()};
+    if (cursor && valid(*cursor))
+        return {*cursor};
+    return {};
+}
+} // namespace qdc::domain
