@@ -56,7 +56,7 @@ if(WIN32 AND (NOT FPWDMAN_QT_SHARED_DIR OR NOT EXISTS "${FPWDMAN_QT_SHARED_DIR}"
     endif()
     string(REPLACE ";" "/" _fpwdman_qt_kit "${_fpwdman_qt_kits}")
     set(_fpwdman_qt_found "")
-    foreach(_fpwdman_qt_version IN ITEMS 6.12.0 6.8.3)
+    foreach(_fpwdman_qt_version IN ITEMS 6.12.1 6.12.0 6.8.3)
         foreach(_fpwdman_qt_kit_dir IN LISTS _fpwdman_qt_kits)
             set(_fpwdman_qt_candidate "C:/Qt/${_fpwdman_qt_version}/${_fpwdman_qt_kit_dir}")
             if(EXISTS "${_fpwdman_qt_candidate}")
@@ -73,7 +73,7 @@ if(WIN32 AND (NOT FPWDMAN_QT_SHARED_DIR OR NOT EXISTS "${FPWDMAN_QT_SHARED_DIR}"
             "Prefix of the stock shared Qt, used by the default build (empty: auto-detect)" FORCE)
     elseif(NOT FPWDMAN_STATIC)
         message(FATAL_ERROR
-            "No ${_fpwdman_qt_kit} Qt found under C:/Qt/6.12.0 or C:/Qt/6.8.3. "
+            "No ${_fpwdman_qt_kit} Qt found under C:/Qt/6.12.1, C:/Qt/6.12.0 or C:/Qt/6.8.3. "
             "Pass -DFPWDMAN_QT_SHARED_DIR=<Qt prefix>.")
     endif()
 endif()
