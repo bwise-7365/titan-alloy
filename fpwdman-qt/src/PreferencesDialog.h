@@ -17,6 +17,8 @@ struct Preferences {
     int suggestedSiteLength = 16;
     int minMasterLength = 8;
     int clipboardClearSeconds = 30; // auto-clear a copied password after this long
+    int listRowHeight = 16;         // site list: row height, pixels
+    int listTextHeight = 12;        // site list: font size, pixels
 };
 
 class PreferencesDialog : public QDialog {
@@ -35,6 +37,8 @@ private:
     QSpinBox* m_suggestedSite;
     QSpinBox* m_minMaster;
     QSpinBox* m_clipboardClear;
+    QSpinBox* m_listRowHeight;
+    QSpinBox* m_listTextHeight;
 };
 
 #endif // PREFERENCESDIALOG_H

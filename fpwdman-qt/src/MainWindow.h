@@ -24,7 +24,7 @@ public:
     // Program version, shown in Help -> About. 4.0 was the first version to write
     // the FPMQ2 format (SBC version 1); 4.1 writes FPMQ3 (SBC version 2).
     static const int kVersionMajor = 4;
-    static const int kVersionMinor = 1;
+    static const int kVersionMinor = 2;
 
     explicit MainWindow(const QString& initialPath = QString(), QWidget* parent = nullptr);
     ~MainWindow();
@@ -66,6 +66,7 @@ private:
     void setupCentralWidget();
     void loadPreferences();       // read m_prefs from QSettings
     void savePreferences() const; // persist m_prefs to QSettings
+    void applyListMetrics();      // apply the row/text height preferences to m_list
     void refreshList(int selectRow = -1);
     void updateStatusTiles();
     void markDirty();

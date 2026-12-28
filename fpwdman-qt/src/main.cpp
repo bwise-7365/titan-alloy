@@ -7,6 +7,13 @@
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
 
+#ifdef Q_OS_WIN
+    // Qt's default "windows11" style pads every list row by 12 px (since 6.11 or
+    // so); the Vista style keeps rows compact. It ships as a plugin beside the exe,
+    // so it can only be found once the QApplication exists.
+    QApplication::setStyle(QStringLiteral("windowsvista"));
+#endif
+
     // Identify the app so QSettings has a stable per-user location for preferences.
     QApplication::setOrganizationName("BenPaulWise");
     QApplication::setApplicationName("qpwdman");

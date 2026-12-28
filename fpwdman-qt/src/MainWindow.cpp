@@ -16,6 +16,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QSettings>
+#include <QStyledItemDelegate>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -32,6 +33,23 @@
 namespace {
 constexpr int kIdleMaxSeconds = 3600; // one hour, matches ClearFileCheckMaximum
 constexpr int kMinMasterFloor = 6;    // matches the old MinKeyLength
+
+// Gives every site-list row the preferred height, whatever the platform style
+// would choose, but never less than the text needs.
+class RowHeightDelegate : public QStyledItemDelegate {
+public:
+    RowHeightDelegate(int rowHeight, QObject* parent)
+        : QStyledItemDelegate(parent), m_rowHeight(rowHeight) {}
+
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+        QSize size = QStyledItemDelegate::sizeHint(option, index);
+        size.setHeight(std::max(m_rowHeight, option.fontMetrics.height()));
+        return size;
+    }
+
+private:
+    int m_rowHeight;
+};
 } // namespace
 
 MainWindow::MainWindow(const QString& initialPath, QWidget* parent) : QMainWindow(parent) {
@@ -127,6 +145,7 @@ void MainWindow::setupCentralWidget() {
     connect(m_list, &QListWidget::itemDoubleClicked, this, &MainWindow::onItemDoubleClicked);
     connect(m_list, &QListWidget::customContextMenuRequested, this,
             &MainWindow::onListContextMenu);
+    applyListMetrics();
     mainLayout->addWidget(m_list, 1);
 
     auto* grid = new QGridLayout();
@@ -167,6 +186,17 @@ void MainWindow::setupCentralWidget() {
 // ---------------------------------------------------------------------------
 // View helpers
 // ---------------------------------------------------------------------------
+
+void MainWindow::applyListMetrics() {
+    // A widget-level style sheet adds to the application-wide theme, so the font
+    // size survives a light/dark toggle.
+    m_list->setStyleSheet(
+        QStringLiteral("QListWidget { font-size: %1px; }").arg(m_prefs.listTextHeight));
+    // The view does not own its delegate, so delete the one being replaced.
+    QAbstractItemDelegate* old = m_list->itemDelegate();
+    m_list->setItemDelegate(new RowHeightDelegate(m_prefs.listRowHeight, m_list));
+    delete old;
+}
 
 void MainWindow::refreshList(int selectRow) {
     m_list->clear();
@@ -391,6 +421,7 @@ void MainWindow::onPreferences() {
     if (dlg.exec() == QDialog::Accepted) {
         m_prefs = dlg.preferences();
         savePreferences();
+        applyListMetrics();
     }
 }
 
@@ -409,6 +440,8 @@ void MainWindow::loadPreferences() {
     m_prefs.minMasterLength = settings.value("minMasterLength", d.minMasterLength).toInt();
     m_prefs.clipboardClearSeconds =
         settings.value("clipboardClearSeconds", d.clipboardClearSeconds).toInt();
+    m_prefs.listRowHeight = settings.value("listRowHeight", d.listRowHeight).toInt();
+    m_prefs.listTextHeight = settings.value("listTextHeight", d.listTextHeight).toInt();
     m_darkMode = settings.value("darkMode", false).toBool();
     settings.endGroup();
 }
@@ -422,6 +455,8 @@ void MainWindow::savePreferences() const {
     settings.setValue("suggestedSiteLength", m_prefs.suggestedSiteLength);
     settings.setValue("minMasterLength", m_prefs.minMasterLength);
     settings.setValue("clipboardClearSeconds", m_prefs.clipboardClearSeconds);
+    settings.setValue("listRowHeight", m_prefs.listRowHeight);
+    settings.setValue("listTextHeight", m_prefs.listTextHeight);
     settings.setValue("darkMode", m_darkMode);
     settings.endGroup();
 }
@@ -471,7 +506,8 @@ void MainWindow::onUsage() {
            "new database and set a passphrase when you first save.\n\n"
            "Edit -> New Entry adds a site; double-click an entry to view it; "
            "right-click for Copy Password. Find searches your entries; Tools -> "
-           "Preferences controls the find scope and generated-password style.\n\n"
+           "Preferences controls the find scope, generated-password style, and the "
+           "row and text height of the site list.\n\n"
            "The database auto-closes after one hour of inactivity."));
 }
 

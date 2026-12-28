@@ -79,6 +79,26 @@ PreferencesDialog::PreferencesDialog(const Preferences& prefs, QWidget* parent)
     clipForm->addRow(tr("Clear a copied password after:"), m_clipboardClear);
     layout->addWidget(clipBox);
 
+    // --- Site list ---
+    auto* listBox = new QGroupBox(tr("Site list"), this);
+    auto* listForm = new QFormLayout(listBox);
+    listForm->setContentsMargins(ui::kGroupMargin, ui::kGroupMargin, ui::kGroupMargin,
+                                 ui::kGroupMargin);
+    listForm->setVerticalSpacing(ui::kSpacing);
+    listForm->setHorizontalSpacing(ui::kFormHSpacing);
+    m_listRowHeight = new QSpinBox(listBox);
+    m_listRowHeight->setRange(8, 80);
+    m_listRowHeight->setSuffix(tr(" px"));
+    m_listRowHeight->setValue(prefs.listRowHeight);
+    m_listRowHeight->setToolTip(tr("Rows are never made too short for their text"));
+    m_listTextHeight = new QSpinBox(listBox);
+    m_listTextHeight->setRange(8, 48);
+    m_listTextHeight->setSuffix(tr(" px"));
+    m_listTextHeight->setValue(prefs.listTextHeight);
+    listForm->addRow(tr("Row height:"), m_listRowHeight);
+    listForm->addRow(tr("Text height:"), m_listTextHeight);
+    layout->addWidget(listBox);
+
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -94,6 +114,8 @@ Preferences PreferencesDialog::preferences() const {
     p.suggestedSiteLength = m_suggestedSite->value();
     p.minMasterLength = m_minMaster->value();
     p.clipboardClearSeconds = m_clipboardClear->value();
+    p.listRowHeight = m_listRowHeight->value();
+    p.listTextHeight = m_listTextHeight->value();
     return p;
 }
 // Copyright Ben Paul Wise. All Rights Reserved.
