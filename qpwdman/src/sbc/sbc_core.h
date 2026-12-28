@@ -4,7 +4,7 @@
 
 // -----------------------------------------------------------------------------
 // SBC: Ben Wise's "Sliding Block Cipher", re-implemented self-contained for
-// fpwdman-qt. This is a faithful port of the deterministic "version 0" cipher
+// qpwdman. This is a faithful port of the deterministic "version 0" cipher
 // from the original reference library (perm1 / subkey0 / j0 / fe4-fd4,
 // blockSize = 32 words, keySize = 16 words, 24 rounds, permInterval = 64).
 //

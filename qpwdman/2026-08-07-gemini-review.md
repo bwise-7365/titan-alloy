@@ -1,4 +1,4 @@
-# fpwdman-qt Security Review
+# qpwdman Security Review
 
 **Date:** 2026-08-07  
 **Reviewer:** Gemini CLI  

@@ -11,7 +11,7 @@ Build a keyboard-first, two-pane desktop file manager. Someone who knows Double 
 
 **First session goal** Complete M0 and M1 below. Launch `qdc.exe --left <dir> --right <dir>`, navigate both real directories independently, switch with Tab, mark with Insert and Space, and verify that late directory listings cannot overwrite newer ones. Stop at a tested read-only browser. Keep mutation commands disabled until their safety tests exist. The complete local file manager is the M5 goal.
 
-1. Open **QDC** as the working directory. Inspect its current files and Git status first. The planning session created only this document. Keep the sibling `fpwdman-qt` project and the Double Commander checkout untouched.
+1. Open **QDC** as the working directory. Inspect its current files and Git status first. The planning session created only this document. Keep the sibling `qpwdman` project and the Double Commander checkout untouched.
 2. Run `git -C D:\repos\ghub-ext\doublecmd rev-parse HEAD`. If it differs, use `git -C D:\repos\ghub-ext\doublecmd show 3ca516b3172db4ca86e554039e6fcd46cc3fe25f:src/uglobs.pas` and the equivalent command for other units to recover this baseline without changing that checkout.
 3. Read the walkthrough, module table and M0–M1 tasks before generating files. Track completed milestones, exact build commands, test results and unresolved differences at the end of this document as work proceeds.
 4. Implement the behavior in new C++ and use original or suitably licensed artwork. The reference includes `LICENSE.md` (GPL v2) and individual source notices. Preserve provenance and review licensing before reusing code or assets or distributing a build. No QDC distribution license has been selected.

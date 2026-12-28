@@ -1,4 +1,4 @@
-# fpwdman-qt security review
+# qpwdman security review
 
 Date: 2026-08-07  
 Reviewer: Codex  
