@@ -680,81 +680,132 @@ private:
         return response;
     }
 
-    void copy(const Node& node, Path target, const FileStamp& parent, bool moving = false,
+    // Where an item goes, once any conflict there is settled.
+    struct Destination {
+        Path path;
+        optional<FileStamp> existing{};
+        bool caseOnly = false; // A rename that changes only upper and lower case.
+    };
+
+    void copy(const Node& node, const Path& target, const FileStamp& parent, bool moving = false,
               bool moveChild = false) {
         current_ = progress_.current = shownSource(node);
         currentTarget_ = target;
         progress_.verification.reset();
         progress_.retry = 0;
         control_.progress(progress_);
+
+        // Declared outside the try block, so that a failure names the new
+        // target when the user chose one.
+        Destination destination{target};
+
         try {
-            optional<FileStamp> existing;
-            bool caseOnly = false;
-            for (;;) {
-                check();
-                unchanged(parent, native::directory(target.parent_path()));
-                existing = native::inspect(target);
-                if (!existing) {
-                    break;
-                }
-                if (moveChild) {
-                    throw runtime_error("An item appeared inside the new destination tree");
-                }
-                caseOnly = moving && node.stamp.sameObject(*existing) && native::caseAlias(node.source, target);
-                if (caseOnly) {
-                    break;
-                }
-                if (sources_.contains(key(*existing)) || node.stamp.sameObject(*existing)) {
-                    throw runtime_error("Destination is a source item or an alias of one");
-                }
-                if (outputs_.contains(key(*existing))) {
-                    throw runtime_error("Destination already used by this job");
-                }
-                if ((existing->kind == Kind::Directory) && contains(*existing, plan_.source.path)) {
-                    throw runtime_error("Destination contains the source");
-                }
-                const auto decision = resolve(node, target, *existing, moving);
-                if (decision.choice == Choice::Cancel) {
-                    throw Stop{};
-                }
-                if (decision.choice == Choice::Skip) {
-                    report_.items.push_back({shownSource(node), target, Result::Skipped, {}});
-                    return;
-                }
-                if (decision.choice == Choice::Rename) {
-                    native::validateName(decision.newName);
-                    if (decision.newName == target.filename()) {
-                        throw runtime_error("The new name is unchanged");
-                    }
-                    target = target.parent_path() / decision.newName;
-                    currentTarget_ = target;
-                    continue;
-                }
-                if (existing->kind != node.stamp.kind) {
-                    throw runtime_error("Cannot replace a directory with a file or vice versa");
-                }
-                break;
+            if (!chooseDestination(node, parent, destination, moving, moveChild)) {
+                report_.items.push_back({shownSource(node), destination.path, Result::Skipped, {}});
+                return;
             }
 
             check();
-            checkPaths(node, target, parent, existing);
+            checkPaths(node, destination.path, parent, destination.existing);
+
             if (moving) {
-                if ((node.stamp.volume == parent.volume) &&
-                    native::rename(node.source, target, existing.has_value() && !caseOnly)) {
-                    progress_.transferred += node.bytes;
-                    outputs_.insert(key(node.stamp));
-                    report_.items.push_back({node.source, target, Result::Moved, {}});
-                    return;
-                }
-                if (plan_.operation == Operation::Rename) {
-                    throw runtime_error("Rename cannot cross volumes");
-                }
-                crossVolumeMove(node, target, parent, existing);
-                return;
+                move(node, destination, parent);
             }
-            copyContents(node, target, parent, existing, moveChild);
+            else {
+                copyContents(node, destination.path, parent, destination.existing, moveChild);
+            }
         } catch (const exception& error) {
-            report_.items.push_back({shownSource(node), target, Result::Failed, error.what()});
+            report_.items.push_back({shownSource(node), destination.path, Result::Failed, error.what()});
+        }
+    }
+
+    // Ask about conflicts until the target is free or may be replaced. False
+    // means that the user skipped the item.
+    bool chooseDestination(const Node& node, const FileStamp& parent, Destination& destination,
+                           bool moving, bool moveChild) {
+        for (;;) {
+            check();
+            unchanged(parent, native::directory(destination.path.parent_path()));
+            destination.existing = native::inspect(destination.path);
+
+            if (!destination.existing) {
+                return true;
+            }
+
+            if (moveChild) {
+                throw runtime_error("An item appeared inside the new destination tree");
+            }
+
+            const auto& existing = *destination.existing;
+            destination.caseOnly = moving && onlyCaseDiffers(node, destination.path, existing);
+
+            if (destination.caseOnly) {
+                return true;
+            }
+
+            protectSources(node, existing);
+            const auto decision = resolve(node, destination.path, existing, moving);
+
+            switch (decision.choice) {
+            case Choice::Cancel:
+                throw Stop{};
+            case Choice::Skip:
+                return false;
+            case Choice::Rename:
+                renameDestination(destination, decision.newName);
+                break; // The new name may be taken as well, so look again.
+            case Choice::Overwrite:
+                if (existing.kind != node.stamp.kind) {
+                    throw runtime_error("Cannot replace a directory with a file or vice versa");
+                }
+                return true;
+            }
+        }
+    }
+
+    static bool onlyCaseDiffers(const Node& node, const Path& target, const FileStamp& existing) {
+        return node.stamp.sameObject(existing) && native::caseAlias(node.source, target);
+    }
+
+    // Never offer to replace something that this job reads or has written.
+    void protectSources(const Node& node, const FileStamp& existing) const {
+        if (sources_.contains(key(existing)) || node.stamp.sameObject(existing)) {
+            throw runtime_error("Destination is a source item or an alias of one");
+        }
+
+        if (outputs_.contains(key(existing))) {
+            throw runtime_error("Destination already used by this job");
+        }
+
+        if ((existing.kind == Kind::Directory) && contains(existing, plan_.source.path)) {
+            throw runtime_error("Destination contains the source");
+        }
+    }
+
+    void renameDestination(Destination& destination, const Path& newName) {
+        native::validateName(newName);
+
+        if (newName == destination.path.filename()) {
+            throw runtime_error("The new name is unchanged");
+        }
+
+        destination.path = destination.path.parent_path() / newName;
+        currentTarget_ = destination.path;
+    }
+
+    void move(const Node& node, const Destination& destination, const FileStamp& parent) {
+        const bool replace = destination.existing && !destination.caseOnly;
+
+        if ((node.stamp.volume == parent.volume) && native::rename(node.source, destination.path, replace)) {
+            progress_.transferred += node.bytes;
+            outputs_.insert(key(node.stamp));
+            report_.items.push_back({node.source, destination.path, Result::Moved, {}});
+        }
+        else if (plan_.operation == Operation::Rename) {
+            throw runtime_error("Rename cannot cross volumes");
+        }
+        else {
+            crossVolumeMove(node, destination.path, parent, destination.existing);
         }
     }
 
@@ -861,41 +912,95 @@ private:
         }
     }
 
+    // Copy one file through a staging file beside the target. The target is
+    // replaced only by the last step. False means that the staged bytes did
+    // not match the source, so the caller may try again.
     bool streamAttempt(const Node& node, const Path& target, const FileStamp& parent,
                        const optional<FileStamp>& existing) {
         check();
         checkPaths(node, target, parent, existing);
         optional<QCryptographicHash> sourceHash;
 
-        if (archive_ || plan_.verify || (plan_.operation == Operation::Move)) {
+        if (mustVerify()) {
             sourceHash.emplace(QCryptographicHash::Sha256);
         }
 
-        optional<File> input;
+        optional<File> input; // Stays empty when the archive supplies the bytes.
+        openSource(node, input);
+        native::StagedFile stage(target.parent_path());
+        fillStage(node, input, stage.file, sourceHash);
 
+        // The transfer may have taken a while, so look at the paths again.
+        check();
+        checkPaths(node, target, parent, existing);
+
+        if (sourceHash) {
+            // Publish verification progress before opening the staged file for read-back.
+            progress_.verification = VerificationProgress{0, node.stamp.size};
+            control_.progress(progress_);
+        }
+
+        const auto staged = native::required(stage.path);
+
+        if (!stage.identity.sameObject(staged) || (staged.size != node.stamp.size)) {
+            throw runtime_error("Staging file changed during transfer");
+        }
+
+        if (sourceHash && !verify(stage.path, staged, sourceHash->result())) {
+            return false;
+        }
+
+        // Nothing may have changed during the read-back either.
+        check();
+        unchanged(staged, native::required(stage.path));
+        checkPaths(node, target, parent, existing);
+        native::publish(stage.path, target, existing.has_value());
+        outputs_.insert(key(staged));
+
+        if (plan_.operation == Operation::Move) {
+            verifiedOutputs_.emplace(target, staged);
+        }
+
+        return true;
+    }
+
+    // Moves and extractions are verified even if the user turned that off. A move
+    // goes on to delete its source.
+    bool mustVerify() const {
+        return archive_ || plan_.verify || (plan_.operation == Operation::Move);
+    }
+
+    void openSource(const Node& node, optional<File>& input) {
         if (archive_) {
             archive_->select(*node.archiveOrdinal);
-        } else {
+        }
+        else {
             input.emplace(node.source, File::Mode::Read);
             unchanged(node.stamp, input->stamp());
         }
+    }
 
-        native::StagedFile stage(target.parent_path());
+    // Write exactly the number of bytes that the scan found, then close both files.
+    void fillStage(const Node& node, optional<File>& input, File& stage, optional<QCryptographicHash>& sourceHash) {
         uintmax_t count = 0;
 
         for (;;) {
             check();
-            const auto size = archive_ ? archive_->read(buffer_) : input->read(buffer_);
+            const auto size = input ? input->read(buffer_) : archive_->read(buffer_);
+
             if (!size) {
                 break;
             }
+
             if (size > node.stamp.size - count) {
                 throw runtime_error("Source grew during the copy");
             }
+
             if (sourceHash) {
                 sourceHash->addData(QByteArrayView(buffer_.data(), static_cast<qsizetype>(size)));
             }
-            stage.file.write({buffer_.data(), size});
+
+            stage.write({buffer_.data(), size});
             count += size;
             progress_.transferred += size;
             control_.progress(progress_);
@@ -910,38 +1015,8 @@ private:
             input->close();
         }
 
-        stage.file.flush();
-        stage.file.close();
-        check();
-        checkPaths(node, target, parent, existing);
-
-        if (sourceHash) {
-            // Publish verification progress before opening the staged file for read-back.
-            progress_.verification = VerificationProgress{0, count};
-            control_.progress(progress_);
-        }
-
-        const auto staged = native::required(stage.path);
-
-        if (!stage.identity.sameObject(staged) || (staged.size != count)) {
-            throw runtime_error("Staging file changed during transfer");
-        }
-
-        if (sourceHash && !verify(stage.path, staged, sourceHash->result())) {
-            return false;
-        }
-
-        check();
-        unchanged(staged, native::required(stage.path));
-        checkPaths(node, target, parent, existing);
-        native::publish(stage.path, target, existing.has_value());
-        outputs_.insert(key(staged));
-
-        if (plan_.operation == Operation::Move) {
-            verifiedOutputs_.emplace(target, staged);
-        }
-
-        return true;
+        stage.flush();
+        stage.close();
     }
 
     bool verify(const Path& path, const FileStamp& staged, const QByteArray& expected) {
