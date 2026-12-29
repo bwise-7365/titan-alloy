@@ -1,6 +1,20 @@
 #include "EntryProxy.hpp"
 
 namespace qdc::ui {
+namespace {
+int groupOf(domain::Kind kind) {
+    if (kind == domain::Kind::Parent) {
+        return 0;
+    }
+
+    if (kind == domain::Kind::Directory) {
+        return 1;
+    }
+
+    return 2;
+}
+}
+
 EntryProxy::EntryProxy(EntryModel& model, QObject* owner)
     : QSortFilterProxyModel(owner), model_(model) {
     setSourceModel(&model);
@@ -38,12 +52,13 @@ bool EntryProxy::lessThan(const QModelIndex& left, const QModelIndex& right) con
     int a = left.row(), b = right.row();
     const auto& x = model_.entry(a);
     const auto& y = model_.entry(b);
-    auto group = [](domain::Kind kind) {
-        return kind == domain::Kind::Parent ? 0 : kind == domain::Kind::Directory ? 1 : 2;
-    };
+    const int xGroup = groupOf(x.kind);
+    const int yGroup = groupOf(y.kind);
 
-    if (group(x.kind) != group(y.kind)) {
-        return (group(x.kind) < group(y.kind)) == (sortOrder() == Qt::AscendingOrder);
+    // Directories stay on top in either order. The proxy reverses this result
+    // for a descending sort, so reverse it here as well.
+    if (xGroup != yGroup) {
+        return (xGroup < yGroup) == (sortOrder() == Qt::AscendingOrder);
     }
 
     switch (left.column()) {

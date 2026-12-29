@@ -23,6 +23,11 @@ QLabel* label(QWidget* parent) {
     result->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     return result;
 }
+
+// The directory itself, or the one that holds the archive file.
+QString displayFolder(const domain::Location& location) {
+    return displayPath(location.local() ? location.path : location.path.parent_path());
+}
 }
 
 PaneWidget::PaneWidget(app::Side side, app::Workspace& workspace, app::Navigator& navigator, QWidget* parent)
@@ -149,9 +154,7 @@ PaneWidget::PaneWidget(app::Side side, app::Workspace& workspace, app::Navigator
         if (text.isEmpty()) {
             return;
         }
-        const auto base = tab().location
-            ? displayPath(tab().location->local() ? tab().location->path : tab().location->path.parent_path())
-            : QDir::homePath();
+        const auto base = tab().location ? displayFolder(*tab().location) : QDir::homePath();
         const auto path = QDir::cleanPath(QDir(base).absoluteFilePath(text));
         navigator_.open(side_, domain::localPath(QDir(path).filesystemPath()));
     });
@@ -182,7 +185,7 @@ void PaneWidget::setActive(bool active) {
 void PaneWidget::editPath() {
     click_->stop();
     const auto place = tab().failed ? std::optional{tab().failed->target} : tab().location;
-    editor_->setText(place ? displayPath(place->local() ? place->path : place->path.parent_path()) : QString{});
+    editor_->setText(place ? displayFolder(*place) : QString{});
     header_->setCurrentWidget(editor_);
     editor_->setFocus();
     editor_->selectAll();
@@ -194,63 +197,98 @@ void PaneWidget::finishEditing() {
 }
 
 bool PaneWidget::eventFilter(QObject* watched, QEvent* event) {
+    bool handled = false;
+
     if (watched == path_) {
-        if (event->type() == QEvent::MouseButtonDblClick) {
-            showHotlist();
-            return true;
-        }
-        if (event->type() == QEvent::MouseButtonPress) {
-            const auto button = static_cast<QMouseEvent*>(event)->button();
-            table->setFocus();
-            if ((button == Qt::RightButton) || !tab().location) {
-                editPath();
-                return true;
-            }
-            if (button == Qt::MiddleButton) {
-                showHotlist();
-                return true;
-            }
-        }
-        if (event->type() == QEvent::Resize) {
-            updateCrumbs();
-        }
+        handled = crumbsEvent(event);
+    }
+    else if ((watched == search_) || (watched == filter_)) {
+        handled = inputEvent(watched, event);
+    }
+    else if (watched == editor_) {
+        handled = editorEvent(event);
     }
 
-    if ((watched == search_) && (event->type() == QEvent::FocusOut)) {
+    return handled || QWidget::eventFilter(watched, event);
+}
+
+bool PaneWidget::crumbsEvent(QEvent* event) {
+    switch (event->type()) {
+    case QEvent::MouseButtonDblClick:
+        showHotlist();
+        return true;
+    case QEvent::MouseButtonPress: return crumbsPressed(static_cast<QMouseEvent*>(event)->button());
+    case QEvent::Resize:
+        updateCrumbs();
+        return false;
+    default: return false;
+    }
+}
+
+bool PaneWidget::crumbsPressed(Qt::MouseButton button) {
+    table->setFocus();
+
+    // Without a location there are no links to click, so any button edits.
+    if ((button == Qt::RightButton) || !tab().location) {
+        editPath();
+        return true;
+    }
+
+    if (button == Qt::MiddleButton) {
+        showHotlist();
+        return true;
+    }
+
+    // Let the label follow its links.
+    return false;
+}
+
+bool PaneWidget::inputEvent(QObject* input, QEvent* event) {
+    if (event->type() == QEvent::KeyPress) {
+        return inputKey(input, static_cast<QKeyEvent*>(event)->key());
+    }
+
+    // The filter stays, since it still applies to the list.
+    if ((input == search_) && (event->type() == QEvent::FocusOut)) {
         search_->hide();
     }
 
-    if (((watched == search_) || (watched == filter_)) && (event->type() == QEvent::KeyPress)) {
-        const auto key = static_cast<QKeyEvent*>(event)->key();
-        if (key == Qt::Key_Escape) {
-            dismiss();
-            return true;
-        }
-        if ((key == Qt::Key_Return) || (key == Qt::Key_Enter)) {
-            table->setFocus();
-            if (filter_->text().isEmpty()) {
-                filter_->hide();
-            }
-            return true;
-        }
-        if ((watched == search_) && ((key == Qt::Key_Up) || (key == Qt::Key_Down))) {
-            table->findText(search_->text(), key == Qt::Key_Up ? -1 : 1);
-            return true;
-        }
+    return false;
+}
+
+bool PaneWidget::inputKey(QObject* input, int key) {
+    if (key == Qt::Key_Escape) {
+        dismiss();
+        return true;
     }
 
-    if (watched == editor_) {
-        if ((event->type() == QEvent::KeyPress) &&
-            (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape)) {
-            finishEditing();
-            return true;
+    if ((key == Qt::Key_Return) || (key == Qt::Key_Enter)) {
+        table->setFocus();
+        if (filter_->text().isEmpty()) {
+            filter_->hide();
         }
-        if (event->type() == QEvent::FocusOut) {
-            header_->setCurrentWidget(path_);
-        }
+        return true;
     }
 
-    return QWidget::eventFilter(watched, event);
+    if ((input == search_) && ((key == Qt::Key_Up) || (key == Qt::Key_Down))) {
+        table->findText(search_->text(), key == Qt::Key_Up ? -1 : 1);
+        return true;
+    }
+
+    return false;
+}
+
+bool PaneWidget::editorEvent(QEvent* event) {
+    if ((event->type() == QEvent::KeyPress) && (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape)) {
+        finishEditing();
+        return true;
+    }
+
+    if (event->type() == QEvent::FocusOut) {
+        header_->setCurrentWidget(path_);
+    }
+
+    return false;
 }
 
 void PaneWidget::sync() {

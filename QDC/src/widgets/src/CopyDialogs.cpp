@@ -33,14 +33,25 @@ QLabel* plain(const QString& text) {
     label->setTextInteractionFlags(Qt::TextSelectableByMouse);
     return label;
 }
+
+QString copyTitle(bool moving, bool within) {
+    if (moving) {
+        return QObject::tr("Move");
+    }
+
+    if (within) {
+        return QObject::tr("Copy with a new name");
+    }
+
+    return QObject::tr("Copy");
+}
 }
 
 bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
     QDialog dialog(parent);
     dialog.setObjectName("copyConfirmation");
     const bool moving = plan.operation == app::Operation::Move;
-    dialog.setWindowTitle(moving ? QObject::tr("Move") :
-                          within ? QObject::tr("Copy with a new name") : QObject::tr("Copy"));
+    dialog.setWindowTitle(copyTitle(moving, within));
     const auto em = dialog.fontMetrics().height();
     dialog.setMinimumWidth(33 * em);
     auto* layout = new QVBoxLayout(&dialog);

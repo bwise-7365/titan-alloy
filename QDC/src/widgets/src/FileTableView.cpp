@@ -66,9 +66,16 @@ public:
             return;
         }
 
-        const auto background = selected ? cell.palette.color(QPalette::Highlight)
-            : cell.palette.color(cell.features.testFlag(QStyleOptionViewItem::Alternate)
-                                 ? QPalette::AlternateBase : QPalette::Base);
+        auto role = QPalette::Base;
+
+        if (selected) {
+            role = QPalette::Highlight;
+        }
+        else if (cell.features.testFlag(QStyleOptionViewItem::Alternate)) {
+            role = QPalette::AlternateBase;
+        }
+
+        const auto background = cell.palette.color(role);
         painter->save();
         painter->setPen(QPen(blend(background, cell.palette.color(QPalette::Text), 30), 0));
 
@@ -117,8 +124,14 @@ void FileTableView::setActive(bool active) {
         const auto base = colors.color(group, QPalette::Base);
         const auto text = colors.color(group, QPalette::Text);
         const bool darkBase = base.lightness() < 128;
-        const auto tint = mute ? text : (darkBase ? darkTint : lightTint);
-        const int strength = mute ? 10 : (darkBase ? 18 : 20);
+        auto tint = darkBase ? darkTint : lightTint;
+        int strength = darkBase ? 18 : 20;
+
+        if (mute) {
+            tint = text;
+            strength = 10;
+        }
+
         const auto background = blend(base, tint, strength);
         auto alternate = blend(colors.color(group, QPalette::AlternateBase), tint, strength);
         if (appearance_.alternatingRows && (alternate == background)) {

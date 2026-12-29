@@ -138,7 +138,14 @@ std::size_t File::read(std::span<char> buffer) {
 std::int64_t File::seek(std::int64_t offset, int origin) {
     LARGE_INTEGER position{}, result{};
     position.QuadPart = offset;
-    const auto from = origin == SEEK_SET ? FILE_BEGIN : origin == SEEK_CUR ? FILE_CURRENT : FILE_END;
+    DWORD from = FILE_END;
+
+    if (origin == SEEK_SET) {
+        from = FILE_BEGIN;
+    }
+    else if (origin == SEEK_CUR) {
+        from = FILE_CURRENT;
+    }
 
     if (!SetFilePointerEx(handle_, position, &result, from)) {
         fail("Seek in file");

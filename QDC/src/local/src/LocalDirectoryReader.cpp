@@ -14,13 +14,24 @@ namespace fs = std::filesystem;
 using namespace domain;
 
 namespace {
+Kind kindOf(const fs::file_status& status) {
+    if (fs::is_directory(status)) {
+        return Kind::Directory;
+    }
+
+    if (fs::is_regular_file(status)) {
+        return Kind::File;
+    }
+
+    return Kind::Other;
+}
+
 Entry describe(const fs::directory_entry& item) {
     Entry entry;
     entry.name = item.path().filename();
     std::error_code ec;
     const auto status = item.status(ec);
-    entry.kind = fs::is_directory(status) ? Kind::Directory
-               : fs::is_regular_file(status) ? Kind::File : Kind::Other;
+    entry.kind = kindOf(status);
     entry.link = item.is_symlink(ec);
     entry.hidden = entry.name.native().front() == '.';
 

@@ -37,6 +37,13 @@ protected:
     bool eventFilter(QObject*, QEvent*) override;
 
 private:
+    // Each returns true when the event needs no further handling.
+    bool crumbsEvent(QEvent*);
+    bool crumbsPressed(Qt::MouseButton);
+    bool inputEvent(QObject* input, QEvent*);
+    bool inputKey(QObject* input, int key);
+    bool editorEvent(QEvent*);
+
     app::TabState& tab() { return pane_.current(); }
     void updateTotals();
     void finishEditing();
