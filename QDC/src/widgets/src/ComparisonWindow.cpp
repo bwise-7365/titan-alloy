@@ -27,6 +27,7 @@ QString description(Difference difference) {
     case Difference::Contents: return QObject::tr("Different contents");
     case Difference::Unavailable: return QObject::tr("Could not compare");
     }
+
     return {};
 }
 
@@ -48,8 +49,9 @@ public:
     }
 
     const ComparisonRow* at(const QModelIndex& index) const {
-        if (!index.isValid() || index.row() >= static_cast<int>(rows_.size()))
+        if (!index.isValid() || (index.row() >= static_cast<int>(rows_.size()))) {
             return nullptr;
+        }
         return &rows_[index.row()];
     }
 
@@ -60,8 +62,11 @@ public:
 
     QVariant data(const QModelIndex& index, int role) const override {
         const auto* row = at(index);
-        if (!row || (role != Qt::DisplayRole && role != Qt::ToolTipRole))
+
+        if (!row || ((role != Qt::DisplayRole) && (role != Qt::ToolTipRole))) {
             return {};
+        }
+
         switch (index.column()) {
         case 0: return displayPath(row->relative);
         case 1: return description(row->difference);
@@ -71,8 +76,10 @@ public:
     }
 
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
-        if (orientation != Qt::Horizontal || role != Qt::DisplayRole)
+        if ((orientation != Qt::Horizontal) || (role != Qt::DisplayRole)) {
             return {};
+        }
+
         switch (section) {
         case 0: return tr("Relative path");
         case 1: return tr("Result");
@@ -143,8 +150,9 @@ public:
         goRight_ = new QPushButton(tr("Go to &right"));
         goRight_->setObjectName("comparisonGoRight");
         auto* close = new QPushButton(tr("Close"));
-        for (auto* button : {goLeft_, goRight_, close})
+        for (auto* button : {goLeft_, goRight_, close}) {
             button->setAutoDefault(false);
+        }
         actions->addWidget(goLeft_);
         actions->addWidget(goRight_);
         actions->addStretch();
@@ -164,8 +172,9 @@ public:
         connect(goRight_, &QPushButton::clicked, this, [this] { open(Side::Right); });
         connect(results_->selectionModel(), &QItemSelectionModel::currentChanged, this, [this] { updateJump(); });
         connect(results_, &QTableView::activated, this, [this](const auto& index) {
-            if (const auto* row = model_->at(index))
+            if (const auto* row = model_->at(index)) {
                 open(row->left != ComparedEntry::Missing ? Side::Left : Side::Right);
+            }
         });
     }
 
@@ -186,8 +195,9 @@ private:
         status_->setText(request_.sha256 ? tr("Comparing folder contents…") : tr("Comparing sizes and modification times…"));
         setRunning(true);
         stop_ = tasks_.submit(request_, [guard = QPointer(this), revision = ++revision_](FileReply reply) {
-            if (!guard || guard->revision_ != revision)
+            if (!guard || (guard->revision_ != revision)) {
                 return;
+            }
             guard->setRunning(false);
             if (auto* found = std::get_if<ComparisonResults>(&reply)) {
                 guard->showResults(std::move(*found));
@@ -202,34 +212,45 @@ private:
     void showResults(ComparisonResults found) {
         const auto count = found.differences.size();
         const auto method = request_.sha256 ? tr("SHA-256") : tr("Size and modification time");
-        auto text = count == 0 && !found.limited ? tr("No differences found.")
+        auto text = (count == 0) && !found.limited ? tr("No differences found.")
             : tr("%n result(s).", nullptr, static_cast<int>(count));
         text += tr(" %1 matching files. %2.").arg(found.matchingFiles).arg(method);
-        if (found.limited)
+
+        if (found.limited) {
             text += tr(" Comparison limit reached. Results are incomplete.");
+        }
+
         status_->setText(text);
         model_->replace(std::move(found.differences));
+
         if (count) {
             results_->setCurrentIndex(model_->index(0, 0));
             results_->setFocus();
         }
+
         updateJump();
     }
 
     void updateJump() {
         const auto* row = model_->at(results_->currentIndex());
-        goLeft_->setEnabled(row && row->left != ComparedEntry::Missing);
-        goRight_->setEnabled(row && row->right != ComparedEntry::Missing);
+        goLeft_->setEnabled(row && (row->left != ComparedEntry::Missing));
+        goRight_->setEnabled(row && (row->right != ComparedEntry::Missing));
     }
 
     void open(Side side) {
         const auto* row = model_->at(results_->currentIndex());
-        if (!row)
+
+        if (!row) {
             return;
+        }
+
         const bool left = side == Side::Left;
         const auto present = left ? row->left : row->right;
-        if (present == ComparedEntry::Missing)
+
+        if (present == ComparedEntry::Missing) {
             return;
+        }
+
         const auto& root = left ? request_.left : request_.right;
         jump_(side, root.path / row->relative, present == ComparedEntry::Hidden);
     }

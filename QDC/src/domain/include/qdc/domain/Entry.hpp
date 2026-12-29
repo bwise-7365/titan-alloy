@@ -20,7 +20,7 @@ struct Entry {
     std::optional<FileStamp> stamp;
 
     bool markable() const { return kind != Kind::Parent; }
-    bool navigable() const { return kind == Kind::Parent || kind == Kind::Directory; }
+    bool navigable() const { return (kind == Kind::Parent) || (kind == Kind::Directory); }
 };
 
 using Listing = std::vector<Entry>;

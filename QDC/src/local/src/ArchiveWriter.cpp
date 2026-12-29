@@ -29,8 +29,10 @@ struct ArchiveWriter::Impl {
     std::unique_ptr<archive, Free> writer{archive_write_new()};
 
     Impl(ArchiveFormat format, Output emitBytes) : output(std::move(emitBytes)) {
-        if (!writer)
+        if (!writer) {
             throw std::runtime_error("Cannot allocate an archive writer");
+        }
+
         switch (format) {
         case ArchiveFormat::Zip:
             require(archive_write_set_format_zip(writer.get()));
@@ -40,17 +42,21 @@ struct ArchiveWriter::Impl {
         case ArchiveFormat::Tar:
         case ArchiveFormat::GzipTar:
             require(archive_write_set_format_pax_restricted(writer.get()));
-            if (format == ArchiveFormat::GzipTar)
+            if (format == ArchiveFormat::GzipTar) {
                 require(archive_write_add_filter_gzip(writer.get()));
+            }
             break;
         }
+
         require(archive_write_set_bytes_in_last_block(writer.get(), 1));
         require(archive_write_open(writer.get(), this, nullptr, &writeCallback, nullptr));
     }
 
     void require(int status) const {
-        if (callbackError)
+        if (callbackError) {
             std::rethrow_exception(callbackError);
+        }
+
         if (status != ARCHIVE_OK) {
             const auto* message = archive_error_string(writer.get());
             throw std::runtime_error(message ? message : "Cannot write archive");
@@ -59,6 +65,7 @@ struct ArchiveWriter::Impl {
 
     static la_ssize_t writeCallback(archive* writer, void* data, const void* buffer, std::size_t size) noexcept {
         auto& self = *static_cast<Impl*>(data);
+
         try {
             self.output({static_cast<const char*>(buffer), size});
             return static_cast<la_ssize_t>(size);
@@ -78,16 +85,24 @@ void ArchiveWriter::header(const Path& relative, const FileStamp& stamp) {
     const bool directory = stamp.kind == Kind::Directory;
     const auto bytes = relative.generic_u8string();
     const QByteArrayView name(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size()));
-    if (name.empty() || bytes.size() + (directory ? 1 : 0) > archivePathByteLimit ||
-        name.contains(':') || name.contains('\\') || !name.isValidUtf8())
+
+    if (name.empty() || (bytes.size() + (directory ? 1 : 0) > archivePathByteLimit) ||
+        name.contains(':') || name.contains('\\') || !name.isValidUtf8()) {
         throw std::runtime_error("A selected name cannot be represented safely in the archive");
+    }
 #ifdef _WIN32
-    if (!impl_->foldedNames.insert(QString::fromUtf8(name).toCaseFolded()).second)
+
+    if (!impl_->foldedNames.insert(QString::fromUtf8(name).toCaseFolded()).second) {
         throw std::runtime_error("Selected archive names differ only by case");
+    }
 #endif
+
     const std::unique_ptr<archive_entry, decltype(&archive_entry_free)> entry(archive_entry_new(), archive_entry_free);
-    if (!entry)
+
+    if (!entry) {
         throw std::runtime_error("Cannot allocate an archive entry");
+    }
+
     archive_entry_set_pathname_utf8(entry.get(), reinterpret_cast<const char*>(bytes.c_str()));
     archive_entry_set_filetype(entry.get(), directory ? AE_IFDIR : AE_IFREG);
     archive_entry_set_perm(entry.get(), directory ? 0755 : 0644);
@@ -97,8 +112,9 @@ void ArchiveWriter::header(const Path& relative, const FileStamp& stamp) {
 
 void ArchiveWriter::write(std::span<const char> bytes) {
     const auto written = archive_write_data(impl_->writer.get(), bytes.data(), bytes.size());
-    if (written != static_cast<la_ssize_t>(bytes.size()))
+    if (written != static_cast<la_ssize_t>(bytes.size())) {
         impl_->require(ARCHIVE_FATAL);
+    }
 }
 
 void ArchiveWriter::finish() {

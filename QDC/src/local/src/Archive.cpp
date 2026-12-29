@@ -13,51 +13,68 @@
 #include <set>
 #include <stdexcept>
 
+using qdc::local::native::File;
+using std::runtime_error;
+using std::uintmax_t;
+
 namespace qdc::local {
 using namespace domain;
 
 namespace {
 constexpr std::size_t archiveLayerLimit = 4;
-constexpr std::uintmax_t nestedByteLimit = 1024ull * 1024 * 1024;
+constexpr uintmax_t nestedByteLimit = 1024ull * 1024 * 1024;
 
 Path memberPath(archive_entry* entry) {
     const char* raw = archive_entry_pathname_utf8(entry);
-    if (!raw)
-        throw std::runtime_error("An archive member has an undecodable name");
+
+    if (!raw) {
+        throw runtime_error("An archive member has an undecodable name");
+    }
+
     const auto text = QByteArrayView(raw);
-    if (text.empty() || text.size() > static_cast<qsizetype>(archivePathByteLimit) || text.front() == '/' || text.contains('\\') ||
-        text.contains(':') || !text.isValidUtf8())
-        throw std::runtime_error("An archive member has an unsafe or unsupported path");
+
+    if (text.empty() || (text.size() > static_cast<qsizetype>(archivePathByteLimit)) || (text.front() == '/') || text.contains('\\') ||
+        text.contains(':') || !text.isValidUtf8()) {
+        throw runtime_error("An archive member has an unsafe or unsupported path");
+    }
+
     const auto name = QString::fromUtf8(text);
     Path path;
     unsigned depth = 0;
+
     for (const auto& part : name.split('/', Qt::SkipEmptyParts)) {
-        if (part == ".")
+        if (part == ".") {
             continue;
+        }
 #ifdef _WIN32
         const auto component = Path(part.toStdWString());
 #else
         const auto component = Path(part.toUtf8().toStdString());
 #endif
         native::validateName(component);
-        if (++depth > archivePathDepthLimit)
-            throw std::runtime_error("An archive member path is too deep");
+        if (++depth > archivePathDepthLimit) {
+            throw runtime_error("An archive member path is too deep");
+        }
         path /= component;
     }
+
     return path;
 }
 
 void addParents(ArchiveIndex& index, const Path& path) {
-    if (path.empty())
+    if (path.empty()) {
         return;
+    }
+
     auto [found, inserted] = index.members.try_emplace(path);
+
     if (inserted) {
         found->second.entry.name = path.filename();
         found->second.entry.kind = Kind::Directory;
         found->second.entry.hidden = path.filename().native().front() == '.';
         addParents(index, path.parent_path());
     } else if (found->second.entry.kind != Kind::Directory) {
-        throw std::runtime_error("An archive file is also used as a directory");
+        throw runtime_error("An archive file is also used as a directory");
     }
 }
 }
@@ -65,10 +82,10 @@ void addParents(ArchiveIndex& index, const Path& path) {
 struct ArchiveStream::Impl {
     Location location;
     ArchiveCheckpoint checkpoint;
-    std::unique_ptr<native::File> file;
+    std::unique_ptr<File> file;
     std::optional<QTemporaryDir> scratch;
     std::unique_ptr<native::StagedFile> stagedMember;
-    std::unique_ptr<native::File> stagedInput;
+    std::unique_ptr<File> stagedInput;
     std::array<char, 64 * 1024> buffer;
     std::exception_ptr callbackError;
     struct Free {
@@ -81,70 +98,91 @@ struct ArchiveStream::Impl {
         : location(where), checkpoint(std::move(check)) { reset(); }
 
     void checkStatus(int status) const {
-        if (callbackError)
+        if (callbackError) {
             std::rethrow_exception(callbackError);
+        }
+
         if (status != ARCHIVE_OK) {
             const auto* error = archive_error_string(reader.get());
-            throw std::runtime_error(error ? error : "The archive could not be read");
+            throw runtime_error(error ? error : "The archive could not be read");
         }
     }
 
     void recheck() const {
         native::directory(location.path.parent_path());
+
         if (!location.archive || !location.archive->container || !file ||
-            file->stamp() != *location.archive->container ||
-            native::required(location.path) != *location.archive->container)
-            throw std::runtime_error("The archive changed. Return to its folder and reopen it.");
+            (file->stamp() != *location.archive->container) ||
+            (native::required(location.path) != *location.archive->container)) {
+            throw runtime_error("The archive changed. Return to its folder and reopen it.");
+        }
     }
 
-    native::File& input() const { return stagedInput ? *stagedInput : *file; }
+    File& input() const { return stagedInput ? *stagedInput : *file; }
 
     void reset() {
         checkpoint();
-        if (!location.archive || !location.archive->container)
-            throw std::runtime_error("The archive file identity is unavailable");
+
+        if (!location.archive || !location.archive->container) {
+            throw runtime_error("The archive file identity is unavailable");
+        }
+
         native::directory(location.path.parent_path());
         reader.reset();
-        if (!file)
-            file = std::make_unique<native::File>(location.path, native::File::Mode::Read);
+
+        if (!file) {
+            file = std::make_unique<File>(location.path, File::Mode::Read);
+        }
+
         recheck();
         input().seek(0, SEEK_SET);
         nextOrdinal = 0;
         callbackError = {};
         reader.reset(archive_read_new());
-        if (!reader)
-            throw std::runtime_error("Cannot allocate an archive reader");
+
+        if (!reader) {
+            throw runtime_error("Cannot allocate an archive reader");
+        }
+
         checkStatus(archive_read_support_format_tar(reader.get()));
         checkStatus(archive_read_support_format_zip(reader.get()));
         checkStatus(archive_read_support_filter_gzip(reader.get()));
         checkStatus(archive_read_set_seek_callback(reader.get(), &seekCallback));
         checkStatus(archive_read_open2(reader.get(), this, nullptr, &readCallback, nullptr, nullptr));
-        if (archive_filter_count(reader.get()) > 2)
-            throw std::runtime_error("Nested archive compression is unsupported");
+
+        if (archive_filter_count(reader.get()) > 2) {
+            throw runtime_error("Nested archive compression is unsupported");
+        }
     }
 
     archive_entry* next() {
         checkpoint();
         archive_entry* entry{};
         const auto status = archive_read_next_header(reader.get(), &entry);
-        if (status == ARCHIVE_EOF && !callbackError) {
+
+        if ((status == ARCHIVE_EOF) && !callbackError) {
             const auto format = archive_format(reader.get()) & ARCHIVE_FORMAT_BASE_MASK;
-            if (format != ARCHIVE_FORMAT_TAR && format != ARCHIVE_FORMAT_ZIP)
-                throw std::runtime_error("Expected a ZIP, TAR or gzipped TAR archive");
+            if ((format != ARCHIVE_FORMAT_TAR) && (format != ARCHIVE_FORMAT_ZIP)) {
+                throw runtime_error("Expected a ZIP, TAR or gzipped TAR archive");
+            }
             return nullptr;
         }
+
         checkStatus(status);
         ++nextOrdinal;
         return entry;
     }
 
-    void useMember(std::unique_ptr<native::StagedFile> member, std::uintmax_t size) {
+    void useMember(std::unique_ptr<native::StagedFile> member, uintmax_t size) {
         member->file.close();
         recheck();
-        auto opened = std::make_unique<native::File>(member->path, native::File::Mode::Read);
+        auto opened = std::make_unique<File>(member->path, File::Mode::Read);
         const auto stamp = opened->stamp();
-        if (!member->identity.sameObject(stamp) || stamp.size != size)
-            throw std::runtime_error("The temporary inner archive changed");
+
+        if (!member->identity.sameObject(stamp) || (stamp.size != size)) {
+            throw runtime_error("The temporary inner archive changed");
+        }
+
         reader.reset();
         stagedInput.reset();
         stagedMember = std::move(member);
@@ -154,6 +192,7 @@ struct ArchiveStream::Impl {
 
     static la_ssize_t readCallback(archive* arc, void* data, const void** out) noexcept {
         auto& self = *static_cast<Impl*>(data);
+
         try {
             self.checkpoint();
             *out = self.buffer.data();
@@ -167,6 +206,7 @@ struct ArchiveStream::Impl {
 
     static la_int64_t seekCallback(archive* arc, void* data, la_int64_t offset, int origin) noexcept {
         auto& self = *static_cast<Impl*>(data);
+
         try {
             self.checkpoint();
             return self.input().seek(offset, origin);
@@ -181,38 +221,45 @@ struct ArchiveStream::Impl {
 ArchiveStream::ArchiveStream(const Location& location, ArchiveCheckpoint check)
     : impl_(std::make_unique<Impl>(location, std::move(check))) {
     const auto& chain = location.archive->containers;
-    if (chain.empty())
+    if (chain.empty()) {
         return;
-    if (chain.size() >= archiveLayerLimit)
-        throw std::runtime_error("Browsing is limited to four archive layers");
+    }
+    if (chain.size() >= archiveLayerLimit) {
+        throw runtime_error("Browsing is limited to four archive layers");
+    }
     auto& scratch = impl_->scratch.emplace();
-    if (!scratch.isValid())
-        throw std::runtime_error("Cannot create a temporary directory for the inner archive");
+    if (!scratch.isValid()) {
+        throw runtime_error("Cannot create a temporary directory for the inner archive");
+    }
     const auto tempPath = QFile(scratch.path()).filesystemFileName();
-    std::uintmax_t stagedBytes = 0;
+    uintmax_t stagedBytes = 0;
     std::array<char, 64 * 1024> buffer;
     for (const auto& nested : chain) {
         const auto enclosing = index();
         const auto entry = enclosing.members.find(nested);
-        if (entry == enclosing.members.end() || entry->second.entry.kind != Kind::File ||
-            !entry->second.ordinal || !entry->second.entry.size || !supportedArchive(nested.filename()))
-            throw std::runtime_error("The selected inner archive is unavailable");
+        if ((entry == enclosing.members.end()) || (entry->second.entry.kind != Kind::File) ||
+            !entry->second.ordinal || !entry->second.entry.size || !supportedArchive(nested.filename())) {
+            throw runtime_error("The selected inner archive is unavailable");
+        }
         const auto expected = *entry->second.entry.size;
-        if (expected > nestedByteLimit - stagedBytes)
-            throw std::runtime_error("Inner archives exceed the 1 GiB temporary extraction limit");
+        if (expected > nestedByteLimit - stagedBytes) {
+            throw runtime_error("Inner archives exceed the 1 GiB temporary extraction limit");
+        }
         stagedBytes += expected;
 
         auto member = std::make_unique<native::StagedFile>(tempPath);
         select(*entry->second.ordinal);
-        std::uintmax_t count = 0;
+        uintmax_t count = 0;
         while (const auto size = read(buffer)) {
-            if (size > expected - count)
-                throw std::runtime_error("An inner archive exceeded its declared size");
+            if (size > expected - count) {
+                throw runtime_error("An inner archive exceeded its declared size");
+            }
             member->file.write({buffer.data(), size});
             count += size;
         }
-        if (count != expected)
-            throw std::runtime_error("An inner archive ended before its expected size");
+        if (count != expected) {
+            throw runtime_error("An inner archive ended before its expected size");
+        }
         impl_->useMember(std::move(member), count);
     }
 }
@@ -220,52 +267,60 @@ ArchiveStream::~ArchiveStream() = default;
 
 ArchiveIndex ArchiveStream::index() {
     ArchiveIndex result;
-    std::uintmax_t total = 0;
+    uintmax_t total = 0;
     while (auto* header = impl_->next()) {
-        if (impl_->nextOrdinal > archiveMemberLimit)
-            throw std::runtime_error("The archive exceeds 100,000 entries");
+        if (impl_->nextOrdinal > archiveMemberLimit) {
+            throw runtime_error("The archive exceeds 100,000 entries");
+        }
         auto path = memberPath(header);
         const auto type = archive_entry_filetype(header);
         const auto size = archive_entry_size(header);
-        if (type == AE_IFREG && size > 0) {
-            if (static_cast<std::uintmax_t>(size) > archiveByteLimit - total)
-                throw std::runtime_error("The archive exceeds 128 GiB of expanded contents");
+        if ((type == AE_IFREG) && (size > 0)) {
+            if (static_cast<uintmax_t>(size) > archiveByteLimit - total) {
+                throw runtime_error("The archive exceeds 128 GiB of expanded contents");
+            }
             total += size;
         }
         if (path.empty() || archive_entry_symlink(header) || archive_entry_hardlink(header) ||
-            (type != AE_IFREG && type != AE_IFDIR) || archive_entry_is_encrypted(header) > 0)
+            ((type != AE_IFREG) && (type != AE_IFDIR)) || (archive_entry_is_encrypted(header) > 0)) {
             continue;
+        }
 
         addParents(result, path.parent_path());
         auto [found, inserted] = result.members.try_emplace(path);
         auto& member = found->second;
-        if (!inserted && ((member.ordinal && type != AE_IFDIR) || member.entry.kind != Kind::Directory ||
-                          type != AE_IFDIR))
-            throw std::runtime_error("The archive contains duplicate or conflicting member names");
+        if (!inserted && ((member.ordinal && (type != AE_IFDIR)) || (member.entry.kind != Kind::Directory) ||
+                          (type != AE_IFDIR))) {
+            throw runtime_error("The archive contains duplicate or conflicting member names");
+        }
         member.entry.name = path.filename();
         member.entry.kind = type == AE_IFDIR ? Kind::Directory : Kind::File;
         member.entry.hidden = member.entry.name.native().front() == '.';
         member.ordinal = impl_->nextOrdinal - 1;
         if (type == AE_IFREG) {
-            if (!archive_entry_size_is_set(header) || size < 0)
-                throw std::runtime_error("An archive member has an unknown size");
+            if (!archive_entry_size_is_set(header) || (size < 0)) {
+                throw runtime_error("An archive member has an unknown size");
+            }
             member.entry.size = size;
         }
         const auto modifiedSeconds = archive_entry_mtime(header);
-        if (archive_entry_mtime_is_set(header) && modifiedSeconds >= -62135596800LL &&
-            modifiedSeconds <= 253402300799LL)
+        if (archive_entry_mtime_is_set(header) && (modifiedSeconds >= -62135596800LL) &&
+            (modifiedSeconds <= 253402300799LL)) {
             member.entry.modified = std::chrono::time_point_cast<std::chrono::milliseconds>(
                 std::chrono::sys_seconds(std::chrono::seconds(modifiedSeconds)));
-        if (result.members.size() > archiveMemberLimit)
-            throw std::runtime_error("The archive directory index is too large");
+        }
+        if (result.members.size() > archiveMemberLimit) {
+            throw runtime_error("The archive directory index is too large");
+        }
     }
 #ifdef _WIN32
     std::set<QString> folded;
 #endif
     for (const auto& [path, unused] : result.members) {
 #ifdef _WIN32
-        if (!folded.insert(QString::fromStdWString(path.native()).toCaseFolded()).second)
-            throw std::runtime_error("The archive contains names that differ only by case");
+        if (!folded.insert(QString::fromStdWString(path.native()).toCaseFolded()).second) {
+            throw runtime_error("The archive contains names that differ only by case");
+        }
 #endif
         result.children[path.parent_path()].push_back(path);
     }
@@ -276,32 +331,43 @@ ArchiveIndex ArchiveStream::index() {
 Listing ArchiveIndex::list(const Path& directory) const {
     if (!directory.empty()) {
         const auto member = members.find(directory);
-        if (member == members.end() || member->second.entry.kind != Kind::Directory)
-            throw std::runtime_error("This archive folder does not exist");
+        if ((member == members.end()) || (member->second.entry.kind != Kind::Directory)) {
+            throw runtime_error("This archive folder does not exist");
+        }
     }
+
     Listing result;
+
     if (const auto it = children.find(directory); it != children.end()) {
         result.reserve(it->second.size());
-        for (const auto& child : it->second)
+        for (const auto& child : it->second) {
             result.push_back(members.at(child).entry);
+        }
     }
+
     return result;
 }
 
 void ArchiveStream::select(std::size_t ordinal) {
-    if (ordinal < impl_->nextOrdinal)
+    if (ordinal < impl_->nextOrdinal) {
         impl_->reset();
+    }
+
     while (impl_->nextOrdinal <= ordinal) {
-        if (!impl_->next())
-            throw std::runtime_error("The selected member disappeared from the archive");
+        if (!impl_->next()) {
+            throw runtime_error("The selected member disappeared from the archive");
+        }
     }
 }
 
 std::size_t ArchiveStream::read(std::span<char> output) {
     impl_->checkpoint();
     const auto size = archive_read_data(impl_->reader.get(), output.data(), output.size());
-    if (size < 0 || impl_->callbackError)
+
+    if ((size < 0) || impl_->callbackError) {
         impl_->checkStatus(static_cast<int>(size));
+    }
+
     return static_cast<std::size_t>(size);
 }
 

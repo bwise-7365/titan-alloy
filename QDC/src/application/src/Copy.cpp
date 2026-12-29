@@ -6,19 +6,27 @@
 #include <thread>
 #include <utility>
 
+using std::lock_guard;
+
 namespace qdc::app {
 Phase CopyReport::phase() const {
     bool committed = false, failed = false, skipped = false;
+
     for (const auto& item : items) {
-        committed |= item.result == Result::Copied || item.result == Result::Created ||
-                     item.result == Result::Moved || item.result == Result::Deleted || item.result == Result::Recycled;
+        committed |= (item.result == Result::Copied) || (item.result == Result::Created) ||
+                     (item.result == Result::Moved) || (item.result == Result::Deleted) || (item.result == Result::Recycled);
         failed |= item.result == Result::Failed;
         skipped |= item.result == Result::Skipped;
     }
-    if (cancelled)
+
+    if (cancelled) {
         return committed ? Phase::Partial : Phase::Cancelled;
-    if (failed && !committed)
+    }
+
+    if (failed && !committed) {
         return Phase::Failed;
+    }
+
     return failed || skipped ? Phase::Partial : Phase::Completed;
 }
 
@@ -43,24 +51,31 @@ struct CopyQueue::Impl {
         }
 
         void progress(const Progress& value) override {
-            std::lock_guard lock(queue.mutex);
+            lock_guard lock(queue.mutex);
             status.progress = value;
-            if (status.phase == Phase::Planning && !value.planning)
+            if ((status.phase == Phase::Planning) && !value.planning) {
                 status.phase = Phase::Running;
+            }
         }
 
         Answer decide(const Conflict& conflict) override {
             std::unique_lock lock(queue.mutex);
             queue.wake.wait(lock, [&] { return status.phase != Phase::Paused; });
-            if (status.phase == Phase::Cancelling)
+
+            if (status.phase == Phase::Cancelling) {
                 return {};
+            }
+
             ++status.question;
             status.conflict = conflict;
             status.phase = Phase::AwaitingDecision;
-            queue.wake.wait(lock, [&] { return answer || status.phase == Phase::Cancelling; });
+            queue.wake.wait(lock, [&] { return answer || (status.phase == Phase::Cancelling); });
             status.conflict.reset();
-            if (status.phase == Phase::Cancelling)
+
+            if (status.phase == Phase::Cancelling) {
                 return {};
+            }
+
             status.phase = Phase::Running;
             return *std::exchange(answer, std::nullopt);
         }
@@ -74,10 +89,12 @@ struct CopyQueue::Impl {
         }
 
         void cancel() {
-            if (status.phase == Phase::Queued)
+            if (status.phase == Phase::Queued) {
                 finish({{}, true});
-            else if (status.live())
+            }
+            else if (status.live()) {
                 status.phase = Phase::Cancelling;
+            }
         }
     };
 
@@ -92,23 +109,30 @@ struct CopyQueue::Impl {
     explicit Impl(const ICopyEngine& engine) : engine(engine), worker([this] { run(); }) {}
 
     ~Impl() {
-        std::lock_guard lock(mutex);
+        lock_guard lock(mutex);
         stopping = true;
-        for (auto& job : jobs)
+
+        for (auto& job : jobs) {
             job->cancel();
+        }
+
         wake.notify_all();
         // worker is destroyed first and joins after this lock is released.
     }
 
     Job* find(JobId id) {
-        for (const auto& job : jobs)
-            if (job->status.id == id)
+        for (const auto& job : jobs) {
+            if (job->status.id == id) {
                 return job.get();
+            }
+        }
+
         return nullptr;
     }
 
     void run() {
         std::unique_lock lock(mutex);
+
         while (!stopping) {
             auto pending = std::ranges::find_if(jobs, [](const auto& job) {
                 return job->status.phase == Phase::Queued;
@@ -137,7 +161,7 @@ CopyQueue::CopyQueue(const ICopyEngine& engine) : impl_(std::make_unique<Impl>(e
 CopyQueue::~CopyQueue() = default;
 
 JobId CopyQueue::submit(CopyPlan plan) {
-    std::lock_guard lock(impl_->mutex);
+    lock_guard lock(impl_->mutex);
     const JobId id{impl_->next++};
     impl_->jobs.push_back(std::make_shared<Impl::Job>(*impl_, id, std::move(plan)));
     impl_->wake.notify_all();
@@ -145,59 +169,77 @@ JobId CopyQueue::submit(CopyPlan plan) {
 }
 
 std::vector<JobSnapshot> CopyQueue::snapshots() const {
-    std::lock_guard lock(impl_->mutex);
+    lock_guard lock(impl_->mutex);
     std::vector<JobSnapshot> result;
-    for (const auto& job : impl_->jobs)
+
+    for (const auto& job : impl_->jobs) {
         result.push_back(job->status);
+    }
+
     return result;
 }
 
 bool CopyQueue::pause(JobId id, bool pause) {
-    std::lock_guard lock(impl_->mutex);
+    lock_guard lock(impl_->mutex);
     auto* job = impl_->find(id);
-    if (!job)
+
+    if (!job) {
         return false;
+    }
+
     auto& status = job->status;
-    if (pause && (status.phase == Phase::Planning || status.phase == Phase::Running))
+
+    if (pause && ((status.phase == Phase::Planning) || (status.phase == Phase::Running))) {
         status.phase = Phase::Paused;
-    else if (!pause && status.phase == Phase::Paused)
+    }
+    else if (!pause && (status.phase == Phase::Paused)) {
         status.phase = status.progress.planning ? Phase::Planning : Phase::Running;
-    else
+    }
+    else {
         return false;
+    }
+
     impl_->wake.notify_all();
     return true;
 }
 
 bool CopyQueue::cancel(JobId id) {
-    std::lock_guard lock(impl_->mutex);
+    lock_guard lock(impl_->mutex);
     auto* job = impl_->find(id);
-    if (!job || !job->status.live())
+
+    if (!job || !job->status.live()) {
         return false;
+    }
+
     job->cancel();
     impl_->wake.notify_all();
     return true;
 }
 
 void CopyQueue::cancelAll() {
-    std::lock_guard lock(impl_->mutex);
-    for (auto& job : impl_->jobs)
+    lock_guard lock(impl_->mutex);
+    for (auto& job : impl_->jobs) {
         job->cancel();
+    }
     impl_->wake.notify_all();
 }
 
 bool CopyQueue::answer(JobId id, std::uint64_t question, Answer answer) {
-    std::lock_guard lock(impl_->mutex);
+    lock_guard lock(impl_->mutex);
     auto* job = impl_->find(id);
-    if (!job || job->status.phase != Phase::AwaitingDecision ||
-        job->status.question != question || job->answer)
+
+    if (!job || (job->status.phase != Phase::AwaitingDecision) ||
+        (job->status.question != question) || job->answer) {
         return false;
+    }
+
     job->answer = std::move(answer);
     impl_->wake.notify_all();
     return true;
 }
 
 void CopyQueue::clearFinished() {
-    std::lock_guard lock(impl_->mutex);
+    lock_guard lock(impl_->mutex);
     std::erase_if(impl_->jobs, [](const auto& job) { return !job->status.live(); });
 }
 } // namespace qdc::app

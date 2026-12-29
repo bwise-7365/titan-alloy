@@ -9,6 +9,8 @@
 #include <set>
 #include <stdexcept>
 
+using std::runtime_error;
+
 namespace qdc::local {
 namespace {
 using namespace app;
@@ -16,8 +18,9 @@ using namespace domain;
 namespace fs = std::filesystem;
 
 void check(std::stop_token stop) {
-    if (stop.stop_requested())
+    if (stop.stop_requested()) {
         throw Cancelled{};
+    }
 }
 
 FileStamp parentOf(const Path& path) {
@@ -27,68 +30,96 @@ FileStamp parentOf(const Path& path) {
 
 Document load(const ReadDocument& request, std::stop_token stop) {
     Document file{request.path, parentOf(request.path), native::inspect(request.path), {}};
+
     if (request.create) {
-        if (file.stamp)
-            throw std::runtime_error("A file or directory already exists at this name");
+        if (file.stamp) {
+            throw runtime_error("A file or directory already exists at this name");
+        }
         return file;
     }
-    if (!file.stamp || file.stamp->kind != Kind::File)
-        throw std::runtime_error("Select an ordinary file");
+
+    if (!file.stamp || (file.stamp->kind != Kind::File)) {
+        throw runtime_error("Select an ordinary file");
+    }
+
     const auto limit = request.preview ? previewLimit : editorLimit;
     file.truncated = file.stamp->size > limit;
-    if (file.truncated && !request.preview)
-        throw std::runtime_error("The file exceeds the 4 MiB limit for the built-in editor");
+
+    if (file.truncated && !request.preview) {
+        throw runtime_error("The file exceeds the 4 MiB limit for the built-in editor");
+    }
+
     native::File input(request.path, native::File::Mode::Read);
-    if (input.stamp() != *file.stamp)
-        throw std::runtime_error("The file changed before it was opened");
+
+    if (input.stamp() != *file.stamp) {
+        throw runtime_error("The file changed before it was opened");
+    }
+
     file.bytes.resize(static_cast<std::size_t>(std::min<std::uintmax_t>(limit, file.stamp->size)));
     auto remaining = std::span(file.bytes);
+
     while (!remaining.empty()) {
         check(stop);
         const auto bytes = input.read(remaining.first(std::min<std::size_t>(remaining.size(), 65536)));
-        if (!bytes)
-            throw std::runtime_error("The file ended before the expected size");
+        if (!bytes) {
+            throw runtime_error("The file ended before the expected size");
+        }
         remaining = remaining.subspan(bytes);
     }
-    if (input.stamp() != *file.stamp)
-        throw std::runtime_error("The file changed while it was being read");
+
+    if (input.stamp() != *file.stamp) {
+        throw runtime_error("The file changed while it was being read");
+    }
+
     input.close();
     return file;
 }
 
 Document save(const SaveDocument& request, std::stop_token stop) {
     const auto& original = request.original;
-    if (request.bytes.size() > editorLimit || original.truncated)
-        throw std::runtime_error("Save requires a complete document of at most 4 MiB");
+
+    if ((request.bytes.size() > editorLimit) || original.truncated) {
+        throw runtime_error("Save requires a complete document of at most 4 MiB");
+    }
+
     auto recheck = [&] {
         check(stop);
         if (!original.parent.sameObject(parentOf(original.path)) ||
-            native::inspect(original.path) != original.stamp)
-            throw std::runtime_error("The file or its folder changed on disk. Reopen it before saving.");
-        if (original.stamp)
+            (native::inspect(original.path) != original.stamp)) {
+            throw runtime_error("The file or its folder changed on disk. Reopen it before saving.");
+        }
+        if (original.stamp) {
             native::requirePlainData(original.path);
+        }
     };
     recheck();
     native::StagedFile staged(original.path.parent_path());
     auto remaining = std::span(request.bytes);
+
     while (!remaining.empty()) {
         check(stop);
         auto block = remaining.first(std::min<std::size_t>(remaining.size(), 65536));
         staged.file.write(block);
         remaining = remaining.subspan(block.size());
     }
+
     staged.file.flush();
     staged.file.close();
 #ifndef _WIN32
+
     if (original.stamp) {
         using fs::perms;
         constexpr auto ordinary = perms::owner_all | perms::group_all | perms::others_all;
         fs::permissions(staged.path, fs::status(original.path).permissions() & ordinary);
     }
 #endif
+
     const auto stamp = native::required(staged.path);
-    if (!staged.identity.sameObject(stamp) || stamp.size != request.bytes.size())
-        throw std::runtime_error("The temporary file changed before publishing the edit");
+
+    if (!staged.identity.sameObject(stamp) || (stamp.size != request.bytes.size())) {
+        throw runtime_error("The temporary file changed before publishing the edit");
+    }
+
     recheck();
     native::publish(staged.path, original.path, original.stamp.has_value());
     return {original.path, original.parent, stamp, request.bytes};
@@ -108,14 +139,18 @@ SearchResults search(const SearchFiles& request, std::stop_token stop) {
     const auto pattern = text.isEmpty() ? QStringLiteral("*") : text;
     const QRegularExpression matcher(QRegularExpression::wildcardToRegularExpression(pattern),
                                      QRegularExpression::CaseInsensitiveOption);
-    if (!matcher.isValid())
-        throw std::runtime_error("Invalid filename pattern");
+
+    if (!matcher.isValid()) {
+        throw runtime_error("Invalid filename pattern");
+    }
+
     std::set<std::pair<std::uint64_t, std::uint64_t>> visited{{root.volume, root.index}};
     struct Pending { Location path; FileStamp stamp; };
     std::vector<Pending> pending{{request.root, root}};
     SearchResults result;
     LocalDirectoryReader reader;
     std::size_t inspected = 0;
+
     while (!pending.empty()) {
         check(stop);
         auto next = std::move(pending.back());
@@ -138,20 +173,24 @@ SearchResults search(const SearchFiles& request, std::stop_token stop) {
         }
         for (const auto& entry : *list) {
             check(stop);
-            if (++inspected > 250000 || result.matches.size() == searchLimit) {
+            if ((++inspected > 250000) || (result.matches.size() == searchLimit)) {
                 result.limited = true;
                 return result;
             }
-            if (!request.hidden && entry.hidden)
+            if (!request.hidden && entry.hidden) {
                 continue;
+            }
             auto path = next.path.path / entry.name;
-            if (matcher.match(nameOf(entry.name)).hasMatch())
+            if (matcher.match(nameOf(entry.name)).hasMatch()) {
                 result.matches.push_back(path);
-            if (entry.kind == Kind::Directory && entry.stamp &&
-                visited.emplace(entry.stamp->volume, entry.stamp->index).second)
+            }
+            if ((entry.kind == Kind::Directory) && entry.stamp &&
+                visited.emplace(entry.stamp->volume, entry.stamp->index).second) {
                 pending.push_back({{std::move(path)}, *entry.stamp});
+            }
         }
     }
+
     std::ranges::sort(result.matches);
     return result;
 }
@@ -162,14 +201,18 @@ app::FileReply FileTools::run(const app::FileTask& request, std::stop_token stop
         check(stop);
         return std::visit([stop](const auto& task) -> app::FileReply {
             using Task = std::decay_t<decltype(task)>;
-            if constexpr (std::is_same_v<Task, app::ReadDocument>)
+            if constexpr (std::is_same_v<Task, app::ReadDocument>) {
                 return load(task, stop);
-            else if constexpr (std::is_same_v<Task, app::SaveDocument>)
+            }
+            else if constexpr (std::is_same_v<Task, app::SaveDocument>) {
                 return save(task, stop);
-            else if constexpr (std::is_same_v<Task, app::SearchFiles>)
+            }
+            else if constexpr (std::is_same_v<Task, app::SearchFiles>) {
                 return search(task, stop);
-            else
+            }
+            else {
                 return compareDirectories(task, stop);
+            }
         }, request);
     } catch (const app::Cancelled& error) {
         return error;

@@ -32,32 +32,38 @@ Entry describe(const fs::directory_entry& item) {
         for (auto [flag, letter] : {std::pair{FILE_ATTRIBUTE_READONLY, 'r'},
                                     std::pair{FILE_ATTRIBUTE_HIDDEN, 'h'},
                                     std::pair{FILE_ATTRIBUTE_SYSTEM, 's'},
-                                    std::pair{FILE_ATTRIBUTE_ARCHIVE, 'a'}})
+                                    std::pair{FILE_ATTRIBUTE_ARCHIVE, 'a'}}) {
             entry.attributes += flags & flag ? letter : '-';
+        }
     }
 #else
     if (status.permissions() != fs::perms::unknown) {
         const auto bits = static_cast<unsigned>(status.permissions());
-        for (int bit = 8; bit >= 0; --bit)
+        for (int bit = 8; bit >= 0; --bit) {
             entry.attributes += (bits & (1u << bit)) ? "xwr"[bit % 3] : '-';
+        }
     }
 #endif
-    if (entry.link)
+    if (entry.link) {
         entry.attributes += '@';
+    }
     if (entry.kind == Kind::File) {
         const auto bytes = item.file_size(ec);
-        if (!ec)
+        if (!ec) {
             entry.size = bytes;
+        }
     }
     const auto time = item.last_write_time(ec);
-    if (!ec)
+    if (!ec) {
         entry.modified = std::chrono::time_point_cast<std::chrono::milliseconds>(
             fs::file_time_type::clock::to_sys(time));
-    if (!entry.link && (entry.kind == Kind::File || entry.kind == Kind::Directory)) {
+    }
+    if (!entry.link && ((entry.kind == Kind::File) || (entry.kind == Kind::Directory))) {
         try {
             entry.stamp = native::inspect(item.path());
-            if (entry.stamp && entry.stamp->kind != entry.kind)
+            if (entry.stamp && (entry.stamp->kind != entry.kind)) {
                 entry.stamp.reset();
+            }
         } catch (const std::exception&) {
             // An unreadable or disappearing entry stays visible but cannot be copied.
         }
@@ -71,14 +77,16 @@ std::shared_ptr<const ArchiveIndex> LocalDirectoryReader::archiveIndex(
     checkpoint();
     native::directory(location.path.parent_path());
     if (!location.archive || !location.archive->container ||
-        native::required(location.path) != *location.archive->container)
+        (native::required(location.path) != *location.archive->container)) {
         throw std::runtime_error("The archive changed or is unavailable. Return to its folder and reopen it.");
+    }
     auto key = location;
     key.archive->directory.clear();
     {
         std::lock_guard lock(cacheMutex_);
-        if (cachedIndex_ && cachedArchive_ == key)
+        if (cachedIndex_ && (cachedArchive_ == key)) {
             return cachedIndex_;
+        }
     }
 
     ArchiveStream archive(location, checkpoint);
@@ -92,13 +100,16 @@ std::shared_ptr<const ArchiveIndex> LocalDirectoryReader::archiveIndex(
 }
 
 app::ListResult LocalDirectoryReader::list(const Location& location, std::stop_token stop) const {
-    if (stop.stop_requested())
+    if (stop.stop_requested()) {
         return app::Cancelled{};
+    }
+
     if (location.archive) {
         try {
             auto index = archiveIndex(location, [stop] {
-                if (stop.stop_requested())
+                if (stop.stop_requested()) {
                     throw app::Cancelled{};
+                }
             });
             return index->list(location.archive->directory);
         } catch (const app::Cancelled&) {
@@ -107,19 +118,27 @@ app::ListResult LocalDirectoryReader::list(const Location& location, std::stop_t
             return app::FileError{"Read archive", location.path, {}, error.what()};
         }
     }
+
     std::error_code ec;
     fs::directory_iterator it(location.path, ec);
-    if (ec)
+
+    if (ec) {
         return app::FileError{"Open directory", location.path, ec};
+    }
+
     Listing entries;
+
     while (it != fs::directory_iterator{}) {
-        if (stop.stop_requested())
+        if (stop.stop_requested()) {
             return app::Cancelled{};
+        }
         entries.push_back(describe(*it));
         it.increment(ec);
-        if (ec)
+        if (ec) {
             return app::FileError{"Read directory", location.path, ec};
+        }
     }
+
     return entries;
 }
 } // namespace qdc::local

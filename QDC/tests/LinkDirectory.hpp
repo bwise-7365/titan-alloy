@@ -22,8 +22,11 @@ inline bool linkDirectory(const std::filesystem::path& target, const std::filesy
     } data;
     const auto name = target.native();
     const auto substitute = L"\\??\\" + name;
-    if (substitute.size() + name.size() + 2 > std::size(data.names))
+
+    if (substitute.size() + name.size() + 2 > std::size(data.names)) {
         return false;
+    }
+
     data.substituteSize = static_cast<WORD>(substitute.size() * sizeof(wchar_t));
     data.printOffset = data.substituteSize + sizeof(wchar_t);
     data.printSize = static_cast<WORD>(name.size() * sizeof(wchar_t));
@@ -33,8 +36,11 @@ inline bool linkDirectory(const std::filesystem::path& target, const std::filesy
     std::filesystem::create_directory(link);
     auto handle = CreateFileW(link.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
                               FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-    if (handle == INVALID_HANDLE_VALUE)
+
+    if (handle == INVALID_HANDLE_VALUE) {
         return false;
+    }
+
     DWORD returned{};
     const bool ok = DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, &data, data.length + 8,
                                     nullptr, 0, &returned, nullptr);

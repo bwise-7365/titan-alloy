@@ -73,8 +73,9 @@ PaneWidget::PaneWidget(app::Side side, app::Workspace& workspace, app::Navigator
         }
     });
     connect(click_, &QTimer::timeout, this, [this] {
-        if (clicked_ && clicked_ != tab().location)
+        if (clicked_ && (clicked_ != tab().location)) {
             navigator_.open(side_, *clicked_);
+        }
     });
     path_->installEventFilter(this);
     editor_ = new QLineEdit(header_);
@@ -145,8 +146,9 @@ PaneWidget::PaneWidget(app::Side side, app::Workspace& workspace, app::Navigator
     connect(editor_, &QLineEdit::returnPressed, this, [this] {
         const auto text = editor_->text();
         finishEditing();
-        if (text.isEmpty())
+        if (text.isEmpty()) {
             return;
+        }
         const auto base = tab().location
             ? displayPath(tab().location->local() ? tab().location->path : tab().location->path.parent_path())
             : QDir::homePath();
@@ -162,8 +164,9 @@ PaneWidget::PaneWidget(app::Side side, app::Workspace& workspace, app::Navigator
 
 void PaneWidget::changeEvent(QEvent* event) {
     QWidget::changeEvent(event);
-    if (event->type() == QEvent::PaletteChange && table)
+    if ((event->type() == QEvent::PaletteChange) && table) {
         setActive(side_ == workspace_.active());
+    }
 }
 
 void PaneWidget::setActive(bool active) {
@@ -199,7 +202,7 @@ bool PaneWidget::eventFilter(QObject* watched, QEvent* event) {
         if (event->type() == QEvent::MouseButtonPress) {
             const auto button = static_cast<QMouseEvent*>(event)->button();
             table->setFocus();
-            if (button == Qt::RightButton || !tab().location) {
+            if ((button == Qt::RightButton) || !tab().location) {
                 editPath();
                 return true;
             }
@@ -208,37 +211,45 @@ bool PaneWidget::eventFilter(QObject* watched, QEvent* event) {
                 return true;
             }
         }
-        if (event->type() == QEvent::Resize)
+        if (event->type() == QEvent::Resize) {
             updateCrumbs();
+        }
     }
-    if (watched == search_ && event->type() == QEvent::FocusOut)
+
+    if ((watched == search_) && (event->type() == QEvent::FocusOut)) {
         search_->hide();
-    if ((watched == search_ || watched == filter_) && event->type() == QEvent::KeyPress) {
+    }
+
+    if (((watched == search_) || (watched == filter_)) && (event->type() == QEvent::KeyPress)) {
         const auto key = static_cast<QKeyEvent*>(event)->key();
         if (key == Qt::Key_Escape) {
             dismiss();
             return true;
         }
-        if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+        if ((key == Qt::Key_Return) || (key == Qt::Key_Enter)) {
             table->setFocus();
-            if (filter_->text().isEmpty())
+            if (filter_->text().isEmpty()) {
                 filter_->hide();
+            }
             return true;
         }
-        if (watched == search_ && (key == Qt::Key_Up || key == Qt::Key_Down)) {
+        if ((watched == search_) && ((key == Qt::Key_Up) || (key == Qt::Key_Down))) {
             table->findText(search_->text(), key == Qt::Key_Up ? -1 : 1);
             return true;
         }
     }
+
     if (watched == editor_) {
-        if (event->type() == QEvent::KeyPress &&
-            static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+        if ((event->type() == QEvent::KeyPress) &&
+            (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape)) {
             finishEditing();
             return true;
         }
-        if (event->type() == QEvent::FocusOut)
+        if (event->type() == QEvent::FocusOut) {
             header_->setCurrentWidget(path_);
+        }
     }
+
     return QWidget::eventFilter(watched, event);
 }
 
@@ -272,7 +283,7 @@ void PaneWidget::sync() {
             ? QString::fromLocal8Bit(tab().error->code.message().c_str())
             : QString::fromStdString(tab().error->detail);
         message = tr("Cannot open %1 — %2").arg(displayLocation(tab().failed->target), error);
-    } else if (!tab().pending && tab().listing && proxy_->rowCount() == (tab().location->parent() ? 1 : 0)) {
+    } else if (!tab().pending && tab().listing && (proxy_->rowCount() == (tab().location->parent() ? 1 : 0))) {
         message = proxy_->rowCount() == model_->rowCount() ? tr("Empty directory") : tr("No visible entries");
     }
     notice_->setText(message);
@@ -296,15 +307,18 @@ void PaneWidget::revealItem(const domain::Path& path, bool hidden) {
     search_->hide();
     filter_->clear();
     filter_->hide();
-    if (hidden && !tab().view.showHidden)
+
+    if (hidden && !tab().view.showHidden) {
         toggleHidden();
+    }
+
     table->setFocus();
     navigator_.open(side_, domain::localPath(path.parent_path()), path.filename());
 }
 
 void PaneWidget::sort(int column) {
     const auto& view = tab().view;
-    const bool descending = view.sortColumn == column && !view.descending;
+    const bool descending = (view.sortColumn == column) && !view.descending;
     table->sortByColumn(column, descending ? Qt::DescendingOrder : Qt::AscendingOrder);
 }
 
@@ -330,31 +344,42 @@ bool PaneWidget::dismiss() {
     } else {
         return false;
     }
+
     table->setFocus();
     return true;
 }
 
 void PaneWidget::applyFilter(const QString& text) {
     auto& state = tab();
-    if (state.filter.empty() && !text.isEmpty())
+
+    if (state.filter.empty() && !text.isEmpty()) {
         state.beforeFilter = state.selection.cursor;
-    if (!state.filter.empty() && text.isEmpty() && state.beforeFilter)
+    }
+
+    if (!state.filter.empty() && text.isEmpty() && state.beforeFilter) {
         state.selection.moveTo(*state.beforeFilter);
+    }
+
     state.filter = text.toStdString();
     state.scrollAnchor.reset();
     table->rebind([&] { proxy_->setFilter(state.view.showHidden, text); });
-    if (!text.isEmpty() && state.selection.cursor == ".." && proxy_->rowCount() > 1)
+
+    if (!text.isEmpty() && (state.selection.cursor == "..") && (proxy_->rowCount() > 1)) {
         table->setCurrentIndex(proxy_->index(1, 0));
+    }
+
     sync();
 }
 
 void PaneWidget::updateTotals() {
     int files = 0, folders = 0, markedFiles = 0, markedFolders = 0;
     qulonglong bytes = 0, markedBytes = 0;
+
     for (int i = 0; i < proxy_->rowCount(); ++i) {
         const auto& item = proxy_->entry(i);
-        if (!item.markable())
+        if (!item.markable()) {
             continue;
+        }
         const bool folder = item.kind == domain::Kind::Directory;
         ++(folder ? folders : files);
         bytes += item.size.value_or(0);
@@ -363,16 +388,22 @@ void PaneWidget::updateTotals() {
             markedBytes += item.size.value_or(0);
         }
     }
+
     QString text = tr("%1 / %2 files    ·    %3 / %4 folders    ·    %5 / %6 bytes")
         .arg(markedFiles).arg(files).arg(markedFolders).arg(folders)
         .arg(QLocale().toString(markedBytes), QLocale().toString(bytes));
     const auto hidden = tab().selection.marks.size() - markedFiles - markedFolders;
     tab().hiddenMarks = hidden;
-    if (hidden)
+
+    if (hidden) {
         text.prepend(tr("%1 hidden marks    ·    ").arg(hidden));
+    }
+
     // Keep the viewport height stable while a background refresh is pending.
-    if (tab().pending)
+    if (tab().pending) {
         text = tr("Loading %1…").arg(displayLocation(tab().pending->target));
+    }
+
     totals_->setText(text);
     totals_->setToolTip(text);
 }

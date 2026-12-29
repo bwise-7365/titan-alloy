@@ -23,7 +23,7 @@ domain::Path nativeText(const QString& text) {
 }
 
 bool leaf(const domain::Path& path) {
-    return !path.empty() && path != "." && path != ".." && !path.has_parent_path();
+    return !path.empty() && (path != ".") && (path != "..") && !path.has_parent_path();
 }
 
 QLabel* plain(const QString& text) {
@@ -61,6 +61,7 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
     items->setEditTriggers(QAbstractItemView::AllEditTriggers);
     items->setMinimumHeight(em * 5);
     items->setMaximumHeight(em * std::min(17, 3 + 2 * items->rowCount()));
+
     for (int row = 0; row < items->rowCount(); ++row) {
         auto& item = plan.items[row];
         const auto name = displayPath(item.name);
@@ -69,6 +70,7 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
         items->setItem(row, 0, origin);
         items->setItem(row, 1, new QTableWidgetItem(within ? QObject::tr("Copy of %1").arg(name) : name));
     }
+
     layout->addWidget(items);
     auto* verify = new QCheckBox(QObject::tr("Verify copied files with SHA-256"));
     verify->setObjectName("verifyCopy");
@@ -76,14 +78,18 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
     verify->setEnabled(plan.source.local());
     verify->setToolTip(QObject::tr("Read back each staged file before publishing. Retry a digest mismatch up to %1 times.")
                            .arg(app::copyRetryLimit));
+
     if (moving) {
         verify->hide();
         layout->addWidget(plain(QObject::tr("Cross-volume moves verify file contents before removing the source. File metadata can change.")));
     } else {
         layout->addWidget(verify);
     }
-    if (moving)
+
+    if (moving) {
         verify->setParent(&dialog);
+    }
+
     auto* message = plain(QObject::tr("Existing files will require a decision."));
     layout->addWidget(message);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
@@ -94,8 +100,9 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
         auto target = plan.destination;
-        if (destination->text() != displayPath(target.path))
+        if (destination->text() != displayPath(target.path)) {
             target = domain::localPath(nativeText(destination->text()));
+        }
         if (!target.path.is_absolute()) {
             message->setText(QObject::tr("Enter an absolute path to an existing directory."));
             return;
@@ -106,7 +113,7 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
             const auto edited = items->item(row, 1)->text();
             item.target = edited == displayPath(item.name) ? item.name : nativeText(edited);
             if (!leaf(item.target) || !unique.insert(item.target).second ||
-                (target == plan.source && item.target == item.name)) {
+                ((target == plan.source) && (item.target == item.name))) {
                 message->setText(QObject::tr("Enter a distinct file name without directory components."));
                 items->setCurrentCell(row, 1);
                 return;
@@ -116,6 +123,7 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
         plan.verify = verify->isChecked();
         dialog.accept();
     });
+
     if (within) {
         items->setCurrentCell(0, 1);
         items->editItem(items->item(0, 1));
@@ -123,6 +131,7 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
         destination->setFocus();
         destination->selectAll();
     }
+
     return dialog.exec() == QDialog::Accepted;
 }
 
@@ -179,12 +188,19 @@ QDialog* askConflict(QWidget* parent, const app::Conflict& conflict, std::functi
     form->addRow(QObject::tr("Rename to"), rename);
     layout->addLayout(form);
     const bool dir = conflict.type == Collision::Directory;
-    if (dir && conflict.allowOverwrite)
+
+    if (dir && conflict.allowOverwrite) {
         layout->addWidget(plain(QObject::tr("Merge adds entries. File conflicts are decided separately.")));
-    if (!conflict.allowOverwrite && conflict.type != Collision::DifferentKind)
+    }
+
+    if (!conflict.allowOverwrite && (conflict.type != Collision::DifferentKind)) {
         layout->addWidget(plain(QObject::tr("Choose a different name or skip the existing item.")));
-    if (conflict.type == Collision::DifferentKind)
+    }
+
+    if (conflict.type == Collision::DifferentKind) {
         layout->addWidget(plain(QObject::tr("The two items have different types. Choose another name or skip.")));
+    }
+
     auto* all = new QCheckBox(QObject::tr("Apply skip or replacement to similar conflicts in this job"));
     all->setObjectName("applyAll");
     layout->addWidget(all);
@@ -198,7 +214,7 @@ QDialog* askConflict(QWidget* parent, const app::Conflict& conflict, std::functi
             Answer answer{action, {}, all->isChecked()};
             if (action == Choice::Rename) {
                 answer.newName = nativeText(rename->text());
-                if (!leaf(answer.newName) || answer.newName == conflict.target.filename()) {
+                if (!leaf(answer.newName) || (answer.newName == conflict.target.filename())) {
                     rename->setFocus();
                     rename->selectAll();
                     return;
@@ -211,8 +227,11 @@ QDialog* askConflict(QWidget* parent, const app::Conflict& conflict, std::functi
     };
     choice(QObject::tr("Skip"), Choice::Skip, "skipCopy");
     auto* change = choice(QObject::tr("Rename"), Choice::Rename, "renameCopy");
-    if (conflict.allowOverwrite)
+
+    if (conflict.allowOverwrite) {
         choice(dir ? QObject::tr("Merge") : QObject::tr("Overwrite"), Choice::Overwrite, "overwriteCopy");
+    }
+
     choice(QObject::tr("Cancel job"), Choice::Cancel, "cancelCopy");
     change->setDefault(true);
     QObject::connect(dialog, &QDialog::rejected, dialog, [send] { send({}); });

@@ -26,24 +26,32 @@
 namespace qdc::ui {
 QList<QKeySequence> keysFor(const Shortcut& shortcut, const app::Preferences& settings) {
     const auto found = settings.shortcuts.find(shortcut.name.toStdString());
-    if (found == settings.shortcuts.end())
+
+    if (found == settings.shortcuts.end()) {
         return shortcut.defaults;
-    if (found->second.empty())
+    }
+
+    if (found->second.empty()) {
         return {};
+    }
+
     return {QKeySequence::fromString(QString::fromStdString(found->second), QKeySequence::PortableText)};
 }
 
 bool validShortcuts(const std::vector<Shortcut>& shortcuts, const app::Preferences& settings) {
     QList<QKeySequence> used;
+
     for (const auto& shortcut : shortcuts) {
         for (const auto& key : keysFor(shortcut, settings)) {
-            if (key.count() != 1 || key.isEmpty() || used.contains(key) ||
-                key == QKeySequence(Qt::Key_Tab) || key == QKeySequence(Qt::Key_Return) ||
-                key == QKeySequence(Qt::Key_Enter) || key == QKeySequence(Qt::Key_Escape))
+            if ((key.count() != 1) || key.isEmpty() || used.contains(key) ||
+                (key == QKeySequence(Qt::Key_Tab)) || (key == QKeySequence(Qt::Key_Return)) ||
+                (key == QKeySequence(Qt::Key_Enter)) || (key == QKeySequence(Qt::Key_Escape))) {
                 return false;
+            }
             used.append(key);
         }
     }
+
     return true;
 }
 
@@ -95,8 +103,9 @@ public:
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
         connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this] { commit(); });
         connect(buttons, &QDialogButtonBox::accepted, this, [this] {
-            if (commit())
+            if (commit()) {
                 accept();
+            }
         });
     }
 
@@ -128,8 +137,11 @@ private:
         rows_ = checkbox(tr("Horizontal row lines"), "horizontalLines");
         columns_ = checkbox(tr("Vertical column lines"), "verticalLines");
         striping_ = checkbox(tr("Alternate row colors"), "alternatingRows");
-        for (auto* option : {hidden_, rows_, columns_, striping_})
+
+        for (auto* option : {hidden_, rows_, columns_, striping_}) {
             form->addRow(option);
+        }
+
         inactive_ = new QComboBox;
         inactive_->setObjectName("inactiveBackground");
         inactive_->addItem(tr("Pale orange"), static_cast<int>(InactiveBackground::PaleOrange));
@@ -147,8 +159,9 @@ private:
         family_->setFontFilters(QFontComboBox::ScalableFonts);
         form->addRow(tr("File-list font family"), family_);
         connect(systemFamily_, &QCheckBox::toggled, this, [this](bool useSystem) {
-            if (useSystem)
+            if (useSystem) {
                 family_->setCurrentFont(QFont(QFontInfo(resolvedFileListFont({})).family()));
+            }
             family_->setEnabled(!useSystem);
         });
 
@@ -178,15 +191,18 @@ private:
         form->addRow(tr("External editor"), row);
         connect(picker, &QPushButton::clicked, this, [this] {
             const auto path = QFileDialog::getOpenFileName(this, tr("Select editor executable"), editor_->text());
-            if (!path.isEmpty())
+            if (!path.isEmpty()) {
                 editor_->setText(path);
+            }
         });
         preferEditor_ = checkbox(tr("Use the external editor for F4"), "preferExternalEditor");
         remember_ = checkbox(tr("Keep command history across sessions"), "rememberCommands");
         remember_->setToolTip(tr("Commands are saved as plain text in your QDC preferences."));
         recycle_ = checkbox(tr("Use Trash by default"), "recycleByDefault");
-        for (auto* option : {preferEditor_, remember_, recycle_})
+
+        for (auto* option : {preferEditor_, remember_, recycle_}) {
             form->addRow(option);
+        }
     }
 
     void addShortcutsTab() {
@@ -199,6 +215,7 @@ private:
         keys_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
         keys_->verticalHeader()->hide();
         layout->addWidget(keys_, 1);
+
         for (int row = 0; row < keys_->rowCount(); ++row) {
             const auto& shortcut = shortcuts_[row];
             auto* label = new QTableWidgetItem(shortcut.title);
@@ -211,6 +228,7 @@ private:
                 editedShortcuts_[name] = value.toString(QKeySequence::PortableText).toStdString();
             });
         }
+
         auto* hint = new QLabel(tr("Use one key combination per command. Tab, Enter and Esc are reserved."));
         hint->setWordWrap(true);
         layout->addWidget(hint);
@@ -255,6 +273,7 @@ private:
             editedShortcuts_.clear();
             break;
         }
+
         status_->clear();
     }
 
@@ -269,20 +288,24 @@ private:
         draft.preferExternalEditor = preferEditor_->isChecked();
         draft.rememberCommands = remember_->isChecked();
         draft.shortcuts = editedShortcuts_;
+
         if ((!draft.externalEditor.empty() || draft.preferExternalEditor) && !draft.externalEditor.is_absolute()) {
             tabs_->setCurrentIndex(Behavior);
             status_->setText(tr("Choose the absolute path of an editor executable."));
             return false;
         }
+
         if (!validShortcuts(shortcuts_, draft)) {
             tabs_->setCurrentIndex(Shortcuts);
             status_->setText(tr("Use distinct shortcuts with one key combination each."));
             return false;
         }
+
         if (!apply_(draft, recycle_->isChecked())) {
             status_->setText(tr("Could not save preferences. Check that the QDC configuration folder is writable."));
             return false;
         }
+
         settings_ = std::move(draft);
         status_->setText(tr("Settings saved."));
         return true;

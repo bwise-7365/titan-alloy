@@ -6,6 +6,7 @@
 namespace qdc::ui {
 QIcon icon(Glyph glyph) {
     QIcon result;
+
     for (int scale : {1, 2, 3}) {
         QPixmap canvas(20 * scale, 20 * scale);
         canvas.fill(Qt::transparent);
@@ -87,6 +88,7 @@ QIcon icon(Glyph glyph) {
         canvas.setDevicePixelRatio(scale);
         result.addPixmap(canvas);
     }
+
     return result;
 }
 } // namespace qdc::ui

@@ -37,7 +37,7 @@ domain::Path path(const QString& name) { return QFile(name).filesystemFileName()
 
 bool put(const QString& name, const QByteArray& bytes) {
     QFile file(name);
-    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+    return file.open(QIODevice::WriteOnly) && (file.write(bytes) == bytes.size());
 }
 
 QByteArray contents(const QString& name) {
@@ -195,8 +195,9 @@ private slots:
             QVERIFY(colors.color(QPalette::AlternateBase) != colors.color(QPalette::Base));
             QVERIFY(colors.color(QPalette::Highlight) != colors.color(QPalette::Base));
             QVERIFY(colors.color(QPalette::Highlight) != colors.color(QPalette::AlternateBase));
-            for (auto background : {QPalette::Base, QPalette::AlternateBase})
+            for (auto background : {QPalette::Base, QPalette::AlternateBase}) {
                 QVERIFY(contrast(colors.color(background), colors.color(QPalette::Text)) >= 4.5);
+            }
             QVERIFY(contrast(colors.color(QPalette::Highlight), colors.color(QPalette::HighlightedText)) >= 4.5);
         }
 
@@ -259,7 +260,7 @@ private slots:
         QTimer::singleShot(0, &window, [&] {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dialog);
-            const auto close = qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            const auto close = qScopeGuard([&] { if (dialog->isVisible()) { dialog->reject(); } });
             auto* tabs = dialog->findChild<QTabWidget*>("settingsTabs");
             auto* buttons = dialog->findChild<QDialogButtonBox*>("settingsButtons");
             QVERIFY(tabs && buttons);
@@ -328,7 +329,7 @@ private slots:
             const auto originalHeight = left->verticalHeader()->defaultSectionSize();
             const auto families = QFontDatabase::families();
             const auto custom = std::find_if(families.begin(), families.end(), [&](const auto& name) {
-                return name != family && QFontDatabase::isScalable(name);
+                return (name != family) && QFontDatabase::isScalable(name);
             });
             if (custom != families.end()) {
                 system->setChecked(false);
@@ -339,11 +340,13 @@ private slots:
             style->setCurrentIndex(style->findData(static_cast<int>(FileListFontStyle::Bold)));
             apply->click();
             QCOMPARE(left->font().pointSize(), 22);
-            if (!chosenFamily.isEmpty())
+            if (!chosenFamily.isEmpty()) {
                 QCOMPARE(right->font().family(), chosenFamily);
+            }
             QVERIFY(left->font().bold() && right->font().bold());
-            if (!families.empty())
+            if (!families.empty()) {
                 QVERIFY(left->verticalHeader()->defaultSectionSize() > originalHeight);
+            }
 
             style->setCurrentIndex(style->findData(static_cast<int>(FileListFontStyle::Italic)));
             apply->click();
@@ -401,7 +404,7 @@ private slots:
         QTimer::singleShot(0, &window, [&] {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dialog);
-            const auto close = qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            const auto close = qScopeGuard([&] { if (dialog->isVisible()) { dialog->reject(); } });
             auto* tabs = dialog->findChild<QTabWidget*>("settingsTabs");
             auto* buttons = dialog->findChild<QDialogButtonBox*>("settingsButtons");
             tabs->setCurrentIndex(1);

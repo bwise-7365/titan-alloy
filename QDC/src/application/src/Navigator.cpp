@@ -9,15 +9,19 @@ Navigator::Navigator(Workspace& workspace, const IDirectoryReader& reader, IExec
 
 Navigator::~Navigator() {
     lifetime_.reset();
-    for (auto& [id, task] : tasks_)
+    for (auto& [id, task] : tasks_) {
         task.request_stop();
+    }
 }
 
 void Navigator::notify(Side side) {
-    if (changed)
+    if (changed) {
         changed(side);
-    if (watchChanged)
+    }
+
+    if (watchChanged) {
         watchChanged(side);
+    }
 }
 
 void Navigator::open(Side side, Location target, std::optional<EntryKey> highlight) {
@@ -27,19 +31,28 @@ void Navigator::open(Side side, Location target, std::optional<EntryKey> highlig
 
 void Navigator::enter(Side side, const Entry& entry) {
     const auto& tab = workspace_.tab(side);
-    if (!tab.location || !entry.navigable())
+
+    if (!tab.location || !entry.navigable()) {
         return;
-    if (entry.kind == Kind::Parent)
+    }
+
+    if (entry.kind == Kind::Parent) {
         up(side);
-    else
+    }
+    else {
         open(side, tab.location->child(entry.name));
+    }
 }
 
 bool Navigator::enterArchive(Side side, const Entry& entry) {
     const auto& tab = workspace_.tab(side);
-    if (!tab.location || tab.error || tab.pending || entry.kind != Kind::File || !supportedArchive(entry.name))
+
+    if (!tab.location || tab.error || tab.pending || (entry.kind != Kind::File) || !supportedArchive(entry.name)) {
         return false;
+    }
+
     auto target = *tab.location;
+
     if (target.archive) {
         auto& position = *target.archive;
         position.containers.push_back(position.directory / entry.name);
@@ -48,44 +61,52 @@ bool Navigator::enterArchive(Side side, const Entry& entry) {
         target.path /= entry.name;
         target.archive = ArchivePosition{{}, entry.stamp};
     }
+
     open(side, std::move(target));
     return true;
 }
 
 void Navigator::up(Side side) {
     const auto& tab = workspace_.tab(side);
+
     if (tab.location) {
-        if (auto parent = tab.location->parent())
+        if (auto parent = tab.location->parent()) {
             open(side, *parent);
+        }
     }
 }
 
 void Navigator::back(Side side) {
     const auto& tab = workspace_.tab(side);
-    if (tab.canBack())
+    if (tab.canBack()) {
         history(side, tab.position - 1);
+    }
 }
 
 void Navigator::forward(Side side) {
     const auto& tab = workspace_.tab(side);
-    if (tab.canForward())
+    if (tab.canForward()) {
         history(side, tab.position + 1);
+    }
 }
 
 void Navigator::history(Side side, std::size_t index) {
     const auto& tab = workspace_.tab(side);
-    if (index < tab.history.size() && index != tab.position)
+    if ((index < tab.history.size()) && (index != tab.position)) {
         request(side, tab.history[index], Intent::History, index);
+    }
 }
 
 void Navigator::refresh(Side side) {
-    if (auto location = workspace_.tab(side).location)
+    if (auto location = workspace_.tab(side).location) {
         request(side, *location, Intent::Refresh);
+    }
 }
 
 void Navigator::retry(Side side) {
-    if (auto failed = workspace_.tab(side).failed)
+    if (auto failed = workspace_.tab(side).failed) {
         request(side, failed->target, failed->intent, failed->historyIndex, failed->highlight);
+    }
 }
 
 TabState Navigator::cloneCurrent(Side side) {
@@ -111,40 +132,57 @@ void Navigator::cloneTab(Side side) {
 
 void Navigator::selectTab(Side side, std::size_t index) {
     auto& pane = workspace_.pane(side);
-    if (index >= pane.tabs.size())
+
+    if (index >= pane.tabs.size()) {
         return;
-    if (index == pane.selected && (pane.current().pending || pane.current().location))
+    }
+
+    if ((index == pane.selected) && (pane.current().pending || pane.current().location)) {
         return;
+    }
+
     pane.selected = index;
     reveal(side);
 }
 
 void Navigator::reveal(Side side) {
     const auto& tab = workspace_.tab(side);
-    if (tab.pending || tab.error)
+
+    if (tab.pending || tab.error) {
         notify(side);
-    else if (tab.location)
+    }
+    else if (tab.location) {
         refresh(side); // A parked tab may have missed changes.
-    else if (tab.initial)
+    }
+    else if (tab.initial) {
         open(side, *tab.initial);
-    else
+    }
+    else {
         notify(side);
+    }
 }
 
 void Navigator::closeTab(Side side, std::optional<std::size_t> index) {
     auto& pane = workspace_.pane(side);
     const auto closing = index.value_or(pane.selected);
-    if (pane.tabs.size() == 1 || closing >= pane.tabs.size())
+
+    if ((pane.tabs.size() == 1) || (closing >= pane.tabs.size())) {
         return;
-    if (auto task = tasks_.extract(pane.tabs[closing].id))
+    }
+
+    if (auto task = tasks_.extract(pane.tabs[closing].id)) {
         task.mapped().request_stop();
+    }
+
     pane.tabs.erase(pane.tabs.begin() + closing);
+
     if (closing == pane.selected) {
         pane.selected = std::min(pane.selected, pane.tabs.size() - 1);
         reveal(side);
     } else {
-        if (closing < pane.selected)
+        if (closing < pane.selected) {
             --pane.selected;
+        }
         notify(side);
     }
 }
@@ -157,11 +195,17 @@ void Navigator::exchange() {
 
 void Navigator::equalize(Side destination) {
     const auto source = opposite(destination);
-    if (!workspace_.tab(source).location)
+
+    if (!workspace_.tab(source).location) {
         return;
+    }
+
     auto& target = workspace_.tab(destination);
-    if (auto task = tasks_.extract(target.id))
+
+    if (auto task = tasks_.extract(target.id)) {
         task.mapped().request_stop();
+    }
+
     target = cloneCurrent(source);
     reveal(destination);
 }
@@ -169,8 +213,11 @@ void Navigator::equalize(Side destination) {
 void Navigator::request(Side side, Location target, Intent intent, std::size_t index,
                         std::optional<EntryKey> highlight) {
     auto& tab = workspace_.tab(side);
-    if (auto task = tasks_.extract(tab.id))
+
+    if (auto task = tasks_.extract(tab.id)) {
         task.mapped().request_stop();
+    }
+
     Request req{tab.id, ++tab.generation, std::move(target), intent, index, std::move(highlight)};
     tab.pending = req;
     tab.error.reset();
@@ -180,8 +227,9 @@ void Navigator::request(Side side, Location target, Intent intent, std::size_t i
             return reader->list(location, token);
         },
         [this, guard = std::weak_ptr(lifetime_), req](ListResult result) {
-            if (!guard.expired())
+            if (!guard.expired()) {
                 receive(req, std::move(result));
+            }
         }));
     notify(side);
 }
@@ -194,6 +242,7 @@ void commit(TabState& tab, const Request& req, Listing entries) {
         parent.kind = Kind::Parent;
         entries.insert(entries.begin(), std::move(parent));
     }
+
     if (req.intent == Intent::Refresh) {
         tab.selection.retain(entries);
     } else {
@@ -203,22 +252,26 @@ void commit(TabState& tab, const Request& req, Listing entries) {
         tab.scrollAnchor.reset();
         tab.hiddenMarks = 0;
         if (tab.location) {
-            if (auto key = req.target.childToward(*tab.location))
+            if (auto key = req.target.childToward(*tab.location)) {
                 tab.selection.moveTo(*key);
+            }
         }
         if (req.intent == Intent::History) {
             tab.position = req.historyIndex;
         } else {
-            if (!tab.history.empty())
+            if (!tab.history.empty()) {
                 tab.history.resize(tab.position + 1);
+            }
             tab.history.push_back(req.target);
             tab.position = tab.history.size() - 1;
         }
     }
+
     if (req.highlight) {
         tab.selection.moveTo(*req.highlight);
         tab.scrollAnchor.reset();
     }
+
     tab.initial.reset();
     tab.location = req.target;
     tab.listing = std::make_shared<const Listing>(std::move(entries));
@@ -230,8 +283,9 @@ void Navigator::receive(const Request& req, ListResult result) {
     for (auto side : {Side::Left, Side::Right}) {
         auto& pane = workspace_.pane(side);
         auto it = std::ranges::find(pane.tabs, req.tab, &TabState::id);
-        if (it == pane.tabs.end() || it->pending != req)
+        if ((it == pane.tabs.end()) || (it->pending != req)) {
             continue;
+        }
         tasks_.erase(req.tab);
         it->pending.reset();
         if (auto entries = std::get_if<Listing>(&result)) {
@@ -240,8 +294,9 @@ void Navigator::receive(const Request& req, ListResult result) {
             it->failed = req;
             it->error = std::move(*error);
         }
-        if (pane.current().id == req.tab)
+        if (pane.current().id == req.tab) {
             notify(side);
+        }
         return;
     }
 }

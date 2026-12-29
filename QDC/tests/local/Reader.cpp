@@ -26,7 +26,7 @@ private slots:
         QCOMPARE(entries.size(), std::size_t{2});
         auto found = std::ranges::find(entries, file.filesystemFileName().filename(), &domain::Entry::name);
         QVERIFY(found != entries.end());
-        QVERIFY(found->size && *found->size == 7);
+        QVERIFY(found->size && (*found->size == 7));
         QVERIFY(found->modified.has_value());
         const auto missing = reader.list({dir.path / "nonexistent"}, {});
         QVERIFY(std::holds_alternative<app::FileError>(missing));

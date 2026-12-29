@@ -23,7 +23,7 @@ using namespace qdc::app;
 namespace {
 bool put(const QString& name, const QByteArray& data) {
     QFile out(name);
-    return out.open(QIODevice::WriteOnly) && out.write(data) == data.size();
+    return out.open(QIODevice::WriteOnly) && (out.write(data) == data.size());
 }
 
 QByteArray contents(const QString& name) {
@@ -47,8 +47,10 @@ struct Browser {
     QString path(const QString& child) const { return tree.filePath(child); }
     bool open() {
         if (!tree.isValid() || !QDir(tree.path()).mkdir("left") || !QDir(tree.path()).mkdir("right") ||
-            !put(path("left/a.txt"), "first") || !put(path("left/b.txt"), "second"))
+            !put(path("left/a.txt"), "first") || !put(path("left/b.txt"), "second")) {
             return false;
+        }
+
         session.setStart(Side::Left, domain::localPath(QDir(path("left")).filesystemAbsolutePath()));
         session.setStart(Side::Right, domain::localPath(QDir(path("right")).filesystemAbsolutePath()));
         state = std::make_unique<Workspace>(session);
@@ -70,24 +72,30 @@ struct Browser {
         timer.setSingleShot(true);
         QObject::connect(&timer, &QTimer::timeout, window.get(), [&] {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog)
+            if (!dialog) {
                 return;
+            }
             auto* target = dialog->findChild<QLineEdit*>("copyDestination");
             auto* items = dialog->findChild<QTableWidget*>("copyNames");
             auto* submit = dialog->findChild<QPushButton*>("confirmCopy");
             auto* verify = dialog->findChild<QCheckBox*>("verifyCopy");
             seen = target && items && submit && verify && verify->isChecked() &&
-                   items->rowCount() == count &&
-                   QDir(target->text()) == QDir(path(within ? "left" : "right"));
-            if (accept && seen)
+                   (items->rowCount() == count) &&
+                   (QDir(target->text()) == QDir(path(within ? "left" : "right")));
+            if (accept && seen) {
                 submit->click();
-            else
+            }
+            else {
                 dialog->reject();
+            }
         });
         timer.start(0);
         QTest::keyClick(left, Qt::Key_F5, within ? Qt::ShiftModifier : Qt::NoModifier);
-        if (QGuiApplication::platformName() == "offscreen")
+
+        if (QGuiApplication::platformName() == "offscreen") {
             window->activateWindow();
+        }
+
         return seen;
     }
     QDialog* conflict() const { return window->findChild<QDialog*>("copyConflict"); }
@@ -100,8 +108,9 @@ struct Browser {
 void answerExit(const QString& caption) {
     QTimer::singleShot(0, qApp, [caption] {
         auto* message = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-        if (!message)
+        if (!message) {
             return;
+        }
         for (auto* button : message->buttons()) {
             if (button->text() == caption) {
                 button->click();
@@ -140,6 +149,7 @@ private slots:
         QCOMPARE(b.queue.snapshots().back().phase, Phase::Completed);
         QCOMPARE(contents(b.path("right/a.txt")), QByteArray("first"));
         QCOMPARE(contents(b.path("right/b.txt")), QByteArray("second"));
+
         // No watcher in this fixture. The job completion must refresh the destination.
         QTRY_COMPARE(b.right->model()->rowCount(), 3);
         QTRY_VERIFY(b.ready());
@@ -230,10 +240,12 @@ private slots:
 
         QTimer::singleShot(0, qApp, [] {
             if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
-                if (auto* button = dialog->findChild<QPushButton*>("confirmCopy"))
+                if (auto* button = dialog->findChild<QPushButton*>("confirmCopy")) {
                     button->click();
-                else
+                }
+                else {
                     dialog->reject();
+                }
             }
         });
         QTest::keyClick(b.left, Qt::Key_F6);
@@ -249,10 +261,12 @@ private slots:
         auto answerDelete = [](QMessageBox::StandardButton button) {
             QTimer::singleShot(0, qApp, [button] {
                 if (auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
-                    if (auto* choice = dialog->button(button))
+                    if (auto* choice = dialog->button(button)) {
                         choice->click();
-                    else
+                    }
+                    else {
                         dialog->reject();
+                    }
                 }
             });
         };
@@ -275,17 +289,19 @@ private slots:
         auto accept = [] {
             QTimer::singleShot(0, qApp, [] {
                 if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
-                    if (auto* button = dialog->findChild<QPushButton*>("confirmCopy"))
+                    if (auto* button = dialog->findChild<QPushButton*>("confirmCopy")) {
                         button->click();
+                    }
                 }
             });
         };
+
         // The offscreen clipboard is isolated from the user's system clipboard.
         if (QGuiApplication::platformName() == "offscreen") {
             QTest::keyClick(b.left, Qt::Key_Down);
             QTest::keyClick(b.left, Qt::Key_C, Qt::ControlModifier);
             const auto urls = QApplication::clipboard()->mimeData()->urls();
-            QVERIFY(urls.size() == 1 && QFileInfo(urls.front().toLocalFile()).fileName() == "a.txt");
+            QVERIFY((urls.size() == 1) && (QFileInfo(urls.front().toLocalFile()).fileName() == "a.txt"));
             QTest::keyClick(b.left, Qt::Key_Tab);
             accept();
             QTest::keyClick(b.right, Qt::Key_V, Qt::ControlModifier);
@@ -294,6 +310,7 @@ private slots:
             QCOMPARE(contents(b.path("right/a.txt")), QByteArray("first"));
             QVERIFY(QFile::exists(b.path("left/a.txt")));
         }
+
         QMimeData data;
         data.setUrls({QUrl::fromLocalFile(b.path("left/b.txt"))});
         auto* viewport = b.right->viewport();

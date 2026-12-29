@@ -20,12 +20,13 @@
 
 using namespace qdc;
 using namespace qdc::app;
+using std::string;
 namespace {
 domain::Path path(const QString& text) { return QFile(text).filesystemFileName().make_preferred(); }
 
 bool put(const QString& name, const QByteArray& data) {
     QFile file(name);
-    return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+    return file.open(QIODevice::WriteOnly) && (file.write(data) == data.size());
 }
 
 QByteArray read(const QString& name) {
@@ -35,7 +36,7 @@ QByteArray read(const QString& name) {
 
 struct Launcher : ILauncher {
     mutable domain::Path cwd, file, program;
-    mutable std::string last;
+    mutable string last;
     mutable int commands = 0;
 
     bool open(const domain::Path& item) const override { file = item; return true; }
@@ -45,7 +46,7 @@ struct Launcher : ILauncher {
         return true;
     }
     bool terminal(const domain::Location& directory) const override { cwd = directory.path; return true; }
-    bool command(const domain::Location& directory, const std::string& input) const override {
+    bool command(const domain::Location& directory, const string& input) const override {
         cwd = directory.path;
         last = input;
         ++commands;
@@ -83,19 +84,21 @@ private slots:
         const auto original = std::get<Document>(edit);
         QVERIFY(put(target, "changed outside QDC"));
         auto blocked = local.run(SaveDocument{original, "proposed"}, {});
-        QVERIFY(std::holds_alternative<std::string>(blocked));
+        QVERIFY(std::holds_alternative<string>(blocked));
         QCOMPARE(read(target), QByteArray("changed outside QDC"));
         auto create = std::get<Document>(local.run(ReadDocument{path(missing), false, true}, {}));
         auto created = local.run(SaveDocument{create, "new contents"}, {});
         QVERIFY(std::holds_alternative<Document>(created));
         QCOMPARE(read(missing), QByteArray("new contents"));
-        QVERIFY(std::holds_alternative<std::string>(local.run(SaveDocument{create, "too late"}, {})));
+        QVERIFY(std::holds_alternative<string>(local.run(SaveDocument{create, "too late"}, {})));
         std::stop_source stop;
         stop.request_stop();
         QVERIFY(std::holds_alternative<Cancelled>(local.run(SaveDocument{std::get<Document>(created), "cancel"}, stop.get_token())));
         QCOMPARE(read(missing), QByteArray("new contents"));
-        for (const auto& file : QDir(tree.path()).entryList(QDir::Files | QDir::Hidden))
+
+        for (const auto& file : QDir(tree.path()).entryList(QDir::Files | QDir::Hidden)) {
             QVERIFY(!file.startsWith(".qdc-"));
+        }
     }
 
     void preferencesRoundTrip() {
@@ -109,14 +112,14 @@ private slots:
         session.preferences.shortcuts["View"] = "F11";
         QVERIFY(store.save(session));
         auto options = store.load().preferences;
-        QVERIFY(options.preferExternalEditor && options.externalEditor == session.preferences.externalEditor);
-        QCOMPARE(options.shortcuts.at("View"), std::string("F11"));
+        QVERIFY(options.preferExternalEditor && (options.externalEditor == session.preferences.externalEditor));
+        QCOMPARE(options.shortcuts.at("View"), string("F11"));
         QVERIFY(options.commandHistory.empty());
         session.preferences.rememberCommands = true;
         QVERIFY(store.save(session));
         options = store.load().preferences;
         QVERIFY(options.rememberCommands);
-        QCOMPARE(options.commandHistory.front(), std::string("sample command"));
+        QCOMPARE(options.commandHistory.front(), string("sample command"));
     }
 
     void keyboardWorkflow() {
@@ -153,8 +156,9 @@ private slots:
         auto* right = window.findChild<QTableView*>("rightTable");
         QVERIFY(left && right);
         auto focus = [&](QWidget* widget) {
-            if (QGuiApplication::platformName() == "offscreen")
+            if (QGuiApplication::platformName() == "offscreen") {
                 window.activateWindow();
+            }
             widget->setFocus();
             QCoreApplication::processEvents();
         };
@@ -170,7 +174,7 @@ private slots:
         QTRY_COMPARE(results->count(), 1);
         QVERIFY(results->item(0)->text().contains("report.txt"));
         QTest::keyClick(results, Qt::Key_Return);
-        QTRY_VERIFY(state.tab(Left).selection.cursor == "report.txt" && !state.tab(Left).pending);
+        QTRY_VERIFY((state.tab(Left).selection.cursor == "report.txt") && !state.tab(Left).pending);
         focus(left);
         QTest::keyClick(left, Qt::Key_F11);
         auto* preview = window.findChild<QDialog*>("filePreview");
@@ -205,10 +209,10 @@ private slots:
         command->setText("sample");
         QTest::keyClick(command, Qt::Key_Return);
         QCOMPARE(launcher.commands, 1);
-        QCOMPARE(launcher.last, std::string("sample"));
+        QCOMPARE(launcher.last, string("sample"));
         QTest::keyClick(command, Qt::Key_F8, Qt::AltModifier);
         auto* history = window.findChild<QMenu*>("commandHistory");
-        QVERIFY(history && history->actions().size() == 2);
+        QVERIFY(history && (history->actions().size() == 2));
         history->actions().back()->trigger();
         history->close();
         QCOMPARE(command->text(), QString("prior command"));
@@ -218,10 +222,12 @@ private slots:
         auto acceptTransfer = [&] {
             QTimer::singleShot(0, &window, [] {
                 if (auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
-                    if (auto* submit = d->findChild<QPushButton*>("confirmCopy"))
+                    if (auto* submit = d->findChild<QPushButton*>("confirmCopy")) {
                         submit->click();
-                    else
+                    }
+                    else {
                         d->reject();
+                    }
                 }
             });
         };
@@ -244,10 +250,12 @@ private slots:
         QTest::keyClick(right, Qt::Key_End);
         QTimer::singleShot(0, &window, [] {
             if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
-                if (auto* yes = box->button(QMessageBox::Yes))
+                if (auto* yes = box->button(QMessageBox::Yes)) {
                     yes->click();
-                else
+                }
+                else {
                     box->reject();
+                }
             }
         });
         QTest::keyClick(right, Qt::Key_F8);

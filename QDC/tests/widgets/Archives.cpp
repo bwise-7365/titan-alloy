@@ -25,20 +25,27 @@ struct Record {
 
 bool writeArchive(const domain::Path& name, Format format, std::initializer_list<Record> records) {
     const std::unique_ptr<archive, decltype(&archive_write_free)> out(archive_write_new(), archive_write_free);
-    if (!out)
+
+    if (!out) {
         return false;
+    }
+
     if (format == Format::Zip) {
-        if (archive_write_set_format_zip(out.get()) != ARCHIVE_OK ||
-            archive_write_set_format_option(out.get(), "zip", "hdrcharset", "UTF-8") != ARCHIVE_OK ||
-            archive_write_zip_set_compression_deflate(out.get()) != ARCHIVE_OK)
+        if ((archive_write_set_format_zip(out.get()) != ARCHIVE_OK) ||
+            (archive_write_set_format_option(out.get(), "zip", "hdrcharset", "UTF-8") != ARCHIVE_OK) ||
+            (archive_write_zip_set_compression_deflate(out.get()) != ARCHIVE_OK)) {
             return false;
+        }
     } else {
-        if (archive_write_set_format_pax_restricted(out.get()) != ARCHIVE_OK)
+        if (archive_write_set_format_pax_restricted(out.get()) != ARCHIVE_OK) {
             return false;
-        if (format == Format::GzipTar && archive_write_add_filter_gzip(out.get()) != ARCHIVE_OK)
+        }
+        if ((format == Format::GzipTar) && (archive_write_add_filter_gzip(out.get()) != ARCHIVE_OK)) {
             return false;
+        }
     }
 #ifdef _WIN32
+
     if (archive_write_open_filename_w(out.get(), name.c_str()) != ARCHIVE_OK)
 #else
     if (archive_write_open_filename(out.get(), name.c_str()) != ARCHIVE_OK)
@@ -60,9 +67,11 @@ bool writeArchive(const domain::Path& name, Format format, std::initializer_list
             return false;
         }
         if (!record.data.isEmpty() &&
-            archive_write_data(out.get(), record.data.data(), record.data.size()) != record.data.size())
+            (archive_write_data(out.get(), record.data.data(), record.data.size()) != record.data.size())) {
             return false;
+        }
     }
+
     return archive_write_close(out.get()) == ARCHIVE_OK;
 }
 
@@ -75,8 +84,11 @@ domain::Location openArchive(const local::LocalDirectoryReader& reader, const QS
     auto listing = reader.list({file.parent_path()}, {});
     const auto& entries = std::get<domain::Listing>(listing);
     const auto entry = std::ranges::find(entries, file.filename(), &domain::Entry::name);
-    if (entry == entries.end() || !entry->stamp)
+
+    if ((entry == entries.end()) || !entry->stamp) {
         throw std::runtime_error("Fixture archive is missing");
+    }
+
     return {file, domain::ArchivePosition{{}, entry->stamp}};
 }
 
@@ -142,8 +154,9 @@ private slots:
         const auto root = openArchive(reader, file);
         QVERIFY(domain::supportedArchive(root.path));
         auto result = reader.list(root, {});
-        if (const auto* error = std::get_if<app::FileError>(&result))
+        if (const auto* error = std::get_if<app::FileError>(&result)) {
             QFAIL(error->detail.c_str());
+        }
         const auto& entries = std::get<domain::Listing>(result);
         QCOMPARE(entries.size(), std::size_t{2});
         const auto folder = root.child("tree");
@@ -158,9 +171,11 @@ private slots:
         Control control;
         local::LocalCopy copier(nullptr, &reader);
         const auto report = copier.run(plan, control);
-        for (const auto& item : report.items)
-            if (item.result == app::Result::Failed)
+        for (const auto& item : report.items) {
+            if (item.result == app::Result::Failed) {
                 qWarning() << QString::fromStdString(item.detail);
+            }
+        }
         QCOMPARE(report.phase(), app::Phase::Completed);
         QVERIFY(control.readBack);
         QCOMPARE(contents(fixture.filePath("target/renamed tree/z.bin")), payload);
@@ -195,7 +210,7 @@ private slots:
         QVERIFY(QDir().mkdir(extract));
         const auto writeFile = [&](const QString& name, const QByteArray& bytes) {
             QFile out(input + name);
-            return out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size();
+            return out.open(QIODevice::WriteOnly) && (out.write(bytes) == bytes.size());
         };
         QVERIFY(writeFile("/tree/資料.txt", payload));
         QVERIFY(writeFile("/tree/.hidden", "hidden"));
@@ -207,14 +222,17 @@ private slots:
         plan.operation = app::Operation::CreateArchive;
         plan.archiveName = path("bundle" + suffix);
         auto listing = reader.list(source, {});
-        for (const auto& item : std::get<domain::Listing>(listing))
+        for (const auto& item : std::get<domain::Listing>(listing)) {
             plan.items.push_back({item.name, item.name, item.stamp});
+        }
         local::LocalCopy copier(nullptr, &reader);
         Control control;
         const auto report = copier.run(plan, control);
-        for (const auto& item : report.items)
-            if (item.result == app::Result::Failed)
+        for (const auto& item : report.items) {
+            if (item.result == app::Result::Failed) {
                 qWarning() << QString::fromStdString(item.detail);
+            }
+        }
         QCOMPARE(report.phase(), app::Phase::Completed);
         QVERIFY(control.readBack);
         const auto bundle = target + "/bundle" + suffix;
@@ -292,15 +310,18 @@ private slots:
         QTemporaryDir fixture;
         QVERIFY(fixture.isValid());
         local::LocalDirectoryReader reader;
+
         for (const auto& [name, format] : {std::pair{"empty.zip", Format::Zip},
                                            {"empty.tar", Format::Tar}, {"empty.tgz", Format::GzipTar}}) {
             const auto file = fixture.filePath(name);
             QVERIFY(writeArchive(path(file), format, {}));
             const auto result = reader.list(openArchive(reader, file), {});
-            if (const auto* error = std::get_if<app::FileError>(&result))
+            if (const auto* error = std::get_if<app::FileError>(&result)) {
                 QFAIL(error->detail.c_str());
+            }
             QVERIFY(std::get<domain::Listing>(result).empty());
         }
+
         const auto invalid = fixture.filePath("invalid.zip");
         QFile output(invalid);
         QVERIFY(output.open(QIODevice::WriteOnly));
@@ -404,10 +425,12 @@ private slots:
         QTest::keyClick(left, Qt::Key_End);
         QTimer::singleShot(0, &window, [] {
             if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
-                if (auto* submit = dialog->findChild<QPushButton*>("confirmCopy"))
+                if (auto* submit = dialog->findChild<QPushButton*>("confirmCopy")) {
                     submit->click();
-                else
+                }
+                else {
                     dialog->reject();
+                }
             }
         });
         QTest::keyClick(left, Qt::Key_F5);
@@ -479,19 +502,23 @@ private slots:
         QVERIFY(workspace.tab(Left).selection.cursor == "docs");
         QTimer::singleShot(0, &window, [] {
             if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
-                if (auto* submit = dialog->findChild<QPushButton*>("confirmCopy"))
+                if (auto* submit = dialog->findChild<QPushButton*>("confirmCopy")) {
                     submit->click();
-                else
+                }
+                else {
                     dialog->reject();
+                }
             }
         });
         QTest::keyClick(left, Qt::Key_F5);
         QTRY_COMPARE(contents(fixture.filePath("right/docs/page.txt")), QByteArray("archive text"));
         QTRY_COMPARE(right->model()->rowCount(), 2);
+
         if (QGuiApplication::platformName() == "offscreen") {
             window.activateWindow();
             QCoreApplication::processEvents();
         }
+
         QTRY_VERIFY(left->hasFocus());
         QTest::keyClick(left, Qt::Key_Backspace);
         QTRY_VERIFY(workspace.tab(Left).location->local());

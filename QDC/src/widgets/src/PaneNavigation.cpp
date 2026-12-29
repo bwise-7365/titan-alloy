@@ -21,8 +21,11 @@ domain::Location rootOf(domain::Location location) {
         location.archive->directory.clear();
         return location;
     }
-    while (auto parent = location.parent())
+
+    while (auto parent = location.parent()) {
         location = *parent;
+    }
+
     return location;
 }
 }
@@ -54,8 +57,9 @@ QHBoxLayout* PaneWidget::navigationBar() {
     })->setIcon(icon(Glyph::Home));
     button({}, tr("Parent"), [this] { navigator_.up(side_); })->setIcon(icon(Glyph::Up));
     button("/", tr("Root"), [this] {
-        if (auto path = tab().path())
+        if (auto path = tab().path()) {
             navigator_.open(side_, rootOf(*path));
+        }
     });
     favorites_ = button("★", tr("Directory hotlist"), [this] { showHotlist(); });
     favorites_->setObjectName(objectName() + "Hotlist");
@@ -72,12 +76,17 @@ void PaneWidget::setDrives(const std::vector<app::Drive>& list) {
 void PaneWidget::updateDrive() {
     free_->clear();
     const auto path = tab().path();
-    if (!path)
+
+    if (!path) {
         return;
+    }
+
     const app::Drive* best = nullptr;
+
     for (const auto& disk : drives_) {
-        if (best && best->root.path.native().size() >= disk.root.path.native().size())
+        if (best && (best->root.path.native().size() >= disk.root.path.native().size())) {
             continue;
+        }
 #ifdef Q_OS_WIN
         if (displayPath(path->path).startsWith(displayPath(disk.root.path), Qt::CaseInsensitive))
 #else
@@ -85,10 +94,13 @@ void PaneWidget::updateDrive() {
 #endif
             best = &disk;
     }
+
     const auto root = best ? best->root : rootOf(domain::localPath(path->path));
     drive_->setText(fontMetrics().elidedText(caption(root), Qt::ElideMiddle, fontMetrics().height() * 6) + " ▾");
-    if (best && best->available)
+
+    if (best && best->available) {
         free_->setText(tr("%1 free").arg(QLocale().formattedDataSize(*best->available)));
+    }
 }
 
 void PaneWidget::showDrives() {
@@ -96,14 +108,19 @@ void PaneWidget::showDrives() {
     auto* menu = new QMenu(this);
     menu->setObjectName(objectName() + "DriveMenu");
     menu->setAttribute(Qt::WA_DeleteOnClose);
+
     for (const auto& disk : drives_) {
         auto label = caption(disk.root);
-        if (disk.available)
+        if (disk.available) {
             label += tr("    %1 free").arg(QLocale().formattedDataSize(*disk.available));
+        }
         menu->addAction(label, this, [this, target = disk.root] { navigator_.open(side_, target); });
     }
-    if (drives_.empty())
+
+    if (drives_.empty()) {
         menu->addAction(tr("No volumes found"))->setEnabled(false);
+    }
+
     menu->addSeparator();
     menu->addAction(tr("Enter path…"), this, [this] { editPath(); });
     menu->popup(drive_->mapToGlobal(drive_->rect().bottomLeft()));
@@ -113,14 +130,18 @@ void PaneWidget::showHistory() {
     auto* menu = new QMenu(this);
     menu->setObjectName(objectName() + "History");
     menu->setAttribute(Qt::WA_DeleteOnClose);
+
     for (std::size_t i = tab().history.size(); i-- > 0;) {
         auto* item = menu->addAction(caption(tab().history[i]), this,
                                      [this, i] { navigator_.history(side_, i); });
         item->setCheckable(true);
         item->setChecked(i == tab().position);
     }
-    if (menu->isEmpty())
+
+    if (menu->isEmpty()) {
         menu->addAction(tr("History is empty"))->setEnabled(false);
+    }
+
     menu->popup(path_->mapToGlobal(path_->rect().bottomLeft()));
 }
 
@@ -131,17 +152,21 @@ void PaneWidget::showHotlist() {
     menu->setObjectName(objectName() + "Favorites");
     menu->setAttribute(Qt::WA_DeleteOnClose);
     const auto current = tab().location;
-    const bool saved = current && std::ranges::find(workspace_.hotlist, *current) != workspace_.hotlist.end();
+    const bool saved = current && (std::ranges::find(workspace_.hotlist, *current) != workspace_.hotlist.end());
     auto* toggle = menu->addAction(saved ? tr("Remove current directory") : tr("Add current directory"),
                                    this, [this, current, saved] {
-        if (!current)
+        if (!current) {
             return;
-        if (saved)
+        }
+        if (saved) {
             std::erase(workspace_.hotlist, *current);
-        else
+        }
+        else {
             workspace_.hotlist.push_back(*current);
+        }
     });
     toggle->setEnabled(current && current->local());
+
     if (!workspace_.hotlist.empty()) {
         menu->addSeparator();
         auto* remove = menu->addMenu(tr("Remove from hotlist"));
@@ -150,6 +175,7 @@ void PaneWidget::showHotlist() {
             remove->addAction(caption(target), this, [this, target] { std::erase(workspace_.hotlist, target); });
         }
     }
+
     menu->popup(favorites_->mapToGlobal(favorites_->rect().bottomLeft()));
 }
 
@@ -157,23 +183,28 @@ void PaneWidget::updateCrumbs() {
     ancestors_.clear();
     const auto current = tab().location;
     path_->setToolTip(current ? displayLocation(*current) : QString{});
+
     if (!current) {
         path_->setText(tr("Right-click to enter a path"));
         return;
     }
+
     QString html;
     const int maxWidth = std::max(1, path_->width() - path_->margin() * 2);
     int width = 0;
     auto location = current;
+
     while (location) {
         const auto parent = location->parent();
         auto label = displayPath(parent ? location->leaf() : location->path);
-        if (html.isEmpty())
+        if (html.isEmpty()) {
             label = fontMetrics().elidedText(label, Qt::ElideMiddle, maxWidth);
+        }
         width += fontMetrics().horizontalAdvance(label + "  ›  ");
-        if (!html.isEmpty() && width > maxWidth) {
-            if (width - fontMetrics().horizontalAdvance(label) < maxWidth)
+        if (!html.isEmpty() && (width > maxWidth)) {
+            if (width - fontMetrics().horizontalAdvance(label) < maxWidth) {
                 html.prepend("…  ");
+            }
             break;
         }
         const auto crumb = QString("<a href='%1' style='color:%2;text-decoration:none'>%3</a>")
@@ -183,6 +214,7 @@ void PaneWidget::updateCrumbs() {
         ancestors_.push_back(*location);
         location = parent;
     }
+
     path_->setText(html);
 }
 
@@ -193,19 +225,26 @@ void PaneWidget::cycle(int direction) {
 
 void PaneWidget::updateTabs() {
     const QSignalBlocker block(tabs_);
-    while (tabs_->count() > static_cast<int>(pane_.tabs.size()))
+
+    while (tabs_->count() > static_cast<int>(pane_.tabs.size())) {
         tabs_->removeTab(tabs_->count() - 1);
-    while (tabs_->count() < static_cast<int>(pane_.tabs.size()))
+    }
+
+    while (tabs_->count() < static_cast<int>(pane_.tabs.size())) {
         tabs_->addTab(icon(Glyph::Folder), QString{});
+    }
+
     for (int i = 0; i < tabs_->count(); ++i) {
         const auto target = pane_.tabs[i].path();
         const auto full = target ? displayLocation(*target) : QString{};
         auto title = target ? displayPath(target->leaf()) : tr("Directory");
-        if (title.isEmpty())
+        if (title.isEmpty()) {
             title = full;
+        }
         tabs_->setTabText(i, title.replace("&", "&&"));
         tabs_->setTabToolTip(i, full);
     }
+
     tabs_->setTabsClosable(tabs_->count() > 1);
     tabs_->setCurrentIndex(static_cast<int>(pane_.selected));
 }

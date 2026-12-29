@@ -8,20 +8,26 @@ std::vector<app::Drive> drives() {
     std::vector<app::Drive> result;
     auto append = [&](const QString& root, const QStorageInfo& disk) {
         app::Drive drive{domain::localPath(QDir(root).filesystemPath()), {}};
-        if (disk.isReady() && disk.bytesAvailable() >= 0)
+        if (disk.isReady() && (disk.bytesAvailable() >= 0)) {
             drive.available = disk.bytesAvailable();
+        }
         result.push_back(std::move(drive));
     };
 #ifdef Q_OS_WIN
+
     // Keep unavailable letters selectable. The reader reports any access error.
-    for (const auto& root : QDir::drives())
+    for (const auto& root : QDir::drives()) {
         append(root.filePath(), QStorageInfo(root.filePath()));
+    }
 #else
+
     for (const auto& disk : QStorageInfo::mountedVolumes()) {
-        if (disk.isRoot() || (disk.isReady() && disk.bytesTotal() > 0))
+        if (disk.isRoot() || (disk.isReady() && disk.bytesTotal() > 0)) {
             append(disk.rootPath(), disk);
+        }
     }
 #endif
+
     return result;
 }
 }
@@ -39,8 +45,10 @@ DriveMonitor::~DriveMonitor() {
 }
 
 void DriveMonitor::scan() {
-    if (pool_.activeThreadCount())
+    if (pool_.activeThreadCount()) {
         return;
+    }
+
     pool_.start([this] {
         QMetaObject::invokeMethod(this, [this, list = drives()] { deliver_(list); }, Qt::QueuedConnection);
     });

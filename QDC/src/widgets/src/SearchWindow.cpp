@@ -71,17 +71,21 @@ private:
         status_->setText(tr("Searching…"));
         stop_ = tasks_.submit(app::SearchFiles{root_, pattern_->text().toStdString(), hidden_},
             [guard = QPointer(this), revision = ++revision_](app::FileReply reply) {
-                if (!guard || revision != guard->revision_)
+                if (!guard || (revision != guard->revision_)) {
                     return;
+                }
                 if (auto* found = std::get_if<app::SearchResults>(&reply)) {
                     guard->matches_ = std::move(found->matches);
-                    for (const auto& path : guard->matches_)
+                    for (const auto& path : guard->matches_) {
                         guard->results_->addItem(displayPath(path.lexically_relative(guard->root_.path)));
+                    }
                     auto text = QObject::tr("%1 results").arg(guard->matches_.size());
-                    if (found->unreadable)
+                    if (found->unreadable) {
                         text += QObject::tr(" · %1 unreadable folders").arg(found->unreadable);
-                    if (found->limited)
+                    }
+                    if (found->limited) {
                         text += QObject::tr(" · Search limit reached");
+                    }
                     guard->status_->setText(text);
                     if (!guard->matches_.empty()) {
                         guard->results_->setCurrentRow(0);
@@ -95,7 +99,7 @@ private:
 
     void goTo() {
         const int row = results_->currentRow();
-        if (row >= 0 && row < static_cast<int>(matches_.size())) {
+        if ((row >= 0) && (row < static_cast<int>(matches_.size()))) {
             open_(matches_[row]);
             accept();
         }

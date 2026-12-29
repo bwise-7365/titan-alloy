@@ -9,20 +9,23 @@ bool isRoot(const Path& path) {
     // MinGW and MSVC disagree about root_name() for UNC paths. In both
     // cases it is the share, not the server, that can be enumerated.
     std::wstring_view text = path.native();
+
     if (text.starts_with(L"\\\\")) {
         const auto start = text.starts_with(L"\\\\?\\UNC\\") ? 8u : 2u;
         const auto serverEnd = text.find(L'\\', start);
-        return serverEnd == text.npos || text.find(L'\\', serverEnd + 1) == text.npos;
+        return (serverEnd == text.npos) || (text.find(L'\\', serverEnd + 1) == text.npos);
     }
 #endif
+
     return path == path.root_path();
 }
 }
 
 Location localPath(Path path) {
     path.make_preferred();
-    if (path.has_relative_path() && !path.has_filename())
+    if (path.has_relative_path() && !path.has_filename()) {
         path = path.parent_path();
+    }
     return {path};
 }
 
@@ -30,32 +33,49 @@ std::optional<ArchiveFormat> archiveFormat(const Path& name) {
     auto lower = [](const Path& path) {
         auto text = path.native();
         std::ranges::transform(text, text.begin(), [](auto ch) {
-            return ch >= 'A' && ch <= 'Z' ? static_cast<decltype(ch)>(ch - 'A' + 'a') : ch;
+            return (ch >= 'A') && (ch <= 'Z') ? static_cast<decltype(ch)>(ch - 'A' + 'a') : ch;
         });
         return Path(text);
     };
     const auto extension = lower(name.extension());
-    if (extension == ".zip") return ArchiveFormat::Zip;
-    if (extension == ".tar") return ArchiveFormat::Tar;
-    if (extension == ".tgz" || (extension == ".gz" && lower(name.stem().extension()) == ".tar"))
+
+    if (extension == ".zip") {
+        return ArchiveFormat::Zip;
+    }
+
+    if (extension == ".tar") {
+        return ArchiveFormat::Tar;
+    }
+
+    if ((extension == ".tgz") || ((extension == ".gz") && (lower(name.stem().extension()) == ".tar"))) {
         return ArchiveFormat::GzipTar;
+    }
+
     return {};
 }
 
 Location Location::child(const Path& name) const {
     auto child = *this;
-    if (child.archive)
+
+    if (child.archive) {
         child.archive->directory /= name;
-    else
+    }
+    else {
         child.path /= name;
+    }
+
     return child;
 }
 
 Path Location::leaf() const {
-    if (archive && !archive->directory.empty())
+    if (archive && !archive->directory.empty()) {
         return archive->directory.filename();
-    if (archive && !archive->containers.empty())
+    }
+
+    if (archive && !archive->containers.empty()) {
         return archive->containers.back().filename();
+    }
+
     return path.filename();
 }
 
@@ -71,18 +91,24 @@ std::optional<Location> Location::parent() const {
         }
         return result;
     }
-    if (isRoot(path))
+
+    if (isRoot(path)) {
         return {};
+    }
+
     return Location{path.parent_path()};
 }
 
 std::optional<Path> Location::childToward(const Location& descendant) const {
     auto child = descendant;
+
     while (auto up = child.parent()) {
-        if (*up == *this)
+        if (*up == *this) {
             return child.leaf();
+        }
         child = *up;
     }
+
     return {};
 }
 } // namespace qdc::domain

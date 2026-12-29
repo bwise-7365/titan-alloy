@@ -40,8 +40,10 @@ struct Tree {
     local::LocalCopy engine;
 
     Tree() {
-        if (!temporary.isValid())
+        if (!temporary.isValid()) {
             throw std::runtime_error("Could not create test directory");
+        }
+
         root = QDir(temporary.path()).filesystemAbsolutePath();
         from = root / "source";
         to = root / "target";
@@ -53,19 +55,25 @@ struct Tree {
         CopyPlan result{TabId{1}, {from}, {to}, {}};
         const auto listing = local::LocalDirectoryReader{}.list(result.source, {});
         const auto& entries = std::get<domain::Listing>(listing);
+
         for (const auto& name : names) {
             const auto it = std::ranges::find(entries, name, &domain::Entry::name);
-            if (it == entries.end())
+            if (it == entries.end()) {
                 throw std::runtime_error("Test entry not found");
+            }
             result.items.push_back({name, name, it->stamp});
         }
+
         return result;
     }
 
     bool clean() const {
-        for (const auto& item : fs::recursive_directory_iterator(root))
-            if (item.path().filename().native().starts_with(Path(".qdc-").native()))
+        for (const auto& item : fs::recursive_directory_iterator(root)) {
+            if (item.path().filename().native().starts_with(Path(".qdc-").native())) {
                 return false;
+            }
+        }
+
         return true;
     }
 };
@@ -79,18 +87,23 @@ struct Control : CopyControl {
     std::function<void()> duringDecision;
     std::function<void()> onCheckpoint;
     std::function<void(const Progress&)> duringVerification;
-    bool checkpoint() override { if (onCheckpoint) onCheckpoint(); return !stop; }
+    bool checkpoint() override { if (onCheckpoint) { onCheckpoint(); } return !stop; }
     void progress(const Progress& progress) override {
         last = progress;
-        if (progress.transferred && duringWrite)
+
+        if (progress.transferred && duringWrite) {
             std::exchange(duringWrite, {})();
-        if (progress.verification && duringVerification)
+        }
+
+        if (progress.verification && duringVerification) {
             duringVerification(progress);
+        }
     }
     Answer decide(const Conflict&) override {
         ++questions;
-        if (duringDecision)
+        if (duringDecision) {
             duringDecision();
+        }
         return response;
     }
 };
@@ -127,8 +140,9 @@ struct FakeTrash : ITrash {
     mutable int calls = 0;
     void recycle(const Path& path) const override {
         ++calls;
-        if (!available)
+        if (!available) {
             throw std::runtime_error("Trash unavailable");
+        }
         fs::rename(path, bin / path.filename());
     }
 };
@@ -146,8 +160,11 @@ private slots:
         QVERIFY(put(t.from / "dir/zero", {}));
         Control control;
         auto report = t.engine.run(t.plan({unicode, "dir"}), control);
-        if (report.phase() != Phase::Completed)
+
+        if (report.phase() != Phase::Completed) {
             qWarning() << QString::fromStdString(report.items.back().detail);
+        }
+
         QCOMPARE(report.phase(), Phase::Completed);
         QCOMPARE(readFile(t.to / unicode), data);
         QCOMPARE(readFile(t.to / "dir/.hidden"), QByteArray("a\0b", 3));
@@ -177,16 +194,19 @@ private slots:
         QCOMPARE(t.engine.run(plan, c).phase(), Phase::Failed);
         QVERIFY(fs::is_empty(plan.destination.path));
         plan = t.plan({"a"});
+
         for (auto bad : {"../escape", ".", "..", "", "nested/target"}) {
             plan.items.front().target = bad;
             QCOMPARE(t.engine.run(plan, c).phase(), Phase::Failed);
         }
 #ifdef Q_OS_WIN
+
         for (auto bad : {"NUL.txt", "c:ads", "tail.", "file:stream", "LPT1"}) {
             plan.items.front().target = bad;
             QCOMPARE(t.engine.run(plan, c).phase(), Phase::Failed);
         }
 #endif
+
         QVERIFY(!fs::exists(t.root / "escape"));
         fs::create_hard_link(t.from / "a", t.to / "a");
         QCOMPARE(t.engine.run(t.plan({"a"}), c).phase(), Phase::Failed);
@@ -219,10 +239,12 @@ private slots:
 
     void conflictsAndPartialSuccess() {
         Tree t;
+
         for (auto name : {"a", "b"}) {
             QVERIFY(put(t.from / name, "new"));
             QVERIFY(put(t.to / name, "existing"));
         }
+
         Control c;
         c.response = {Choice::Skip, {}, true};
         auto plan = t.plan({"a", "b"});
@@ -316,8 +338,9 @@ private slots:
         control.response = {Choice::Overwrite, {}, false};
         unsigned readbacks = 0;
         control.duringVerification = [&](const Progress& progress) {
-            if (progress.verification->checked)
+            if (progress.verification->checked) {
                 return;
+            }
             QCOMPARE(progress.retry, readbacks);
             ++readbacks;
             QCOMPARE(readFile(t.to / "a"), QByteArray("existing"));
@@ -337,12 +360,14 @@ private slots:
         QCOMPARE(report.phase(), exhausted ? Phase::Failed : Phase::Completed);
         QCOMPARE(readbacks, verified ? std::min(mismatches + 1, copyRetryLimit + 1) : 0u);
         QCOMPARE(control.questions, 1);
+
         if (exhausted) {
             QVERIFY(report.items.front().detail.starts_with("SHA-256 verification failed"));
             QCOMPARE(control.last.transferred, std::uintmax_t{0});
         } else {
             QCOMPARE(control.last.transferred, std::uintmax_t(payload.size()));
         }
+
         QCOMPARE(readFile(t.to / "a"), exhausted ? QByteArray("existing") : payload);
         QVERIFY(t.clean());
     }
@@ -354,8 +379,9 @@ private slots:
         Control control;
         control.response = {Choice::Overwrite, {}, false};
         control.duringVerification = [&](const Progress& progress) {
-            if (progress.verification->checked)
+            if (progress.verification->checked) {
                 control.stop = true;
+            }
         };
         QCOMPARE(t.engine.run(t.plan({"a"}), control).phase(), Phase::Cancelled);
         QCOMPARE(readFile(t.to / "a"), QByteArray("existing"));
@@ -378,9 +404,12 @@ private slots:
         const auto result = t.engine.run(t.plan({"a"}), c);
         fs::permissions(restricted, original);
 #ifndef Q_OS_WIN
-        if (result.phase() == Phase::Completed)
+
+        if (result.phase() == Phase::Completed) {
             QSKIP("Privileged user bypassed directory permissions");
+        }
 #endif
+
         QCOMPARE(result.phase(), Phase::Failed);
         QCOMPARE(readFile(t.to / "a"), QByteArray("retained"));
         QVERIFY(t.clean());
@@ -396,8 +425,9 @@ private slots:
         Control c;
         QCOMPARE(t.engine.run(plan, c).phase(), Phase::Completed);
         bool found = false;
-        for (const auto& item : fs::directory_iterator(t.from))
+        for (const auto& item : fs::directory_iterator(t.from)) {
             found |= item.path().filename() == "ONE.TXT";
+        }
         QVERIFY(found);
         plan = t.plan({"ONE.TXT"});
         plan.operation = Operation::Move;
@@ -445,16 +475,18 @@ private slots:
         QVERIFY(put(target / "identity", "probe"));
         const auto listing = local::LocalDirectoryReader{}.list({target}, {});
         auto plan = t.plan({"tree"});
-        if (std::get<domain::Listing>(listing).front().stamp->volume == plan.items.front().expected->volume)
+        if (std::get<domain::Listing>(listing).front().stamp->volume == plan.items.front().expected->volume) {
             QSKIP("Build and system temporary directories use the same filesystem volume");
+        }
         plan.destination = {target};
         plan.operation = Operation::Move;
         plan.verify = false; // Cross-volume moves still require verification.
         Control c;
         unsigned verification = 0;
         c.duringVerification = [&](const Progress& p) {
-            if (!p.verification->checked)
+            if (!p.verification->checked) {
                 ++verification;
+            }
         };
         QCOMPARE(t.engine.run(plan, c).phase(), Phase::Completed);
         QCOMPARE(verification, 1u);
@@ -468,12 +500,14 @@ private slots:
         plan.verify = false;
         verification = 0;
         c.duringVerification = [&](const Progress& p) {
-            if (p.verification->checked)
+            if (p.verification->checked) {
                 return;
+            }
             ++verification;
             for (const auto& item : fs::directory_iterator(target)) {
-                if (item.path().filename().native().starts_with(Path(".qdc-").native()))
+                if (item.path().filename().native().starts_with(Path(".qdc-").native())) {
                     QVERIFY(put(item.path(), "broken"));
+                }
             }
         };
         QCOMPARE(t.engine.run(plan, c).phase(), Phase::Failed);
@@ -499,10 +533,12 @@ private slots:
         plan.operation = Operation::Move;
 #ifdef Q_OS_WIN
         struct Lock { HANDLE handle = INVALID_HANDLE_VALUE; ~Lock() {
-            if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
+            if (handle != INVALID_HANDLE_VALUE) {
+                CloseHandle(handle);
+            }
         } } file;
         c.onCheckpoint = [&] {
-            if (file.handle == INVALID_HANDLE_VALUE && fs::exists(target / "a")) {
+            if ((file.handle == INVALID_HANDLE_VALUE) && fs::exists(target / "a")) {
                 file.handle = CreateFileW((t.from / "a").c_str(), GENERIC_READ, FILE_SHARE_READ,
                                           nullptr, OPEN_EXISTING, 0, nullptr);
                 QVERIFY(file.handle != INVALID_HANDLE_VALUE);
@@ -619,8 +655,8 @@ private slots:
         QVERIFY(started && paused);
         const auto pausedJob = queue.snapshots().front();
         QCOMPARE(pausedJob.phase, Phase::Paused);
-        QVERIFY(pausedJob.progress.transferred > 0 &&
-                pausedJob.progress.transferred < pausedJob.progress.total);
+        QVERIFY((pausedJob.progress.transferred > 0) &&
+                (pausedJob.progress.transferred < pausedJob.progress.total));
         QVERIFY(!t.clean());
         QCOMPARE(readFile(t.to / "big"), QByteArray("keep"));
         QVERIFY(cancel ? queue.cancel(id) : queue.pause(id, false));

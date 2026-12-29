@@ -11,6 +11,13 @@
 #include <set>
 #include <stdexcept>
 
+using qdc::local::native::File;
+using std::exception;
+using std::optional;
+using std::runtime_error;
+using std::uintmax_t;
+using std::vector;
+
 namespace qdc::local {
 namespace {
 using namespace domain;
@@ -21,23 +28,26 @@ struct Stop {};
 struct Node {
     Path source;
     FileStamp stamp;
-    std::vector<Node> children;
-    std::uintmax_t bytes = 0;
-    std::optional<std::size_t> archiveOrdinal{};
+    vector<Node> children;
+    uintmax_t bytes = 0;
+    optional<std::size_t> archiveOrdinal{};
 };
 using Identity = std::pair<std::uint64_t, std::uint64_t>;
 Identity key(const FileStamp& stamp) { return {stamp.volume, stamp.index}; }
 
 void unchanged(const FileStamp& expected, const FileStamp& actual) {
-    if (!expected.sameObject(actual) || (expected.kind == Kind::File && expected != actual))
-        throw std::runtime_error("File or directory changed since it was selected");
+    if (!expected.sameObject(actual) || ((expected.kind == Kind::File) && (expected != actual))) {
+        throw runtime_error("File or directory changed since it was selected");
+    }
 }
 
 bool contains(const FileStamp& directory, const Path& path) {
-    for (auto current = std::optional{localPath(path)}; current; current = current->parent()) {
-        if (native::required(current->path).sameObject(directory))
+    for (auto current = optional{localPath(path)}; current; current = current->parent()) {
+        if (native::required(current->path).sameObject(directory)) {
             return true;
+        }
     }
+
     return false;
 }
 
@@ -51,39 +61,48 @@ public:
         Path target = plan_.destination.path;
         try {
             check();
-            if (!plan_.destination.local())
-                throw std::runtime_error("Archives are read-only destinations");
+            if (!plan_.destination.local()) {
+                throw runtime_error("Archives are read-only destinations");
+            }
             destinationRoot_ = native::directory(target);
-            if (plan_.source.archive)
+            if (plan_.source.archive) {
                 return copyOut();
+            }
             sourceRoot_ = native::directory(source);
             sourceMount_ = native::mountId(source);
-            if (plan_.operation == Operation::MakeDirectory)
+            if (plan_.operation == Operation::MakeDirectory) {
                 return makeDirectory();
-            if (plan_.operation == Operation::CreateArchive)
+            }
+            if (plan_.operation == Operation::CreateArchive) {
                 return createArchive();
-            if (plan_.external && plan_.operation != Operation::Copy)
-                throw std::runtime_error("External file URLs can only be copied");
-            if (plan_.operation == Operation::Rename && (source != target || plan_.items.size() != 1))
-                throw std::runtime_error("Rename requires one item in the same directory");
-            if (plan_.items.empty())
-                throw std::runtime_error("No entries selected");
+            }
+            if (plan_.external && (plan_.operation != Operation::Copy)) {
+                throw runtime_error("External file URLs can only be copied");
+            }
+            if ((plan_.operation == Operation::Rename) && ((source != target) || (plan_.items.size() != 1))) {
+                throw runtime_error("Rename requires one item in the same directory");
+            }
+            if (plan_.items.empty()) {
+                throw runtime_error("No entries selected");
+            }
 
             std::set<Path> requested;
             for (const auto& item : plan_.items) {
                 check();
                 native::validateName(item.name);
                 native::validateName(item.target);
-                if (!requested.insert(item.target).second)
-                    throw std::runtime_error("Duplicate destination names in this job");
-                if (!deleting() && item.expected && item.expected->kind == Kind::Directory &&
-                    contains(*item.expected, target))
-                    throw std::runtime_error("Cannot copy a directory into itself or a descendant");
+                if (!requested.insert(item.target).second) {
+                    throw runtime_error("Duplicate destination names in this job");
+                }
+                if (!deleting() && item.expected && (item.expected->kind == Kind::Directory) &&
+                    contains(*item.expected, target)) {
+                    throw runtime_error("Cannot copy a directory into itself or a descendant");
+                }
             }
 
             // Discover the complete tree and protect source identities before
             // creating anything. One inaccessible operand need not block siblings.
-            std::vector<std::pair<Node, Path>> roots;
+            vector<std::pair<Node, Path>> roots;
             for (const auto& item : plan_.items) {
                 source = plan_.source.path / item.name;
                 current_ = source;
@@ -92,14 +111,16 @@ public:
                 const auto before = progress_.total;
                 try {
                     check();
-                    if (!item.expected && !plan_.external)
-                        throw std::runtime_error("Cannot verify identity, or unsupported link or special file");
+                    if (!item.expected && !plan_.external) {
+                        throw runtime_error("Cannot verify identity, or unsupported link or special file");
+                    }
                     unchanged(sourceRoot_, native::directory(plan_.source.path));
                     auto node = scan(source, 0, item.expected ? &*item.expected : nullptr);
-                    if (!deleting() && node.stamp.kind == Kind::Directory && contains(node.stamp, target.parent_path()))
-                        throw std::runtime_error("Cannot copy or move a directory into itself or a descendant");
+                    if (!deleting() && (node.stamp.kind == Kind::Directory) && contains(node.stamp, target.parent_path())) {
+                        throw runtime_error("Cannot copy or move a directory into itself or a descendant");
+                    }
                     roots.emplace_back(std::move(node), target);
-                } catch (const std::exception& error) {
+                } catch (const exception& error) {
                     progress_.total = before;
                     const auto relative = current_.lexically_relative(source);
                     const auto failedTarget = current_ == source ? target : target / relative;
@@ -111,17 +132,19 @@ public:
             for (const auto& root : roots) {
                 source = root.first.source;
                 target = root.second;
-                if (deleting())
+                if (deleting()) {
                     erase(root.first);
-                else
+                }
+                else {
                     copy(root.first, target, destinationRoot_,
-                         plan_.operation == Operation::Move || plan_.operation == Operation::Rename);
+                         (plan_.operation == Operation::Move) || (plan_.operation == Operation::Rename));
+                }
             }
         } catch (const Stop&) {
             report_.cancelled = true;
             report_.items.push_back({current_.empty() ? source : current_,
                                      currentTarget_.empty() ? target : currentTarget_, Result::Cancelled, {}});
-        } catch (const std::exception& error) {
+        } catch (const exception& error) {
             const bool packing = plan_.operation == Operation::CreateArchive;
             report_.items.push_back({packing && !current_.empty() ? current_ : source,
                 packing && !currentTarget_.empty() ? currentTarget_ : target, Result::Failed, error.what()});
@@ -139,55 +162,71 @@ private:
         const Node* node;
         Path target;
         FileStamp parent;
-        std::optional<FileStamp> existing;
+        optional<FileStamp> existing;
     };
-    std::vector<PendingMember> pendingMembers_;
+    vector<PendingMember> pendingMembers_;
     CopyReport report_;
     Progress progress_;
     Path current_, currentTarget_;
     FileStamp sourceRoot_{}, destinationRoot_{};
-    std::optional<std::uint64_t> sourceMount_;
+    optional<std::uint64_t> sourceMount_;
     std::set<Identity> sources_, outputs_;
     std::map<Path, FileStamp> verifiedOutputs_;
     std::size_t packingCount_ = 0;
-    std::array<std::optional<Choice>, 3> rules_{};
-    std::vector<char> buffer_ = std::vector<char>(256 * 1024);
+    std::array<optional<Choice>, 3> rules_{};
+    vector<char> buffer_ = vector<char>(256 * 1024);
 
     void check() {
-        if (!control_.checkpoint())
+        if (!control_.checkpoint()) {
             throw Stop{};
+        }
     }
 
     Path shownSource(const Node& node) const {
-        if (!archive_)
+        if (!archive_) {
             return node.source;
+        }
+
         auto shown = plan_.source.path;
-        for (const auto& container : plan_.source.archive->containers)
+
+        for (const auto& container : plan_.source.archive->containers) {
             shown /= container;
+        }
+
         return shown / node.source;
     }
 
     Node archiveNode(const ArchiveIndex& index, const Path& path) {
         check();
         const auto found = index.members.find(path);
-        if (found == index.members.end())
-            throw std::runtime_error("The selected archive member is unavailable");
+
+        if (found == index.members.end()) {
+            throw runtime_error("The selected archive member is unavailable");
+        }
+
         const auto& member = found->second;
         const auto size = member.entry.size.value_or(0);
         Node result{path, {member.entry.kind, 0, 0, size, 0}, {}, size, member.ordinal};
-        if (size > std::numeric_limits<std::uintmax_t>::max() - progress_.total)
-            throw std::runtime_error("Copy size exceeds the supported range");
-        progress_.total += size;
-        if (const auto children = index.children.find(path); children != index.children.end()) {
-            for (const auto& child : children->second)
-                result.children.push_back(archiveNode(index, child));
+
+        if (size > std::numeric_limits<uintmax_t>::max() - progress_.total) {
+            throw runtime_error("Copy size exceeds the supported range");
         }
+
+        progress_.total += size;
+
+        if (const auto children = index.children.find(path); children != index.children.end()) {
+            for (const auto& child : children->second) {
+                result.children.push_back(archiveNode(index, child));
+            }
+        }
+
         return result;
     }
 
     CopyReport copyOut() {
-        if (plan_.operation != Operation::Copy || plan_.external || plan_.items.empty())
-            throw std::runtime_error("Only copying out selected members is supported");
+        if ((plan_.operation != Operation::Copy) || plan_.external || plan_.items.empty()) {
+            throw runtime_error("Only copying out selected members is supported");
+        }
         current_ = plan_.source.path;
         currentTarget_ = plan_.destination.path;
         const auto checkpoint = [this] { check(); };
@@ -195,13 +234,14 @@ private:
             : std::make_shared<const ArchiveIndex>(ArchiveStream(plan_.source, checkpoint).index());
         archive_ = std::make_unique<ArchiveStream>(plan_.source, checkpoint);
         sources_.insert(key(*plan_.source.archive->container));
-        std::vector<std::pair<Node, Path>> roots;
+        vector<std::pair<Node, Path>> roots;
         std::set<Path> requested;
         for (const auto& item : plan_.items) {
             native::validateName(item.name);
             native::validateName(item.target);
-            if (!requested.insert(item.target).second)
-                throw std::runtime_error("Duplicate destination names in this job");
+            if (!requested.insert(item.target).second) {
+                throw runtime_error("Duplicate destination names in this job");
+            }
             roots.emplace_back(archiveNode(*index, plan_.source.archive->directory / item.name),
                                plan_.destination.path / item.target);
         }
@@ -210,8 +250,9 @@ private:
 
         // Resolve directory merges and file targets first. Then read members
         // in archive order so a TGZ is decompressed in one forward pass.
-        for (const auto& [node, target] : roots)
+        for (const auto& [node, target] : roots) {
             copy(node, target, destinationRoot_);
+        }
         std::ranges::sort(pendingMembers_, {}, [](const PendingMember& member) {
             return *member.node->archiveOrdinal;
         });
@@ -222,7 +263,7 @@ private:
             try {
                 stream(node, member.target, member.parent, member.existing);
                 report_.items.push_back({current_, currentTarget_, Result::Copied, {}});
-            } catch (const std::exception& error) {
+            } catch (const exception& error) {
                 report_.items.push_back({current_, currentTarget_, Result::Failed, error.what()});
             }
         }
@@ -230,12 +271,14 @@ private:
     }
 
     bool deleting() const {
-        return plan_.operation == Operation::Recycle || plan_.operation == Operation::Delete;
+        return (plan_.operation == Operation::Recycle) || (plan_.operation == Operation::Delete);
     }
 
     CopyReport makeDirectory() {
-        if (plan_.source != plan_.destination || plan_.items.size() != 1)
-            throw std::runtime_error("Create directory requires one name in the current folder");
+        if ((plan_.source != plan_.destination) || (plan_.items.size() != 1)) {
+            throw runtime_error("Create directory requires one name in the current folder");
+        }
+
         const auto& name = plan_.items.front().target;
         native::validateName(name);
         const auto target = plan_.destination.path / name;
@@ -244,29 +287,36 @@ private:
         control_.progress(progress_);
         check();
         unchanged(destinationRoot_, native::directory(target.parent_path()));
-        if (!fs::create_directory(target))
+
+        if (!fs::create_directory(target)) {
             return {{{{}, target, Result::Failed, "Directory already exists"}}, false};
+        }
+
         return {{{{}, target, Result::Created, {}}}, false};
     }
 
     CopyReport createArchive() {
-        if (plan_.external || plan_.items.empty())
-            throw std::runtime_error("Select local files or directories to archive");
+        if (plan_.external || plan_.items.empty()) {
+            throw runtime_error("Select local files or directories to archive");
+        }
         auto name = plan_.archiveName;
         current_ = plan_.source.path;
         currentTarget_ = plan_.destination.path / name;
         native::validateName(name);
-        if (!archiveFormat(name))
-            throw std::runtime_error("Use .zip, .tar, .tgz or .tar.gz for the archive name");
+        if (!archiveFormat(name)) {
+            throw runtime_error("Use .zip, .tar, .tgz or .tar.gz for the archive name");
+        }
 
-        std::vector<Node> roots;
+        vector<Node> roots;
         std::set<Path> selected;
         for (const auto& item : plan_.items) {
             native::validateName(item.name);
-            if (!item.expected || !selected.insert(item.name).second)
-                throw std::runtime_error("An entry is repeated or its identity cannot be verified");
-            if (item.expected->kind == Kind::Directory && contains(*item.expected, plan_.destination.path))
-                throw std::runtime_error("Choose a destination outside the folders being archived");
+            if (!item.expected || !selected.insert(item.name).second) {
+                throw runtime_error("An entry is repeated or its identity cannot be verified");
+            }
+            if ((item.expected->kind == Kind::Directory) && contains(*item.expected, plan_.destination.path)) {
+                throw runtime_error("Choose a destination outside the folders being archived");
+            }
             unchanged(sourceRoot_, native::directory(plan_.source.path));
             roots.push_back(scan(plan_.source.path / item.name, 0, &*item.expected));
         }
@@ -274,8 +324,9 @@ private:
         for (;;) {
             check();
             const auto format = archiveFormat(name);
-            if (!format)
-                throw std::runtime_error("Use .zip, .tar, .tgz or .tar.gz for the archive name");
+            if (!format) {
+                throw runtime_error("Use .zip, .tar, .tgz or .tar.gz for the archive name");
+            }
             const auto target = plan_.destination.path / name;
             currentTarget_ = target;
             unchanged(destinationRoot_, native::directory(target.parent_path()));
@@ -293,8 +344,9 @@ private:
                     name = answer.newName;
                     continue;
                 case Choice::Overwrite:
-                    if (!allowReplace)
-                        throw std::runtime_error("Cannot replace a source entry or a directory with the archive");
+                    if (!allowReplace) {
+                        throw runtime_error("Cannot replace a source entry or a directory with the archive");
+                    }
                     break;
                 }
             }
@@ -306,31 +358,34 @@ private:
                 progress_.retry = retry;
                 progress_.current = target;
                 control_.progress(progress_);
-                if (packAttempt(roots, target, *format, existing))
+                if (packAttempt(roots, target, *format, existing)) {
                     return {{{plan_.source.path, target, Result::Created, {}}}, false};
+                }
             }
-            throw std::runtime_error("Archive SHA-256 verification failed after " +
+            throw runtime_error("Archive SHA-256 verification failed after " +
                                      std::to_string(copyRetryLimit + 1) + " attempts");
         }
     }
 
-    bool packAttempt(const std::vector<Node>& roots, const Path& target, ArchiveFormat format,
-                     const std::optional<FileStamp>& existing) {
+    bool packAttempt(const vector<Node>& roots, const Path& target, ArchiveFormat format,
+                     const optional<FileStamp>& existing) {
         check();
         unchanged(destinationRoot_, native::directory(target.parent_path()));
-        if (native::inspect(target) != existing)
-            throw std::runtime_error("The destination changed. Review it before retrying.");
+        if (native::inspect(target) != existing) {
+            throw runtime_error("The destination changed. Review it before retrying.");
+        }
         native::StagedFile stage(target.parent_path());
         QCryptographicHash hash(QCryptographicHash::Sha256);
-        std::uintmax_t count = 0;
+        uintmax_t count = 0;
         ArchiveWriter writer(format, [&](std::span<const char> bytes) {
             check();
             stage.file.write(bytes);
             hash.addData(QByteArrayView(bytes.data(), static_cast<qsizetype>(bytes.size())));
             count += bytes.size();
         });
-        for (const auto& root : roots)
+        for (const auto& root : roots) {
             packNode(writer, root, root.source.filename());
+        }
         writer.finish();
         stage.file.flush();
         stage.file.close();
@@ -339,19 +394,23 @@ private:
         progress_.verification = VerificationProgress{0, count};
         control_.progress(progress_);
         const auto staged = native::required(stage.path);
-        if (!stage.identity.sameObject(staged) || staged.size != count)
-            throw std::runtime_error("The staging file changed during archive creation");
-        if (!verify(stage.path, staged, hash.result()))
+        if (!stage.identity.sameObject(staged) || (staged.size != count)) {
+            throw runtime_error("The staging file changed during archive creation");
+        }
+        if (!verify(stage.path, staged, hash.result())) {
             return false;
+        }
 
         unchanged(sourceRoot_, native::directory(plan_.source.path));
-        for (const auto& root : roots)
+        for (const auto& root : roots) {
             validateTree(root);
+        }
         check();
         unchanged(staged, native::required(stage.path));
         unchanged(destinationRoot_, native::directory(target.parent_path()));
-        if (native::inspect(target) != existing)
-            throw std::runtime_error("The destination changed. Review it before retrying.");
+        if (native::inspect(target) != existing) {
+            throw runtime_error("The destination changed. Review it before retrying.");
+        }
         native::publish(stage.path, target, existing.has_value());
         return true;
     }
@@ -364,98 +423,122 @@ private:
         unchanged(node.stamp, native::required(node.source));
         writer.header(relative, node.stamp);
         if (node.stamp.kind == Kind::Directory) {
-            for (const auto& child : node.children)
+            for (const auto& child : node.children) {
                 packNode(writer, child, relative / child.source.filename());
+            }
             return;
         }
 
-        native::File source(node.source, native::File::Mode::Read);
+        File source(node.source, File::Mode::Read);
         unchanged(node.stamp, source.stamp());
-        std::uintmax_t count = 0;
+        uintmax_t count = 0;
         for (;;) {
             check();
             const auto size = source.read(buffer_);
-            if (!size)
+            if (!size) {
                 break;
-            if (size > node.stamp.size - count)
-                throw std::runtime_error("A source file grew during archive creation");
+            }
+            if (size > node.stamp.size - count) {
+                throw runtime_error("A source file grew during archive creation");
+            }
             writer.write({buffer_.data(), size});
             count += size;
             progress_.transferred += size;
             control_.progress(progress_);
         }
-        if (count != node.stamp.size)
-            throw std::runtime_error("A source file ended before its expected size");
+        if (count != node.stamp.size) {
+            throw runtime_error("A source file ended before its expected size");
+        }
         unchanged(node.stamp, source.stamp());
     }
 
     void rejectMount(const Path& path, const FileStamp& stamp) {
-        if (stamp.volume != sourceRoot_.volume || (sourceMount_ && native::mountId(path) != sourceMount_))
-            throw std::runtime_error("Mounted volumes inside the source are unsupported");
+        if ((stamp.volume != sourceRoot_.volume) || (sourceMount_ && (native::mountId(path) != sourceMount_))) {
+            throw runtime_error("Mounted volumes inside the source are unsupported");
+        }
     }
 
     void validateTree(const Node& node, bool crossVolume = false) {
         check();
         unchanged(node.stamp, native::required(node.source));
         rejectMount(node.source, node.stamp);
-        if (crossVolume)
+
+        if (crossVolume) {
             native::requirePlainData(node.source);
+        }
+
         if (node.stamp.kind == Kind::Directory) {
             std::set<Path> names;
-            for (const auto& child : fs::directory_iterator(node.source))
+            for (const auto& child : fs::directory_iterator(node.source)) {
                 names.insert(child.path().filename());
-            if (names.size() != node.children.size())
-                throw std::runtime_error("Directory contents changed since planning");
+            }
+            if (names.size() != node.children.size()) {
+                throw runtime_error("Directory contents changed since planning");
+            }
             for (const auto& child : node.children) {
-                if (!names.contains(child.source.filename()))
-                    throw std::runtime_error("Directory contents changed since planning");
+                if (!names.contains(child.source.filename())) {
+                    throw runtime_error("Directory contents changed since planning");
+                }
                 validateTree(child, crossVolume);
             }
         }
     }
 
-    void removeTree(const Node& node, const std::optional<Path>& counterpart) {
-        for (const auto& child : node.children)
-            removeTree(child, counterpart ? std::optional{*counterpart / child.source.filename()} : std::nullopt);
+    void removeTree(const Node& node, const optional<Path>& counterpart) {
+        for (const auto& child : node.children) {
+            removeTree(child, counterpart ? optional{*counterpart / child.source.filename()} : std::nullopt);
+        }
+
         current_ = progress_.current = node.source;
         control_.progress(progress_);
         check();
+
         if (counterpart) {
             native::directory(counterpart->parent_path());
             unchanged(verifiedOutputs_.at(*counterpart), native::required(*counterpart));
         }
+
         unchanged(sourceRoot_, native::directory(plan_.source.path));
         native::directory(node.source.parent_path());
         rejectMount(node.source, node.stamp);
-        if (counterpart)
+
+        if (counterpart) {
             native::requirePlainData(node.source);
+        }
+
         native::remove(node.source, node.stamp);
-        if (counterpart)
+
+        if (counterpart) {
             report_.items.push_back({node.source, *counterpart, Result::Moved, {}});
-        else
+        }
+        else {
             report_.items.push_back({node.source, {}, Result::Deleted, {}});
+        }
     }
 
     void erase(const Node& node) {
         current_ = node.source;
         currentTarget_.clear();
+
         try {
             unchanged(sourceRoot_, native::directory(plan_.source.path));
             validateTree(node);
             if (plan_.operation == Operation::Recycle) {
-                if (!trash_)
-                    throw std::runtime_error("The trash service is unavailable");
+                if (!trash_) {
+                    throw runtime_error("The trash service is unavailable");
+                }
                 check();
                 unchanged(sourceRoot_, native::directory(plan_.source.path));
                 unchanged(node.stamp, native::required(node.source));
                 trash_->recycle(node.source);
-                if (auto remaining = native::inspect(node.source); remaining && remaining->sameObject(node.stamp))
-                    throw std::runtime_error("The original item is still present after the trash operation");
+                if (auto remaining = native::inspect(node.source); remaining && remaining->sameObject(node.stamp)) {
+                    throw runtime_error("The original item is still present after the trash operation");
+                }
                 report_.items.push_back({node.source, {}, Result::Recycled, {}});
             } else {
                 removeTree(node, {});
             }
-        } catch (const std::exception& error) {
+        } catch (const exception& error) {
             report_.items.push_back({current_, {}, Result::Failed, error.what()});
         }
     }
@@ -463,30 +546,44 @@ private:
     Node scan(const Path& source, unsigned depth, const FileStamp* expected = nullptr) {
         current_ = source;
         check();
-        if (depth > 256)
-            throw std::runtime_error("Directory tree is too deep");
-        if (plan_.operation == Operation::CreateArchive &&
-            (++packingCount_ > archiveMemberLimit || depth >= archivePathDepthLimit))
-            throw std::runtime_error("The selection exceeds the archive entry or folder depth limit");
+
+        if (depth > 256) {
+            throw runtime_error("Directory tree is too deep");
+        }
+
+        if ((plan_.operation == Operation::CreateArchive) &&
+            ((++packingCount_ > archiveMemberLimit) || (depth >= archivePathDepthLimit))) {
+            throw runtime_error("The selection exceeds the archive entry or folder depth limit");
+        }
+
         progress_.current = source;
         control_.progress(progress_);
         Node node{source, native::required(source), {}};
         const auto& stamp = node.stamp;
-        if (plan_.operation != Operation::Copy)
+
+        if (plan_.operation != Operation::Copy) {
             rejectMount(source, stamp);
-        if (expected)
+        }
+
+        if (expected) {
             unchanged(*expected, stamp);
+        }
+
         const bool first = sources_.insert(key(stamp)).second;
+
         if (stamp.kind == Kind::File) {
-            if (stamp.size > std::numeric_limits<std::uintmax_t>::max() - progress_.total)
-                throw std::runtime_error("Copy size exceeds the supported range");
+            if (stamp.size > std::numeric_limits<uintmax_t>::max() - progress_.total) {
+                throw runtime_error("Copy size exceeds the supported range");
+            }
             progress_.total += stamp.size;
-            if (plan_.operation == Operation::CreateArchive && progress_.total > archiveByteLimit)
-                throw std::runtime_error("The selection exceeds 128 GiB of expanded contents");
+            if ((plan_.operation == Operation::CreateArchive) && (progress_.total > archiveByteLimit)) {
+                throw runtime_error("The selection exceeds 128 GiB of expanded contents");
+            }
             node.bytes = stamp.size;
         } else {
-            if (!first || (!deleting() && stamp.sameObject(destinationRoot_)))
-                throw std::runtime_error("Recursive or repeated directory");
+            if (!first || (!deleting() && stamp.sameObject(destinationRoot_))) {
+                throw runtime_error("Recursive or repeated directory");
+            }
             unchanged(stamp, native::directory(source));
             for (const auto& child : fs::directory_iterator(source)) {
                 current_ = child.path();
@@ -496,23 +593,32 @@ private:
                 current_ = source;
             }
         }
+
         return node;
     }
 
     Answer resolve(const Node& node, const Path& target, const FileStamp& existing, bool moving) {
         const auto type = node.stamp.kind != existing.kind ? Collision::DifferentKind :
             existing.kind == Kind::Directory ? Collision::Directory : Collision::File;
-        const bool allowOverwrite = type != Collision::DifferentKind &&
-                                    (!moving || (type == Collision::File && plan_.operation != Operation::Rename));
+        const bool allowOverwrite = (type != Collision::DifferentKind) &&
+                                    (!moving || ((type == Collision::File) && (plan_.operation != Operation::Rename)));
         auto& rule = rules_[static_cast<std::size_t>(type)];
-        if (rule && (*rule != Choice::Overwrite || allowOverwrite))
+
+        if (rule && ((*rule != Choice::Overwrite) || allowOverwrite)) {
             return {*rule, {}, false};
+        }
+
         auto response = control_.decide({shownSource(node), target, type, allowOverwrite});
-        if (response.choice == Choice::Overwrite && !allowOverwrite)
-            throw std::runtime_error("This operation cannot replace the existing item");
-        if (response.applyAll && (response.choice == Choice::Skip ||
-            (response.choice == Choice::Overwrite && type != Collision::DifferentKind)))
+
+        if ((response.choice == Choice::Overwrite) && !allowOverwrite) {
+            throw runtime_error("This operation cannot replace the existing item");
+        }
+
+        if (response.applyAll && ((response.choice == Choice::Skip) ||
+            ((response.choice == Choice::Overwrite) && (type != Collision::DifferentKind)))) {
             rule = response.choice;
+        }
+
         return response;
     }
 
@@ -524,68 +630,78 @@ private:
         progress_.retry = 0;
         control_.progress(progress_);
         try {
-            std::optional<FileStamp> existing;
+            optional<FileStamp> existing;
             bool caseOnly = false;
             for (;;) {
                 check();
                 unchanged(parent, native::directory(target.parent_path()));
                 existing = native::inspect(target);
-                if (!existing)
+                if (!existing) {
                     break;
-                if (moveChild)
-                    throw std::runtime_error("An item appeared inside the new destination tree");
+                }
+                if (moveChild) {
+                    throw runtime_error("An item appeared inside the new destination tree");
+                }
                 caseOnly = moving && node.stamp.sameObject(*existing) && native::caseAlias(node.source, target);
-                if (caseOnly)
+                if (caseOnly) {
                     break;
-                if (sources_.contains(key(*existing)) || node.stamp.sameObject(*existing))
-                    throw std::runtime_error("Destination is a source item or an alias of one");
-                if (outputs_.contains(key(*existing)))
-                    throw std::runtime_error("Destination already used by this job");
-                if (existing->kind == Kind::Directory && contains(*existing, plan_.source.path))
-                    throw std::runtime_error("Destination contains the source");
+                }
+                if (sources_.contains(key(*existing)) || node.stamp.sameObject(*existing)) {
+                    throw runtime_error("Destination is a source item or an alias of one");
+                }
+                if (outputs_.contains(key(*existing))) {
+                    throw runtime_error("Destination already used by this job");
+                }
+                if ((existing->kind == Kind::Directory) && contains(*existing, plan_.source.path)) {
+                    throw runtime_error("Destination contains the source");
+                }
                 const auto decision = resolve(node, target, *existing, moving);
-                if (decision.choice == Choice::Cancel)
+                if (decision.choice == Choice::Cancel) {
                     throw Stop{};
+                }
                 if (decision.choice == Choice::Skip) {
                     report_.items.push_back({shownSource(node), target, Result::Skipped, {}});
                     return;
                 }
                 if (decision.choice == Choice::Rename) {
                     native::validateName(decision.newName);
-                    if (decision.newName == target.filename())
-                        throw std::runtime_error("The new name is unchanged");
+                    if (decision.newName == target.filename()) {
+                        throw runtime_error("The new name is unchanged");
+                    }
                     target = target.parent_path() / decision.newName;
                     currentTarget_ = target;
                     continue;
                 }
-                if (existing->kind != node.stamp.kind)
-                    throw std::runtime_error("Cannot replace a directory with a file or vice versa");
+                if (existing->kind != node.stamp.kind) {
+                    throw runtime_error("Cannot replace a directory with a file or vice versa");
+                }
                 break;
             }
 
             check();
             checkPaths(node, target, parent, existing);
             if (moving) {
-                if (node.stamp.volume == parent.volume &&
+                if ((node.stamp.volume == parent.volume) &&
                     native::rename(node.source, target, existing.has_value() && !caseOnly)) {
                     progress_.transferred += node.bytes;
                     outputs_.insert(key(node.stamp));
                     report_.items.push_back({node.source, target, Result::Moved, {}});
                     return;
                 }
-                if (plan_.operation == Operation::Rename)
-                    throw std::runtime_error("Rename cannot cross volumes");
+                if (plan_.operation == Operation::Rename) {
+                    throw runtime_error("Rename cannot cross volumes");
+                }
                 crossVolumeMove(node, target, parent, existing);
                 return;
             }
             copyContents(node, target, parent, existing, moveChild);
-        } catch (const std::exception& error) {
+        } catch (const exception& error) {
             report_.items.push_back({shownSource(node), target, Result::Failed, error.what()});
         }
     }
 
     void copyContents(const Node& node, const Path& target, const FileStamp& parent,
-                      const std::optional<FileStamp>& existing, bool moving) {
+                      const optional<FileStamp>& existing, bool moving) {
         if (node.stamp.kind == Kind::File) {
             if (archive_) {
                 pendingMembers_.push_back({&node, target, parent, existing});
@@ -595,29 +711,43 @@ private:
             report_.items.push_back({node.source, target, Result::Copied, {}});
             return;
         }
-        if (!existing && !fs::create_directory(target))
-            throw std::runtime_error("A directory appeared at the destination");
+
+        if (!existing && !fs::create_directory(target)) {
+            throw runtime_error("A directory appeared at the destination");
+        }
+
         auto directory = native::directory(target);
-        if (existing)
+
+        if (existing) {
             unchanged(*existing, directory);
+        }
+
         outputs_.insert(key(directory));
-        if (moving)
+
+        if (moving) {
             verifiedOutputs_.emplace(target, directory);
+        }
+
         report_.items.push_back({shownSource(node), target, existing ? Result::Merged : Result::Created, {}});
-        for (const auto& child : node.children)
+
+        for (const auto& child : node.children) {
             copy(child, target / child.source.filename(), directory, false, moving);
+        }
     }
 
     void crossVolumeMove(const Node& node, const Path& target, const FileStamp& parent,
-                         const std::optional<FileStamp>& existing) {
+                         const optional<FileStamp>& existing) {
         const auto before = report_.items.size();
         verifiedOutputs_.clear();
         validateTree(node, true);
         copyContents(node, target, parent, existing, true);
+
         for (std::size_t i = before; i < report_.items.size(); ++i) {
-            if (report_.items[i].result == Result::Failed)
+            if (report_.items[i].result == Result::Failed) {
                 return; // Keep the entire source on incomplete copy.
+            }
         }
+
         try {
             unchanged(sourceRoot_, native::directory(plan_.source.path));
             validateTree(node, true);
@@ -628,34 +758,38 @@ private:
             progress_.verification.reset();
             progress_.retry = 0;
             removeTree(node, target);
-        } catch (const std::exception& error) {
+        } catch (const exception& error) {
             report_.items.push_back({current_, target, Result::Failed,
                                      std::string("Copy published, source removal incomplete: ") + error.what()});
         }
     }
 
     void stream(const Node& node, const Path& target, const FileStamp& parent,
-                const std::optional<FileStamp>& existing) {
+                const optional<FileStamp>& existing) {
         const auto before = progress_.transferred;
+
         for (unsigned retry = 0; retry <= copyRetryLimit; ++retry) {
             check();
             progress_.retry = retry;
             progress_.verification.reset();
             progress_.transferred = before;
             control_.progress(progress_);
-            if (streamAttempt(node, target, parent, existing))
+            if (streamAttempt(node, target, parent, existing)) {
                 return;
+            }
         }
+
         progress_.verification.reset();
         progress_.transferred = before;
         control_.progress(progress_);
-        throw std::runtime_error("SHA-256 verification failed after " +
+        throw runtime_error("SHA-256 verification failed after " +
                                  std::to_string(copyRetryLimit + 1) + " attempts");
     }
 
     void checkPaths(const Node& node, const Path& target, const FileStamp& parent,
-                    const std::optional<FileStamp>& existing) {
+                    const optional<FileStamp>& existing) {
         unchanged(parent, native::directory(target.parent_path()));
+
         if (archive_) {
             archive_->recheck();
         } else {
@@ -663,90 +797,119 @@ private:
             native::directory(node.source.parent_path());
             unchanged(node.stamp, native::required(node.source));
         }
-        if (native::inspect(target) != existing)
-            throw std::runtime_error("Destination changed during transfer. Review it before retrying.");
+
+        if (native::inspect(target) != existing) {
+            throw runtime_error("Destination changed during transfer. Review it before retrying.");
+        }
     }
 
     bool streamAttempt(const Node& node, const Path& target, const FileStamp& parent,
-                       const std::optional<FileStamp>& existing) {
+                       const optional<FileStamp>& existing) {
         check();
         checkPaths(node, target, parent, existing);
-        std::optional<QCryptographicHash> sourceHash;
-        if (archive_ || plan_.verify || plan_.operation == Operation::Move)
+        optional<QCryptographicHash> sourceHash;
+
+        if (archive_ || plan_.verify || (plan_.operation == Operation::Move)) {
             sourceHash.emplace(QCryptographicHash::Sha256);
-        std::optional<native::File> input;
+        }
+
+        optional<File> input;
+
         if (archive_) {
             archive_->select(*node.archiveOrdinal);
         } else {
-            input.emplace(node.source, native::File::Mode::Read);
+            input.emplace(node.source, File::Mode::Read);
             unchanged(node.stamp, input->stamp());
         }
+
         native::StagedFile stage(target.parent_path());
-        std::uintmax_t count = 0;
+        uintmax_t count = 0;
+
         for (;;) {
             check();
             const auto size = archive_ ? archive_->read(buffer_) : input->read(buffer_);
-            if (!size)
+            if (!size) {
                 break;
-            if (size > node.stamp.size - count)
-                throw std::runtime_error("Source grew during the copy");
-            if (sourceHash)
+            }
+            if (size > node.stamp.size - count) {
+                throw runtime_error("Source grew during the copy");
+            }
+            if (sourceHash) {
                 sourceHash->addData(QByteArrayView(buffer_.data(), static_cast<qsizetype>(size)));
+            }
             stage.file.write({buffer_.data(), size});
             count += size;
             progress_.transferred += size;
             control_.progress(progress_);
         }
-        if (count != node.stamp.size)
-            throw std::runtime_error("Source ended before its expected size");
+
+        if (count != node.stamp.size) {
+            throw runtime_error("Source ended before its expected size");
+        }
+
         if (input) {
             unchanged(node.stamp, input->stamp());
             input->close();
         }
+
         stage.file.flush();
         stage.file.close();
         check();
         checkPaths(node, target, parent, existing);
+
         if (sourceHash) {
             // Publish verification progress before opening the staged file for read-back.
             progress_.verification = VerificationProgress{0, count};
             control_.progress(progress_);
         }
+
         const auto staged = native::required(stage.path);
-        if (!stage.identity.sameObject(staged) || staged.size != count)
-            throw std::runtime_error("Staging file changed during transfer");
-        if (sourceHash && !verify(stage.path, staged, sourceHash->result()))
+
+        if (!stage.identity.sameObject(staged) || (staged.size != count)) {
+            throw runtime_error("Staging file changed during transfer");
+        }
+
+        if (sourceHash && !verify(stage.path, staged, sourceHash->result())) {
             return false;
+        }
+
         check();
         unchanged(staged, native::required(stage.path));
         checkPaths(node, target, parent, existing);
         native::publish(stage.path, target, existing.has_value());
         outputs_.insert(key(staged));
-        if (plan_.operation == Operation::Move)
+
+        if (plan_.operation == Operation::Move) {
             verifiedOutputs_.emplace(target, staged);
+        }
+
         return true;
     }
 
     bool verify(const Path& path, const FileStamp& staged, const QByteArray& expected) {
         check();
-        native::File input(path, native::File::Mode::Read);
+        File input(path, File::Mode::Read);
         unchanged(staged, input.stamp());
         QCryptographicHash hash(QCryptographicHash::Sha256);
         auto& status = *progress_.verification;
+
         for (;;) {
             check();
             const auto size = input.read(buffer_);
-            if (!size)
+            if (!size) {
                 break;
-            if (size > status.total - status.checked)
-                throw std::runtime_error("Staging file grew during verification");
+            }
+            if (size > status.total - status.checked) {
+                throw runtime_error("Staging file grew during verification");
+            }
             hash.addData(QByteArrayView(buffer_.data(), static_cast<qsizetype>(size)));
             status.checked += size;
             control_.progress(progress_);
         }
+
         unchanged(staged, input.stamp());
         input.close();
-        return status.checked == status.total && hash.result() == expected;
+        return (status.checked == status.total) && (hash.result() == expected);
     }
 };
 }

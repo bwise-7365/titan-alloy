@@ -14,43 +14,52 @@
 #include <QVBoxLayout>
 #include <algorithm>
 
+using qdc::domain::Path;
+
 namespace qdc::ui {
 namespace {
 QString hexDump(QByteArrayView data) {
     constexpr qsizetype limit = 16 * 1024;
     QString result;
+
     for (qsizetype row = 0; row < std::min(limit, data.size()); row += 16) {
         auto hex = QString::number(row, 16).rightJustified(8, '0') + "  ";
         QString ascii;
-        for (qsizetype col = 0; col < 16 && row + col < data.size(); ++col) {
+        for (qsizetype col = 0; (col < 16) && (row + col < data.size()); ++col) {
             const auto byte = static_cast<unsigned char>(data[row + col]);
             hex += QString::number(byte, 16).rightJustified(2, '0') + ' ';
-            ascii += byte >= 32 && byte < 127 ? QChar(byte) : QChar('.');
+            ascii += (byte >= 32) && (byte < 127) ? QChar(byte) : QChar('.');
         }
         result += hex.leftJustified(60, ' ') + ascii + '\n';
     }
-    if (data.size() > limit)
+
+    if (data.size() > limit) {
         result += QObject::tr("Hex preview limited to 16 KiB.");
+    }
+
     return result;
 }
 
 class DocumentWindow final : public QDialog {
 public:
-    DocumentWindow(QWidget* parent, app::IFileTasks& tasks, std::vector<domain::Path> paths,
-                   bool preview, bool create, std::function<void(const domain::Path&)> saved = {})
+    DocumentWindow(QWidget* parent, app::IFileTasks& tasks, std::vector<Path> paths,
+                   bool preview, bool create, std::function<void(const Path&)> saved = {})
         : QDialog(parent), tasks_(tasks), paths_(std::move(paths)), saved_(std::move(saved)),
           preview_(preview), create_(create) {
         setObjectName(preview_ ? "filePreview" : "fileEditor");
         setAttribute(Qt::WA_DeleteOnClose);
         resize(fontMetrics().height() * 55, fontMetrics().height() * 31);
         auto* layout = new QVBoxLayout(this);
+
         if (paths_.size() > 1) {
             auto* files = new QComboBox;
-            for (const auto& path : paths_)
+            for (const auto& path : paths_) {
                 files->addItem(displayPath(path.filename()));
+            }
             layout->addWidget(files);
             connect(files, &QComboBox::currentIndexChanged, this, [this](int index) { load(index); });
         }
+
         status_ = new QLabel;
         status_->setTextFormat(Qt::PlainText);
         status_->setWordWrap(true);
@@ -64,6 +73,7 @@ public:
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
         layout->addWidget(buttons);
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+
         if (preview_) {
             hex_ = buttons->addButton(tr("Hex"), QDialogButtonBox::ActionRole);
             hex_->setCheckable(true);
@@ -75,6 +85,7 @@ public:
             save_->setEnabled(false);
             connect(save_, &QPushButton::clicked, this, [this] { save(); });
         }
+
         load(0);
     }
 
@@ -88,6 +99,7 @@ protected:
             event->ignore();
             return;
         }
+
         if (!preview_ && content_->document()->isModified()) {
             const auto choice = QMessageBox::warning(this, tr("Unsaved changes"),
                 tr("Save your changes before closing?"),
@@ -103,6 +115,7 @@ protected:
                 return;
             }
         }
+
         event->accept();
         hide();
         deleteLater();
@@ -110,8 +123,8 @@ protected:
 
 private:
     app::IFileTasks& tasks_;
-    std::vector<domain::Path> paths_;
-    std::function<void(const domain::Path&)> saved_;
+    std::vector<Path> paths_;
+    std::function<void(const Path&)> saved_;
     bool preview_, create_;
     bool saving_ = false, closeOnSave_ = false, textValid_ = false, bom_ = false, crlf_ = false;
     QLabel* status_{};
@@ -131,12 +144,15 @@ private:
         stop_.request_stop();
         stop_ = tasks_.submit(app::ReadDocument{paths_[index], preview_, create_},
             [guard = QPointer(this), revision = ++revision_](app::FileReply reply) {
-                if (!guard || revision != guard->revision_)
+                if (!guard || (revision != guard->revision_)) {
                     return;
-                if (auto* doc = std::get_if<app::Document>(&reply))
+                }
+                if (auto* doc = std::get_if<app::Document>(&reply)) {
                     guard->loaded(std::move(*doc));
-                else if (auto* message = std::get_if<std::string>(&reply))
+                }
+                else if (auto* message = std::get_if<std::string>(&reply)) {
                     guard->status_->setText(QString::fromLocal8Bit(message->c_str()));
+                }
             });
     }
 
@@ -144,23 +160,29 @@ private:
         document_ = std::move(doc);
         auto bytes = QByteArrayView(document_->bytes.data(), document_->bytes.size());
         bom_ = bytes.startsWith(QByteArrayView("\xef\xbb\xbf", 3));
-        if (bom_)
+
+        if (bom_) {
             bytes = bytes.sliced(3);
+        }
+
         QStringDecoder decoder(QStringDecoder::Utf8, document_->truncated
             ? QStringConverter::Flag::Default : QStringConverter::Flag::Stateless);
         text_ = decoder.decode(bytes);
         textValid_ = !decoder.hasError() && !bytes.contains('\0');
         crlf_ = text_.contains("\r\n");
+
         if (preview_) {
             hex_->setEnabled(textValid_);
             hex_->setChecked(!textValid_);
             render();
             return;
         }
+
         if (!textValid_) {
             status_->setText(tr("The built-in editor supports UTF-8 text. Use View for hex."));
             return;
         }
+
         status_->setText(displayPath(document_->path));
         content_->setPlainText(text_);
         content_->document()->setModified(false);
@@ -170,41 +192,57 @@ private:
     }
 
     void render() {
-        if (!document_)
+        if (!document_) {
             return;
+        }
+
         const auto format = hex_->isChecked() ? tr("Hex") : tr("UTF-8");
         auto label = format + " · " + displayPath(document_->path);
-        if (document_->truncated)
+
+        if (document_->truncated) {
             label += tr(" · First 256 KiB");
+        }
+
         status_->setText(label);
         content_->setPlainText(hex_->isChecked()
             ? hexDump(QByteArrayView(document_->bytes.data(), document_->bytes.size())) : text_);
     }
 
     void save() {
-        if (!document_ || !textValid_ || saving_)
+        if (!document_ || !textValid_ || saving_) {
             return;
+        }
+
         auto text = content_->toPlainText();
-        if (crlf_)
+
+        if (crlf_) {
             text.replace("\n", "\r\n");
+        }
+
         auto bytes = text.toUtf8();
-        if (bom_)
+
+        if (bom_) {
             bytes.prepend("\xef\xbb\xbf");
+        }
+
         if (bytes.size() > static_cast<qsizetype>(app::editorLimit)) {
             status_->setText(tr("The document exceeds 4 MiB."));
             closeOnSave_ = false;
             return;
         }
+
         saving_ = true;
         save_->setEnabled(false);
         content_->setReadOnly(true);
         status_->setText(tr("Saving…"));
+
         // The snapshot sent to the worker only needs identity and completeness.
         app::Document snapshot{document_->path, document_->parent, document_->stamp, {}, document_->truncated};
         stop_ = tasks_.submit(app::SaveDocument{std::move(snapshot), bytes.toStdString()},
             [guard = QPointer(this)](app::FileReply reply) {
-                if (!guard)
+                if (!guard) {
                     return;
+                }
                 auto& editor = *guard;
                 editor.saving_ = false;
                 editor.save_->setEnabled(true);
@@ -213,10 +251,12 @@ private:
                     editor.document_ = std::move(*doc);
                     editor.status_->setText(QObject::tr("Saved %1").arg(displayPath(editor.document_->path)));
                     editor.content_->document()->setModified(false);
-                    if (editor.saved_)
+                    if (editor.saved_) {
                         editor.saved_(editor.document_->path);
-                    if (editor.closeOnSave_)
+                    }
+                    if (editor.closeOnSave_) {
                         editor.close();
+                    }
                 } else if (auto* message = std::get_if<std::string>(&reply)) {
                     editor.status_->setText(QString::fromLocal8Bit(message->c_str()));
                 }
@@ -226,21 +266,24 @@ private:
 };
 }
 
-void previewFiles(QWidget* parent, app::IFileTasks& tasks, const std::vector<domain::Path>& paths) {
-    if (!paths.empty())
+void previewFiles(QWidget* parent, app::IFileTasks& tasks, const std::vector<Path>& paths) {
+    if (!paths.empty()) {
         (new DocumentWindow(parent, tasks, paths, true, false))->show();
+    }
 }
 
-void editFile(QWidget* parent, app::IFileTasks& tasks, const domain::Path& path, bool create,
-              std::function<void(const domain::Path&)> saved) {
+void editFile(QWidget* parent, app::IFileTasks& tasks, const Path& path, bool create,
+              std::function<void(const Path&)> saved) {
     (new DocumentWindow(parent, tasks, {path}, false, create, std::move(saved)))->show();
 }
 
 bool closeDocumentWindows(QWidget* owner) {
     for (auto* dialog : owner->findChildren<QDialog*>("fileEditor")) {
-        if (dialog->isVisible() && !dialog->close())
+        if (dialog->isVisible() && !dialog->close()) {
             return false;
+        }
     }
+
     return true;
 }
 } // namespace qdc::ui

@@ -15,6 +15,7 @@
 
 using namespace qdc;
 using app::Side;
+using std::size_t;
 
 namespace {
 struct SlowReader final : app::IDirectoryReader {
@@ -22,8 +23,11 @@ struct SlowReader final : app::IDirectoryReader {
     mutable QSemaphore stopped;
     app::ListResult list(const domain::Location&, std::stop_token token) const override {
         started.release();
-        while (!token.stop_requested())
+
+        while (!token.stop_requested()) {
             QThread::msleep(1);
+        }
+
         stopped.release();
         return app::Cancelled{};
     }
@@ -35,7 +39,7 @@ domain::Location location(const QString& name) {
 
 bool writeFixture(const QString& path, const QByteArray& data) {
     QFile file(path);
-    return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+    return file.open(QIODevice::WriteOnly) && (file.write(data) == data.size());
 }
 
 QString cell(QTableView* table, int row, int column = 0) {
@@ -87,7 +91,7 @@ private slots:
         window.show();
         window.activateWindow();
         const auto& tab = state.tab(Side::Left);
-        QTRY_VERIFY(tab.location == initial && state.tab(Side::Right).location == other);
+        QTRY_VERIFY((tab.location == initial) && (state.tab(Side::Right).location == other));
         QTRY_VERIFY(left->hasFocus());
         QVERIFY(resets.count() > 0);
         QCOMPARE(proxy->columnCount(), 5);
@@ -116,27 +120,28 @@ private slots:
         QTest::keyClick(left, Qt::Key_Space);
         QVERIFY(tab.selection.cursor == "b.txt");
         QVERIFY(markUpdates.count() >= 2);
-        QCOMPARE(tab.selection.marks.size(), std::size_t{2});
+        QCOMPARE(tab.selection.marks.size(), size_t{2});
         QVERIFY(totals->text().contains("2 / 4 files"));
         QVERIFY(totals->text().contains("0 / 1 folders"));
         QVERIFY(totals->text().contains("13 / 16 bytes"));
         QTest::keyClick(left, Qt::Key_Tab);
-        QVERIFY(right->hasFocus() && state.active() == Side::Right);
+        QVERIFY(right->hasFocus() && (state.active() == Side::Right));
         QVERIFY(state.tab(Side::Right).selection.marks.empty());
         QTest::keyClick(right, Qt::Key_Tab);
-        QVERIFY(left->hasFocus() && state.active() == Side::Left);
+        QVERIFY(left->hasFocus() && (state.active() == Side::Left));
         const auto proposed = state.proposeCopy();
-        QVERIFY(proposed && proposed->destination == other);
-        QVERIFY(proposed->items.size() == 2 && proposed->items[0].name == "a.txt" &&
-                proposed->items[1].name == "b.txt");
+        QVERIFY(proposed && (proposed->destination == other));
+        QVERIFY((proposed->items.size() == 2) && (proposed->items[0].name == "a.txt") &&
+                (proposed->items[1].name == "b.txt"));
         for (const auto* name : {"Copy", "Move/Rename", "Directory", "Delete", "Terminal"}) {
             auto* action = window.findChild<QAction*>(name);
             QVERIFY(action && !action->isEnabled());
         }
         QTest::keyClick(left, Qt::Key_F5);
         QVERIFY(QDir(tree.filePath("right")).isEmpty());
-        if (qEnvironmentVariableIsSet("QDC_TEST_SCREENSHOT"))
+        if (qEnvironmentVariableIsSet("QDC_TEST_SCREENSHOT")) {
             QVERIFY(window.grab().save(qEnvironmentVariable("QDC_TEST_SCREENSHOT")));
+        }
 
         left->sortByColumn(2, Qt::DescendingOrder);
         QCOMPARE(cell(left, 0), "..");
@@ -151,18 +156,18 @@ private slots:
         QTest::keyClick(left, Qt::Key_R, Qt::ControlModifier);
         QTRY_VERIFY(!tab.pending);
         QVERIFY(tab.selection.cursor == "b.txt");
-        QCOMPARE(tab.selection.marks.size(), std::size_t{2});
+        QCOMPARE(tab.selection.marks.size(), size_t{2});
 
         QTest::keyClick(left, Qt::Key_L, Qt::ControlModifier);
         QVERIFY(editor->hasFocus());
         QTest::keyClick(editor, Qt::Key_A, Qt::ControlModifier);
         QTest::keyClick(editor, Qt::Key_Delete);
         QVERIFY(editor->text().isEmpty());
-        QCOMPARE(tab.selection.marks.size(), std::size_t{2});
+        QCOMPARE(tab.selection.marks.size(), size_t{2});
         editor->setText(tree.filePath("missing"));
         QTest::keyClick(editor, Qt::Key_Return);
         QTRY_VERIFY(tab.error.has_value());
-        QVERIFY(tab.location == initial && notice->text().contains("missing"));
+        QVERIFY((tab.location == initial) && notice->text().contains("missing"));
         QCOMPARE(proxy->rowCount(), 6);
         QVERIFY(left->hasFocus());
         QTest::keyClick(left, Qt::Key_L, Qt::ControlModifier);
@@ -176,9 +181,9 @@ private slots:
         click(1, Qt::NoModifier);
         QVERIFY(tab.selection.marks.empty());
         click(3, Qt::ControlModifier);
-        QCOMPARE(tab.selection.marks.size(), std::size_t{2});
+        QCOMPARE(tab.selection.marks.size(), size_t{2});
         click(0, Qt::ShiftModifier);
-        QCOMPARE(tab.selection.marks.size(), std::size_t{3});
+        QCOMPARE(tab.selection.marks.size(), size_t{3});
         QVERIFY(!tab.selection.marks.contains(".."));
         QTest::mouseClick(right->viewport(), Qt::LeftButton);
         QCOMPARE(state.active(), Side::Right);
@@ -190,9 +195,9 @@ private slots:
         QTest::keyClick(rightPath, Qt::Key_Return);
         const auto& otherTab = state.tab(Side::Right);
         QTRY_VERIFY(otherTab.location == initial);
-        QCOMPARE(otherTab.selection.marks.size(), std::size_t{0});
+        QCOMPARE(otherTab.selection.marks.size(), size_t{0});
         QTest::keyClick(right, Qt::Key_A, Qt::ControlModifier);
-        QCOMPARE(otherTab.selection.marks.size(), std::size_t{5});
+        QCOMPARE(otherTab.selection.marks.size(), size_t{5});
         QTest::keyClick(right, Qt::Key_Minus, Qt::ControlModifier | Qt::KeypadModifier);
         QVERIFY(otherTab.selection.marks.empty());
         const auto folder = right->visualRect(right->model()->index(1, 0)).center();
@@ -206,7 +211,7 @@ private slots:
         QTRY_VERIFY(otherTab.location == sub);
         QTest::keyClick(right, Qt::Key_PageUp, Qt::ControlModifier);
         QTRY_VERIFY(otherTab.location == initial);
-        QVERIFY(tab.location == initial && tab.selection.marks.size() == 3);
+        QVERIFY((tab.location == initial) && (tab.selection.marks.size() == 3));
         QCOMPARE(QDir::currentPath(), cwd);
     }
 

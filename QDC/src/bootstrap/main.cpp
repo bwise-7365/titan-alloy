@@ -26,8 +26,9 @@ int main(int argc, char** argv) {
     // Supply Qt with the hand-aligned frame for each common Windows icon size.
     appIcon.addFile(QStringLiteral(":/qdc/qdc.ico"));
 #endif
-    if (appIcon.isNull())
+    if (appIcon.isNull()) {
         appIcon.addFile(QStringLiteral(":/qdc/qdc.png"));
+    }
     QApplication::setWindowIcon(appIcon);
 
     QCommandLineParser parser;
@@ -43,8 +44,9 @@ int main(int argc, char** argv) {
     auto session = config.isEmpty() ? qdc::app::Session{} : store.load();
     auto start = [&](qdc::app::Side side, const QString& option) {
         std::optional<qdc::domain::Location> path;
-        if (parser.isSet(option))
+        if (parser.isSet(option)) {
             path = qdc::domain::localPath(QDir(parser.value(option)).filesystemAbsolutePath());
+        }
         session.setStart(side, qdc::domain::localPath(QDir::home().filesystemPath()), path);
     };
     start(qdc::app::Side::Left, "left");
@@ -65,8 +67,9 @@ int main(int argc, char** argv) {
                               [&](const auto& settings) { return !config.isEmpty() && store.savePreferences(settings); });
     qdc::platform::DriveMonitor drives([&](const auto& list) { window.setDrives(list); });
     QObject::connect(&application, &QCoreApplication::aboutToQuit, &window, [&] {
-        if (config.isEmpty() || !store.save(window.session()))
+        if (config.isEmpty() || !store.save(window.session())) {
             qWarning("Could not save the QDC session");
+        }
     });
     window.show();
     return application.exec();

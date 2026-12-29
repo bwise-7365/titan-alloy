@@ -6,6 +6,8 @@
 #include <array>
 #include <stdexcept>
 
+using std::runtime_error;
+
 namespace qdc::local {
 namespace {
 using namespace app;
@@ -16,8 +18,9 @@ constexpr std::size_t comparisonResultLimit = 25000;
 constexpr unsigned comparisonDepthLimit = 128;
 
 ComparedEntry presence(const Entry* entry) {
-    if (!entry)
+    if (!entry) {
         return ComparedEntry::Missing;
+    }
     return entry->hidden ? ComparedEntry::Hidden : ComparedEntry::Visible;
 }
 
@@ -26,7 +29,7 @@ Difference missingSide(const Entry* left) {
 }
 
 bool unsupported(const Entry* entry) {
-    return entry && (entry->link || (entry->kind != Kind::File && entry->kind != Kind::Directory));
+    return entry && (entry->link || ((entry->kind != Kind::File) && (entry->kind != Kind::Directory)));
 }
 
 class DirectoryComparison {
@@ -35,8 +38,10 @@ public:
         : request_(request), stop_(stop), buffer_(request.sha256 ? 256 * 1024 : 0) {}
 
     ComparisonResults run() {
-        if (!request_.left.local() || !request_.right.local())
-            throw std::runtime_error("Choose two local folders to compare");
+        if (!request_.left.local() || !request_.right.local()) {
+            throw runtime_error("Choose two local folders to compare");
+        }
+
         Entry left, right;
         left.kind = right.kind = Kind::Directory;
         left.stamp = native::directory(request_.left.path);
@@ -55,8 +60,9 @@ private:
     std::vector<char> buffer_;
 
     void check() const {
-        if (stop_.stop_requested())
+        if (stop_.stop_requested()) {
             throw Cancelled{};
+        }
     }
 
     void add(const Path& relative, Difference reason, const Entry* left, const Entry* right,
@@ -65,6 +71,7 @@ private:
             result_.limited = true;
             return;
         }
+
         result_.differences.push_back({relative, reason, presence(left), presence(right), std::move(detail)});
     }
 
@@ -72,22 +79,27 @@ private:
         check();
         const auto& root = side == 0 ? request_.left : request_.right;
         const auto location = relative.empty() ? root : localPath(root.path / relative);
+
         try {
-            if (std::ranges::any_of(ancestors_[side], [&](const auto& parent) { return parent.sameObject(expected); }))
-                throw std::runtime_error("Repeated ancestor directory");
-            if (native::directory(location.path) != expected)
-                throw std::runtime_error("Folder changed before it could be listed");
+            if (std::ranges::any_of(ancestors_[side], [&](const auto& parent) { return parent.sameObject(expected); })) {
+                throw runtime_error("Repeated ancestor directory");
+            }
+            if (native::directory(location.path) != expected) {
+                throw runtime_error("Folder changed before it could be listed");
+            }
             auto reply = reader_.list(location, stop_);
             check();
-            if (const auto* error = std::get_if<FileError>(&reply))
-                throw std::runtime_error(error->detail.empty() ? error->code.message() : error->detail);
-            if (native::directory(location.path) != expected)
-                throw std::runtime_error("Folder changed while it was being listed");
+            if (const auto* error = std::get_if<FileError>(&reply)) {
+                throw runtime_error(error->detail.empty() ? error->code.message() : error->detail);
+            }
+            if (native::directory(location.path) != expected) {
+                throw runtime_error("Folder changed while it was being listed");
+            }
             auto entries = std::get<Listing>(std::move(reply));
             std::ranges::sort(entries, {}, &Entry::name);
             return entries;
         } catch (const std::exception& error) {
-            throw std::runtime_error(std::string(side == 0 ? "Left folder could not be read. " :
+            throw runtime_error(std::string(side == 0 ? "Left folder could not be read. " :
                                                              "Right folder could not be read. ") + error.what());
         }
     }
@@ -99,30 +111,36 @@ private:
         }
         Listing leftEntries, rightEntries;
         try {
-            if (left)
+            if (left) {
                 leftEntries = list(0, relative, *left->stamp);
-            if (right)
+            }
+            if (right) {
                 rightEntries = list(1, relative, *right->stamp);
+            }
         } catch (const std::exception& error) {
-            if (relative.empty())
+            if (relative.empty()) {
                 throw;
+            }
             add(relative, Difference::Unavailable, left, right, error.what());
             return; // An incomplete listing cannot establish that the other side is missing entries.
         }
 
-        if (!left || !right)
+        if (!left || !right) {
             add(relative, missingSide(left), left, right);
-        if (left)
+        }
+        if (left) {
             ancestors_[0].push_back(*left->stamp);
-        if (right)
+        }
+        if (right) {
             ancestors_[1].push_back(*right->stamp);
+        }
         auto li = leftEntries.begin();
         auto ri = rightEntries.begin();
-        while (!result_.limited && (li != leftEntries.end() || ri != rightEntries.end())) {
-            if (ri == rightEntries.end() || (li != leftEntries.end() && li->name < ri->name)) {
+        while (!result_.limited && ((li != leftEntries.end()) || (ri != rightEntries.end()))) {
+            if ((ri == rightEntries.end()) || ((li != leftEntries.end()) && (li->name < ri->name))) {
                 entry(relative / li->name, &*li, nullptr, depth + 1);
                 ++li;
-            } else if (li == leftEntries.end() || ri->name < li->name) {
+            } else if ((li == leftEntries.end()) || (ri->name < li->name)) {
                 entry(relative / ri->name, nullptr, &*ri, depth + 1);
                 ++ri;
             } else {
@@ -131,23 +149,27 @@ private:
                 ++ri;
             }
         }
-        if (right)
+        if (right) {
             ancestors_[1].pop_back();
-        if (left)
+        }
+        if (left) {
             ancestors_[0].pop_back();
+        }
     }
 
     void entry(const Path& relative, const Entry* left, const Entry* right, unsigned depth) {
         check();
+
         if (examined_++ == comparisonEntryLimit) {
             result_.limited = true;
             return;
         }
+
         if (unsupported(left) || unsupported(right)) {
             add(relative, Difference::Unavailable, left, right, "Link or special entry skipped");
         } else if ((left && !left->stamp) || (right && !right->stamp)) {
             add(relative, Difference::Unavailable, left, right, "Cannot read entry metadata");
-        } else if (left && right && left->kind != right->kind) {
+        } else if (left && right && (left->kind != right->kind)) {
             add(relative, Difference::Type, left, right);
         } else if ((left ? left : right)->kind == Kind::Directory) {
             folders(relative, left, right, depth);
@@ -164,10 +186,12 @@ private:
             return;
         }
         if (!request_.sha256) {
-            if (left.stamp->written != right.stamp->written)
+            if (left.stamp->written != right.stamp->written) {
                 add(relative, Difference::Modified, &left, &right);
-            else
+            }
+            else {
                 ++result_.matchingFiles;
+            }
             return;
         }
 
@@ -180,12 +204,15 @@ private:
                 const auto rightHash = digest(rightPath, *right.stamp);
                 different = leftHash != rightHash;
             }
-            if (native::required(leftPath) != *left.stamp || native::required(rightPath) != *right.stamp)
-                throw std::runtime_error("A file changed during the comparison");
-            if (different)
+            if ((native::required(leftPath) != *left.stamp) || (native::required(rightPath) != *right.stamp)) {
+                throw runtime_error("A file changed during the comparison");
+            }
+            if (different) {
                 add(relative, Difference::Contents, &left, &right);
-            else
+            }
+            else {
                 ++result_.matchingFiles;
+            }
         } catch (const std::exception& error) {
             add(relative, Difference::Unavailable, &left, &right, error.what());
         }
@@ -195,22 +222,31 @@ private:
         check();
         native::directory(path.parent_path());
         native::File input(path, native::File::Mode::Read);
-        if (input.stamp() != expected)
-            throw std::runtime_error("A file changed before it could be read");
+
+        if (input.stamp() != expected) {
+            throw runtime_error("A file changed before it could be read");
+        }
+
         QCryptographicHash hash(QCryptographicHash::Sha256);
         auto remaining = expected.size;
+
         for (;;) {
             check();
             const auto size = input.read(buffer_);
-            if (size == 0)
+            if (size == 0) {
                 break;
-            if (size > remaining)
-                throw std::runtime_error("A file grew during the comparison");
+            }
+            if (size > remaining) {
+                throw runtime_error("A file grew during the comparison");
+            }
             hash.addData(QByteArrayView(buffer_.data(), static_cast<qsizetype>(size)));
             remaining -= size;
         }
-        if (remaining != 0 || input.stamp() != expected || native::required(path) != expected)
-            throw std::runtime_error("A file changed during the comparison");
+
+        if ((remaining != 0) || (input.stamp() != expected) || (native::required(path) != expected)) {
+            throw runtime_error("A file changed during the comparison");
+        }
+
         return hash.result();
     }
 };

@@ -14,8 +14,11 @@ QString name(const domain::Path& path) { return QFile(path).fileName(); }
 #ifdef _WIN32
 bool console(const QStringList& args, const domain::Location& folder) {
     const auto root = qEnvironmentVariable("SystemRoot");
-    if (root.isEmpty())
+
+    if (root.isEmpty()) {
         return false;
+    }
+
     QProcess process;
     process.setProgram(root + "/System32/WindowsPowerShell/v1.0/powershell.exe");
     process.setArguments(args);
@@ -31,24 +34,29 @@ QString encodedCommand(const std::string& input) {
     auto text = QString::fromStdString(input);
     QByteArray bytes;
     bytes.reserve(text.size() * 2);
+
     for (const auto ch : text) {
         const auto unit = ch.unicode();
         bytes.append(static_cast<char>(unit & 255));
         bytes.append(static_cast<char>(unit >> 8));
     }
+
     return QString::fromLatin1(bytes.toBase64());
 }
 #else
 bool console(const QStringList& command, const domain::Location& folder) {
     for (const auto candidate : {"x-terminal-emulator", "konsole", "xterm"}) {
         const auto executable = QStandardPaths::findExecutable(candidate);
-        if (executable.isEmpty())
+        if (executable.isEmpty()) {
             continue;
+        }
         auto args = command;
-        if (!args.empty())
+        if (!args.empty()) {
             args.prepend("-e");
+        }
         return QProcess::startDetached(executable, args, name(folder.path));
     }
+
     return false;
 }
 #endif
@@ -84,6 +92,7 @@ bool Launcher::command(const domain::Location& folder, const std::string& text) 
 #ifdef _WIN32
     return console({"-NoLogo", "-NoProfile", "-NoExit", "-EncodedCommand", encodedCommand(text)}, folder);
 #else
+
     // Pass the command and its arguments separately to the terminal. Keep its
     // output available until the user closes the terminal or presses Enter.
     return console({"/bin/sh", "-c",

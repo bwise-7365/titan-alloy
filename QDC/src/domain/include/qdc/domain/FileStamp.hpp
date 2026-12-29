@@ -14,7 +14,7 @@ struct FileStamp {
     std::uint64_t size;
     std::uint64_t written;
     bool sameObject(const FileStamp& other) const {
-        return volume == other.volume && index == other.index && kind == other.kind;
+        return (volume == other.volume) && (index == other.index) && (kind == other.kind);
     }
     bool operator==(const FileStamp&) const = default;
 };

@@ -29,7 +29,7 @@ domain::Location folder(const QString& path) {
 
 bool put(const QString& path, QByteArray bytes) {
     QFile file(path);
-    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+    return file.open(QIODevice::WriteOnly) && (file.write(bytes) == bytes.size());
 }
 
 struct Fixture {
@@ -50,7 +50,7 @@ struct Fixture {
             && put(temp.filePath("one/zeta.cpp"), "333");
     }
     bool ready() {
-        return state.tab(left).location == a && state.tab(right).location == b;
+        return (state.tab(left).location == a) && (state.tab(right).location == b);
     }
 };
 
@@ -106,14 +106,14 @@ private slots:
         mask(table, Qt::Key_Plus, "*.txt");
         QCOMPARE(tab.selection.marks.size(), std::size_t{2});
         mask(table, Qt::Key_Minus, "a?pha.*");
-        QVERIFY(tab.selection.marks.size() == 1 && tab.selection.marks.contains("Beta.TXT"));
+        QVERIFY((tab.selection.marks.size() == 1) && tab.selection.marks.contains("Beta.TXT"));
         QTest::keyClick(table, Qt::Key_Asterisk, Qt::KeypadModifier);
         QCOMPARE(tab.selection.marks.size(), std::size_t{3});
         QVERIFY(!tab.selection.marks.contains(".."));
         QTest::keyClick(table, Qt::Key_Asterisk, Qt::KeypadModifier);
         QTest::keyClick(table, Qt::Key_F6, Qt::ControlModifier);
         QTest::keyClick(table, Qt::Key_F6, Qt::ControlModifier);
-        QVERIFY(tab.view.descending && tab.view.sortColumn == 2);
+        QVERIFY(tab.view.descending && (tab.view.sortColumn == 2));
         QCOMPARE(table->currentIndex().row(), 2);
         QTest::keyClick(table, Qt::Key_F, Qt::ControlModifier);
         QVERIFY(filter->hasFocus());
@@ -164,7 +164,7 @@ private slots:
         QTest::keyClick(table, Qt::Key_Tab);
         QVERIFY(other->hasFocus() && prompt->text().contains("two"));
         QTest::keyClick(other, Qt::Key_U, Qt::ControlModifier);
-        QVERIFY(f.state.tab(right).location == f.sub && f.state.tab(left).location == f.b);
+        QVERIFY((f.state.tab(right).location == f.sub) && (f.state.tab(left).location == f.b));
         QVERIFY(prompt->text().contains("sub"));
         QTest::keyClick(other, Qt::Key_Z, Qt::AltModifier);
         QTRY_VERIFY(f.state.tab(left).location == f.sub);
@@ -175,7 +175,7 @@ private slots:
         QTRY_VERIFY(f.state.tab(left).location == f.b);
         QTest::keyClick(table, Qt::Key_W, Qt::ControlModifier);
         QCOMPARE(tabs->count(), 1);
-        QTRY_VERIFY(f.state.tab(left).location == f.a && !f.state.tab(left).pending);
+        QTRY_VERIFY((f.state.tab(left).location == f.a) && !f.state.tab(left).pending);
         QTest::keyClick(table, Qt::Key_W, Qt::ControlModifier);
         QCOMPARE(tabs->count(), 1);
     }
@@ -188,7 +188,7 @@ private slots:
         window.activateWindow();
         auto* table = window.findChild<QTableView*>("leftTable");
         auto* crumbs = window.findChild<QLabel*>("leftCrumbs");
-        QTRY_VERIFY(f.state.tab(left).location == f.sub && table->hasFocus());
+        QTRY_VERIFY((f.state.tab(left).location == f.sub) && table->hasFocus());
         QVERIFY(crumbs->text().contains("one"));
         emit crumbs->linkActivated("1");
         QTRY_VERIFY(f.state.tab(left).location == f.a);
@@ -199,11 +199,11 @@ private slots:
         hotlist->actions().front()->trigger();
         hotlist->close();
         resumeWindow(table);
-        QVERIFY(f.state.hotlist.size() == 1 && f.state.hotlist.front() == f.a);
+        QVERIFY((f.state.hotlist.size() == 1) && (f.state.hotlist.front() == f.a));
         QTRY_VERIFY(table->hasFocus());
         QTest::keyClick(table, Qt::Key_H, Qt::ControlModifier);
         auto* history = window.findChild<QMenu*>("leftHistory");
-        QVERIFY(history && history->actions().size() == 2);
+        QVERIFY(history && (history->actions().size() == 2));
         history->actions().last()->trigger();
         history->close();
         resumeWindow(table);
@@ -230,8 +230,11 @@ private slots:
     void scrollAndFiltersBelongToTabs() {
         Fixture f;
         QVERIFY(f.setup());
-        for (int i = 0; i < 100; ++i)
+
+        for (int i = 0; i < 100; ++i) {
             QVERIFY(put(f.temp.filePath(QString("one/sample%1").arg(i)), "x"));
+        }
+
         ui::MainWindow window(f.state, f.nav, f.a, f.b);
         window.show();
         window.activateWindow();
@@ -240,6 +243,7 @@ private slots:
         QTRY_VERIFY(f.ready() && table->hasFocus());
         QTRY_VERIFY(table->verticalScrollBar()->maximum() > 40);
         QTest::keyClick(table, Qt::Key_End);
+
         // Keep the cursor at the end but scroll the viewport independently.
         table->verticalScrollBar()->setValue(35);
         QTRY_COMPARE(table->rowAt(0), 35);
@@ -254,7 +258,7 @@ private slots:
         QCOMPARE(table->model()->rowCount(), 2);
         f.nav.selectTab(left, 0);
         QTRY_VERIFY(!f.state.tab(left).pending);
-        QVERIFY(!filter->isVisible() && f.state.tab(left).selection.cursor == cursor);
+        QVERIFY(!filter->isVisible() && (f.state.tab(left).selection.cursor == cursor));
         QTRY_COMPARE_WITH_TIMEOUT(table->verticalScrollBar()->value(), offset, 2000);
         QCOMPARE(table->rowAt(0), 35);
         f.nav.selectTab(left, 1);
@@ -263,7 +267,7 @@ private slots:
         QCOMPARE(table->model()->rowCount(), 2);
         const auto id = f.state.tab(left).id;
         f.nav.closeTab(left, 0);
-        QVERIFY(f.state.tab(left).id == id && filter->isVisible());
+        QVERIFY((f.state.tab(left).id == id) && filter->isVisible());
     }
 
     void watcher() {
@@ -275,9 +279,12 @@ private slots:
         QTRY_VERIFY(f.state.tab(left).listing && f.state.tab(right).listing);
         const auto& tab = f.state.tab(left);
         f.state.tab(left).selection.toggle("alpha.txt");
-        for (int i = 0; i < 4; ++i)
+
+        for (int i = 0; i < 4; ++i) {
             QVERIFY(put(f.temp.filePath(QString("one/file%1").arg(i)), "test"));
-        QTRY_VERIFY(tab.listing->size() == 9 && f.state.tab(right).listing->size() == 9);
+        }
+
+        QTRY_VERIFY((tab.listing->size() == 9) && (f.state.tab(right).listing->size() == 9));
         QVERIFY(tab.selection.marks.contains("alpha.txt"));
         f.nav.open(left, f.b);
         QTRY_VERIFY(tab.location == f.b);
@@ -288,7 +295,7 @@ private slots:
         QVERIFY(QDir(f.temp.path()).rmdir("two"));
         QTRY_VERIFY_WITH_TIMEOUT(tab.error.has_value(), 6000);
         QVERIFY(QDir(f.temp.path()).mkdir("two"));
-        QTRY_VERIFY_WITH_TIMEOUT(!tab.error && !tab.pending && tab.location == f.b, 7000);
+        QTRY_VERIFY_WITH_TIMEOUT(!tab.error && !tab.pending && (tab.location == f.b), 7000);
         QVERIFY(put(f.temp.filePath("two/after-recovery"), "ok"));
         QTRY_VERIFY(tab.listing->size() == 2);
     }
@@ -313,6 +320,7 @@ private slots:
             window.findChild<QSplitter*>()->setSizes({300, 500});
             QVERIFY(store.save(window.session()));
         }
+
         auto saved = store.load();
         QVERIFY(saved.recycleByDefault);
         saved.recycleByDefault = false;
@@ -320,9 +328,9 @@ private slots:
         QVERIFY(!store.load().recycleByDefault);
         QCOMPARE(saved.panes[0].selected, std::size_t{1});
         QCOMPARE(saved.panes[0].tabs.size(), std::size_t{2});
-        QVERIFY(saved.stacked && !saved.geometry.empty() && saved.split < 0.49);
+        QVERIFY(saved.stacked && !saved.geometry.empty() && (saved.split < 0.49));
         QCOMPARE(saved.panes[0].widths[1], 123);
-        QVERIFY(saved.hotlist.size() == 1 && saved.hotlist[0] == f.a);
+        QVERIFY((saved.hotlist.size() == 1) && (saved.hotlist[0] == f.a));
         saved.setStart(right, f.a);
         QVERIFY(saved.panes[1].tabs[0].location == f.b);
         saved.setStart(right, f.b, f.a);
@@ -330,7 +338,7 @@ private slots:
         app::Navigator nav(restored, f.reader, f.executor);
         ui::MainWindow window(restored, nav, saved);
         window.show();
-        QTRY_VERIFY(restored.tab(left).location == f.sub && restored.tab(right).location == f.a);
+        QTRY_VERIFY((restored.tab(left).location == f.sub) && (restored.tab(right).location == f.a));
         QVERIFY(!restored.pane(left).tabs.front().listing);
         QCOMPARE(restored.active(), right);
         QVERIFY(restored.tab(right).selection.marks.empty());
@@ -338,7 +346,7 @@ private slots:
         QCOMPARE(window.findChild<QTableView*>("leftTable")->horizontalHeader()->sortIndicatorSection(), 2);
         QVERIFY(put(f.temp.filePath("settings/session.json"), "{broken"));
         auto clean = store.load();
-        QVERIFY(clean.panes[0].tabs.empty() && clean.hotlist.size() == 1);
+        QVERIFY(clean.panes[0].tabs.empty() && (clean.hotlist.size() == 1));
         clean.setStart(left, f.b);
         QVERIFY(clean.panes[0].tabs[0].location == f.b);
         QVERIFY(put(f.temp.filePath("settings/session.json"),

@@ -22,7 +22,7 @@ domain::Path path(const QString& text) { return QFile(text).filesystemFileName()
 
 bool put(const QString& name, const QByteArray& data) {
     QFile file(name);
-    return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+    return file.open(QIODevice::WriteOnly) && (file.write(data) == data.size());
 }
 
 const ComparisonRow* find(const ComparisonResults& results, const QString& name) {
@@ -63,16 +63,18 @@ private slots:
             QVERIFY(put(tree.filePath(base + "same"), {}));
             QVERIFY(put(tree.filePath(base + "time"), "equal"));
             QVERIFY(put(tree.filePath(base + ".contents"), side == QString("left") ? original : altered));
-            for (const auto* name : {"same", "time", ".contents"})
+            for (const auto* name : {"same", "time", ".contents"}) {
                 std::filesystem::last_write_time(path(tree.filePath(base + name)), sameTime);
+            }
         }
         std::filesystem::last_write_time(path(tree.filePath("right/sub/time")), sameTime + std::chrono::hours(1));
 
         local::FileTools tools;
         CompareDirectories request{{path(tree.filePath("left"))}, {path(tree.filePath("right"))}};
         const auto quick = tools.run(request, {});
-        if (const auto* message = std::get_if<std::string>(&quick))
+        if (const auto* message = std::get_if<std::string>(&quick)) {
             QFAIL(message->c_str());
+        }
         const auto& metadata = std::get<ComparisonResults>(quick);
         QCOMPARE(metadata.matchingFiles, std::size_t{2});
         QVERIFY(!metadata.limited);
@@ -88,8 +90,9 @@ private slots:
 
         request.sha256 = true;
         const auto checked = tools.run(request, {});
-        if (const auto* message = std::get_if<std::string>(&checked))
+        if (const auto* message = std::get_if<std::string>(&checked)) {
             QFAIL(message->c_str());
+        }
         const auto& hashes = std::get<ComparisonResults>(checked);
         QCOMPARE(hashes.matchingFiles, std::size_t{2});
         QVERIFY(find(hashes, "sub/time") == nullptr);
@@ -120,8 +123,11 @@ private slots:
         local::FileTools tools;
         const CompareDirectories request{{path(tree.filePath("left"))}, {path(tree.filePath("right"))}, true};
         const auto reply = tools.run(request, {});
-        if (const auto* message = std::get_if<std::string>(&reply))
+
+        if (const auto* message = std::get_if<std::string>(&reply)) {
             QFAIL(message->c_str());
+        }
+
         const auto& results = std::get<ComparisonResults>(reply);
         QCOMPARE(results.differences.size(), std::size_t{1});
         const auto* link = find(results, "link");
@@ -180,8 +186,8 @@ private slots:
 
         auto revealed = [&](Side side, const QString& relative) {
             const auto& tab = workspace.tab(side);
-            return workspace.active() == side && !tab.pending && tab.location->path == path(tree.filePath(relative)) &&
-                tab.selection.cursor == ".report.txt" && tab.view.showHidden;
+            return (workspace.active() == side) && !tab.pending && (tab.location->path == path(tree.filePath(relative))) &&
+                (tab.selection.cursor == ".report.txt") && tab.view.showHidden;
         };
         goLeft->click();
         QTRY_VERIFY(revealed(Side::Left, "left/sub"));
