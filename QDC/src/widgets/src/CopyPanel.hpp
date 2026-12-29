@@ -27,9 +27,25 @@ public:
     std::function<void()> selectionChanged;
 
 private:
+    // Ask the user for what a job still needs. Empty or false means no job.
+    std::optional<app::CopyPlan> planDirectory();
+    std::optional<app::CopyPlan> planItems(app::Operation, bool within);
+    std::optional<app::CopyPlan> proposeItems(app::Operation, bool within) const;
+    void explainRefusal(app::Operation);
+    bool confirm(app::CopyPlan&, bool within);
+    bool askNewName(app::CopyPlan&);
+    bool confirmRemoval(const app::CopyPlan&);
+
     void submit(const app::CopyPlan&);
     void poll();
+    void refreshFinished(const std::vector<app::JobSnapshot>&);
     void refreshAffected(const app::CopyReport&);
+    void updateConflict(const app::JobSnapshot&);
+    QString liveStatus(const app::JobSnapshot&, const std::vector<app::JobSnapshot>&) const;
+    QString finishedStatus(const app::JobSnapshot&, const std::vector<app::JobSnapshot>&) const;
+    void showStatus(const QString&);
+    void showProgress(const app::JobSnapshot&);
+    void showButtons(const app::JobSnapshot&);
     void createViewer();
     void updateViewer(const std::vector<app::JobSnapshot>&);
     void showResult();

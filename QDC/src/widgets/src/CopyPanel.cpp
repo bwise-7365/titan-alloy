@@ -124,82 +124,127 @@ CopyPanel::CopyPanel(CopyQueue& queue, Workspace& workspace, Navigator& navigato
 }
 
 void CopyPanel::begin(Operation operation, bool within) {
-    if (closing_) {
+    const auto& tab = workspace_.tab(workspace_.active());
+    const bool inArchive = tab.location && !tab.location->local();
+
+    // Archives are read-only, so the only thing to do there is to copy out.
+    if (closing_ || (inArchive && (operation != Operation::Copy))) {
         return;
     }
 
-    const auto& activeTab = workspace_.tab(workspace_.active());
+    const auto plan = operation == Operation::MakeDirectory ? planDirectory() : planItems(operation, within);
 
-    if (activeTab.location && !activeTab.location->local() && (operation != Operation::Copy)) {
-        return;
+    if (plan) {
+        submit(*plan);
+    }
+}
+
+std::optional<CopyPlan> CopyPanel::planDirectory() {
+    const auto& tab = workspace_.tab(workspace_.active());
+
+    if (!tab.location || tab.pending || tab.error) {
+        return {};
     }
 
-    if (operation == Operation::MakeDirectory) {
-        const auto& tab = workspace_.tab(workspace_.active());
-        if (!tab.location || tab.pending || tab.error) {
-            return;
-        }
-        CopyPlan plan{tab.id, *tab.location, *tab.location, {}};
-        const auto name = QInputDialog::getText(window(), tr("Create directory"),
-            tr("New directory name"));
-        if (name.isEmpty()) {
-            return;
-        }
-        plan.operation = operation;
-        plan.items.push_back({{}, inputPath(name), {}});
-        submit(plan);
-        return;
+    // Made before asking, since the tab may move on while the dialog is open.
+    CopyPlan plan{tab.id, *tab.location, *tab.location, {}};
+    const auto name = QInputDialog::getText(window(), tr("Create directory"), tr("New directory name"));
+
+    if (name.isEmpty()) {
+        return {};
     }
 
-    const bool packing = operation == Operation::CreateArchive;
-    const bool renaming = operation == Operation::Rename;
-    const bool deleting = (operation == Operation::Recycle) || (operation == Operation::Delete);
-    auto plan = packing ? workspace_.proposeCopy() : workspace_.proposeCopy(within || renaming || deleting, renaming);
+    plan.operation = Operation::MakeDirectory;
+    plan.items.push_back({{}, inputPath(name), {}});
+    return plan;
+}
 
-    if (packing && !plan) {
-        plan = workspace_.proposeCopy(true);
-    }
+std::optional<CopyPlan> CopyPanel::planItems(Operation operation, bool within) {
+    auto plan = proposeItems(operation, within);
 
     if (!plan) {
-        const auto& tab = workspace_.tab(workspace_.active());
-        QMessageBox::information(window(), operationText(operation), tab.hiddenMarks ?
-            tr("Some marks are hidden. Clear the filter or show hidden files to review them before continuing.") :
-            tr("Select a file or directory and wait for the folders to finish loading."));
-        return;
+        explainRefusal(operation);
+        return {};
     }
 
     plan->operation = operation;
 
-    if (renaming) {
-        const auto original = displayPath(plan->items.front().name);
-        const auto name = QInputDialog::getText(window(), tr("Rename"), tr("New name"),
-                                               QLineEdit::Normal, original);
-        if (name.isEmpty() || (name == original)) {
-            return;
-        }
-        plan->items.front().target = inputPath(name);
-    } else if (deleting) {
-        const auto message = operation == Operation::Recycle
-            ? tr("Move %1 item(s) from %2 to the Trash?")
-            : tr("Permanently delete %1 item(s) from %2, including the contents of selected directories?");
-        QMessageBox confirm(QMessageBox::Question, operationText(operation),
-            message.arg(plan->items.size()).arg(displayPath(plan->source.path)),
-            QMessageBox::Yes | QMessageBox::Cancel, window());
-        confirm.setTextFormat(Qt::PlainText);
-        QStringList names;
-        for (const auto& item : plan->items) {
-            names.append(displayPath(item.name));
-        }
-        confirm.setDetailedText(names.join('\n'));
-        confirm.setDefaultButton(QMessageBox::Cancel);
-        if (confirm.exec() != QMessageBox::Yes) {
-            return;
-        }
-    } else if (packing ? !confirmArchive(window(), *plan) : !confirmCopy(window(), *plan, within)) {
-        return;
+    if (!confirm(*plan, within)) {
+        return {};
     }
 
-    submit(*plan);
+    return plan;
+}
+
+std::optional<CopyPlan> CopyPanel::proposeItems(Operation operation, bool within) const {
+    if (operation == Operation::CreateArchive) {
+        // Prefer the opposite pane, but it may show an archive or an error.
+        const auto opposite = workspace_.proposeCopy();
+        return opposite ? opposite : workspace_.proposeCopy(true);
+    }
+
+    const bool renaming = operation == Operation::Rename;
+    const bool deleting = (operation == Operation::Recycle) || (operation == Operation::Delete);
+    return workspace_.proposeCopy(within || renaming || deleting, renaming);
+}
+
+void CopyPanel::explainRefusal(Operation operation) {
+    auto reason = tr("Select a file or directory and wait for the folders to finish loading.");
+
+    if (workspace_.tab(workspace_.active()).hiddenMarks) {
+        reason = tr("Some marks are hidden. Clear the filter or show hidden files to review them before continuing.");
+    }
+
+    QMessageBox::information(window(), operationText(operation), reason);
+}
+
+bool CopyPanel::confirm(CopyPlan& plan, bool within) {
+    switch (plan.operation) {
+    case Operation::Rename: return askNewName(plan);
+    case Operation::Recycle:
+    case Operation::Delete: return confirmRemoval(plan);
+    case Operation::CreateArchive: return confirmArchive(window(), plan);
+    case Operation::Copy:
+    case Operation::Move:
+    case Operation::MakeDirectory: break; // planDirectory() has its own dialog.
+    }
+
+    return confirmCopy(window(), plan, within);
+}
+
+bool CopyPanel::askNewName(CopyPlan& plan) {
+    auto& item = plan.items.front();
+    const auto original = displayPath(item.name);
+    const auto name = QInputDialog::getText(window(), tr("Rename"), tr("New name"), QLineEdit::Normal, original);
+
+    if (name.isEmpty() || (name == original)) {
+        return false;
+    }
+
+    item.target = inputPath(name);
+    return true;
+}
+
+bool CopyPanel::confirmRemoval(const CopyPlan& plan) {
+    auto message = tr("Permanently delete %1 item(s) from %2, including the contents of selected directories?");
+
+    if (plan.operation == Operation::Recycle) {
+        message = tr("Move %1 item(s) from %2 to the Trash?");
+    }
+
+    QStringList names;
+
+    for (const auto& item : plan.items) {
+        names.append(displayPath(item.name));
+    }
+
+    QMessageBox question(QMessageBox::Question, operationText(plan.operation),
+        message.arg(plan.items.size()).arg(displayPath(plan.source.path)),
+        QMessageBox::Yes | QMessageBox::Cancel, window());
+    question.setTextFormat(Qt::PlainText);
+    question.setDetailedText(names.join('\n'));
+    question.setDefaultButton(QMessageBox::Cancel);
+    return question.exec() == QMessageBox::Yes;
 }
 
 QList<QUrl> CopyPanel::fileUrls() const {
@@ -292,83 +337,133 @@ void CopyPanel::refreshAffected(const CopyReport& report) {
 
 void CopyPanel::poll() {
     const auto jobs = queue_.snapshots();
-    for (const auto& job : jobs) {
-        if (job.report && processed_.insert(job.id).second) {
-            refreshAffected(*job.report);
-        }
-    }
+    refreshFinished(jobs);
+
     if (viewer_ && viewer_->isVisible()) {
         updateViewer(jobs);
     }
-    const auto it = std::ranges::find_if(jobs, &JobSnapshot::live);
-    const bool live = it != jobs.end();
+
+    const auto running = std::ranges::find_if(jobs, &JobSnapshot::live);
+    const bool live = running != jobs.end();
+
     if (!live) {
         timer_->stop();
         if (closing_) {
             QTimer::singleShot(0, window(), &QWidget::close);
         }
     }
+
     if (jobs.empty()) {
         hide();
         return;
     }
-    const auto& job = live ? *it : jobs.back();
+
+    // Show the job at work, or the last one when all are finished.
+    const auto& job = live ? *running : jobs.back();
     current_ = job.id;
+    updateConflict(job);
+    showStatus(live ? liveStatus(job, jobs) : finishedStatus(job, jobs));
+    showProgress(job);
+    showButtons(job);
+    show();
+}
+
+// Each finished job refreshes the panes once.
+void CopyPanel::refreshFinished(const std::vector<JobSnapshot>& jobs) {
+    for (const auto& job : jobs) {
+        if (job.report && processed_.insert(job.id).second) {
+            refreshAffected(*job.report);
+        }
+    }
+}
+
+void CopyPanel::updateConflict(const JobSnapshot& job) {
+    // Close a dialog that is out of date before opening the next one. Closing
+    // answers its own question, which the queue ignores by now.
     if (conflict_ && ((job.id != asked_.first) || !job.conflict)) {
         conflict_->close();
     }
-    if (job.conflict && (asked_ != std::pair{job.id, job.question})) {
-        asked_ = {job.id, job.question};
+
+    const std::pair question{job.id, job.question};
+
+    if (job.conflict && (asked_ != question)) {
+        asked_ = question;
         conflict_ = askConflict(window(), *job.conflict,
             [queue = &queue_, id = job.id, serial = job.question](Answer answer) {
                 queue->answer(id, serial, std::move(answer));
             });
     }
+}
 
+QString CopyPanel::liveStatus(const JobSnapshot& job, const std::vector<JobSnapshot>& jobs) const {
     const auto& progress = job.progress;
     auto text = title(job);
-    if (live) {
-        if (progress.verification && (job.phase == Phase::Running)) {
-            text = tr("Job %1 · Verifying SHA-256").arg(static_cast<qulonglong>(job.id));
-        }
-        if (progress.retry) {
-            text += tr(" · Retry %1 of %2").arg(progress.retry).arg(copyRetryLimit);
-        }
-        const auto count = std::ranges::count_if(jobs, &JobSnapshot::live);
-        if (count > 1) {
-            text += tr(" · %1 queued").arg(count - 1);
-        }
-        text += " · " + displayPath(job.progress.current.filename());
-    } else {
-        const auto issues = std::ranges::count_if(jobs, [](const JobSnapshot& item) {
-            return (item.phase == Phase::Failed) || (item.phase == Phase::Partial);
-        });
-        if (issues) {
-            text += tr(" · %1 job(s) need review").arg(issues);
-        }
-        else {
-            text += " · " + displayPath(job.destination.path);
-        }
+
+    if (progress.verification && (job.phase == Phase::Running)) {
+        text = tr("Job %1 · Verifying SHA-256").arg(static_cast<qulonglong>(job.id));
     }
+
+    if (progress.retry) {
+        text += tr(" · Retry %1 of %2").arg(progress.retry).arg(copyRetryLimit);
+    }
+
+    const auto count = std::ranges::count_if(jobs, &JobSnapshot::live);
+
+    if (count > 1) {
+        text += tr(" · %1 queued").arg(count - 1);
+    }
+
+    return text + " · " + displayPath(progress.current.filename());
+}
+
+QString CopyPanel::finishedStatus(const JobSnapshot& job, const std::vector<JobSnapshot>& jobs) const {
+    const auto issues = std::ranges::count_if(jobs, [](const JobSnapshot& item) {
+        return (item.phase == Phase::Failed) || (item.phase == Phase::Partial);
+    });
+
+    if (issues) {
+        return title(job) + tr(" · %1 job(s) need review").arg(issues);
+    }
+
+    return title(job) + " · " + displayPath(job.destination.path);
+}
+
+void CopyPanel::showStatus(const QString& text) {
     status_->setToolTip(text);
     status_->setText(fontMetrics().elidedText(text, Qt::ElideRight, std::max(180, status_->width())));
-    progress_->setVisible(live);
-    const auto done = progress.verification ? progress.verification->checked : progress.transferred;
-    const auto total = progress.verification ? progress.verification->total : progress.total;
-    progress_->setRange(0, progress.planning || !total ? 0 : 1000);
-    if (!progress.planning && total) {
+}
+
+void CopyPanel::showProgress(const JobSnapshot& job) {
+    const auto& progress = job.progress;
+    auto done = progress.transferred;
+    auto total = progress.total;
+
+    // The read-back has a count of its own.
+    if (progress.verification) {
+        done = progress.verification->checked;
+        total = progress.verification->total;
+    }
+
+    const bool measured = !progress.planning && total;
+    progress_->setVisible(job.live());
+    progress_->setRange(0, measured ? 1000 : 0); // An empty range shows a busy bar.
+
+    if (measured) {
         progress_->setValue(int(1000.0 * done / total));
         progress_->setFormat(tr("%1 / %2 · %p%").arg(QLocale().formattedDataSize(done),
                                                      QLocale().formattedDataSize(total)));
     }
-    pause_->setVisible(live);
-    cancel_->setVisible(live);
-    dismiss_->setVisible(!live);
-    pause_->setEnabled((job.phase == Phase::Running) || (job.phase == Phase::Planning) || (job.phase == Phase::Paused));
-    pause_->setProperty("paused", job.phase == Phase::Paused);
-    pause_->setText(job.phase == Phase::Paused ? tr("Resume") : tr("Pause"));
+}
+
+void CopyPanel::showButtons(const JobSnapshot& job) {
+    const bool paused = job.phase == Phase::Paused;
+    pause_->setVisible(job.live());
+    cancel_->setVisible(job.live());
+    dismiss_->setVisible(!job.live());
+    pause_->setEnabled(paused || (job.phase == Phase::Running) || (job.phase == Phase::Planning));
+    pause_->setProperty("paused", paused);
+    pause_->setText(paused ? tr("Resume") : tr("Pause"));
     cancel_->setEnabled(job.phase != Phase::Cancelling);
-    show();
 }
 
 void CopyPanel::createViewer() {
