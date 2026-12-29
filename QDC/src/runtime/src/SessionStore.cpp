@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <algorithm>
+#include <charconv>
 
 using std::string;
 using std::vector;
@@ -58,6 +59,28 @@ QString path(const domain::Location& value) {
     return QDir(value.path).path();
 }
 
+std::optional<std::uint32_t> readColor(const QJsonValue& value) {
+    const auto hex = value.toString();
+    if ((hex.size() != 7) || !hex.startsWith('#')) {
+        return {};
+    }
+
+    const auto digits = hex.mid(1).toLatin1();
+    std::uint32_t rgb = 0;
+    const auto [end, error] = std::from_chars(digits.begin(), digits.end(), rgb, 16);
+    if ((error != std::errc{}) || (end != digits.end())) {
+        return {};
+    }
+    return rgb;
+}
+
+QJsonValue colorJson(std::optional<std::uint32_t> color) {
+    if (!color) {
+        return QJsonValue::Null;
+    }
+    return QStringLiteral("#%1").arg(*color, 6, 16, QLatin1Char('0'));
+}
+
 app::FilePanelPreferences readFilePanels(const QJsonObject& value) {
     using app::InactiveBackground;
 
@@ -73,7 +96,8 @@ app::FilePanelPreferences readFilePanels(const QJsonObject& value) {
     }
 
     return {value["showHiddenByDefault"].toBool(), value["horizontalLines"].toBool(),
-            value["verticalLines"].toBool(), value["alternatingRows"].toBool(), background};
+            value["verticalLines"].toBool(), value["alternatingRows"].toBool(), background,
+            readColor(value["activeColor"]), readColor(value["inactiveColor"])};
 }
 
 app::FileListFont readFileListFont(const QJsonObject& value) {
@@ -100,6 +124,7 @@ app::FileListFont readFileListFont(const QJsonObject& value) {
         font.style = FileListFontStyle::Italic;
     }
 
+    font.textColor = readColor(value["textColor"]);
     return font;
 }
 
@@ -244,7 +269,9 @@ QJsonObject filePanelsJson(const app::FilePanelPreferences& panels) {
     return {{"showHiddenByDefault", panels.showHiddenByDefault},
             {"horizontalLines", panels.horizontalLines}, {"verticalLines", panels.verticalLines},
             {"alternatingRows", panels.alternatingRows},
-            {"inactiveBackground", background}};
+            {"inactiveBackground", background},
+            {"activeColor", colorJson(panels.activeColor)},
+            {"inactiveColor", colorJson(panels.inactiveColor)}};
 }
 
 QJsonObject fileListFontJson(const app::FileListFont& font) {
@@ -259,7 +286,8 @@ QJsonObject fileListFontJson(const app::FileListFont& font) {
 
     return {{"family", QString::fromStdString(font.family)},
             {"pointSize", font.pointSize ? QJsonValue(*font.pointSize) : QJsonValue(QJsonValue::Null)},
-            {"style", style}};
+            {"style", style},
+            {"textColor", colorJson(font.textColor)}};
 }
 
 constexpr auto sides = std::array{"left", "right"};

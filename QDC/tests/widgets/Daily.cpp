@@ -11,6 +11,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QSplitter>
 #include <QScrollBar>
 #include <QTabBar>
@@ -420,6 +421,7 @@ private slots:
         Fixture f;
         QVERIFY(f.setup());
         runtime::SessionStore store(QDir(f.temp.filePath("settings")));
+        int nameWidth = 0;
         {
             ui::MainWindow window(f.state, f.nav, f.a, f.b);
             window.show();
@@ -430,10 +432,32 @@ private slots:
             f.state.hotlist.push_back(f.a);
             f.state.tab(left).view = {2, true, true};
             f.state.tab(right).selection.toggle("temporary");
-            f.state.activate(right);
-            window.findChild<QTableView*>("leftTable")->setColumnWidth(2, 123);
+            auto* table = window.findChild<QTableView*>("leftTable");
+            auto* header = table->horizontalHeader();
+            for (int section = 0; section < header->count(); ++section) {
+                QCOMPARE(header->sectionResizeMode(section), QHeaderView::Interactive);
+            }
+            const auto dragHeader = [header](int column, int width) {
+                auto* viewport = header->viewport();
+                const int current = header->sectionSize(column);
+                const QPoint divider(header->sectionViewportPosition(column) + current - 1, header->height() / 2);
+                const QPoint destination = divider + QPoint(width - current, 0);
+                QTest::mousePress(viewport, Qt::LeftButton, Qt::NoModifier, divider);
+                QMouseEvent move(QEvent::MouseMove, destination, viewport->mapToGlobal(destination),
+                                 Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+                QApplication::sendEvent(viewport, &move);
+                QTest::mouseRelease(viewport, Qt::LeftButton, Qt::NoModifier, destination);
+            };
+            nameWidth = table->columnWidth(0) - 24;
+            dragHeader(0, nameWidth);
+            QCOMPARE(table->columnWidth(0), nameWidth);
+            dragHeader(2, 123);
+            QCOMPARE(table->columnWidth(2), 123);
             window.findChild<QAction*>("Stack panes")->trigger();
             window.findChild<QSplitter*>()->setSizes({300, 500});
+            QCOMPARE(table->columnWidth(0), nameWidth);
+            QCOMPARE(table->columnWidth(2), 123);
+            f.state.activate(right);
             QVERIFY(store.save(window.session()));
         }
 
@@ -459,7 +483,16 @@ private slots:
         QCOMPARE(restored.active(), right);
         QVERIFY(restored.tab(right).selection.marks.empty());
         QVERIFY(restored.tab(left).view.showHidden && restored.tab(left).view.descending);
-        QCOMPARE(window.findChild<QTableView*>("leftTable")->horizontalHeader()->sortIndicatorSection(), 2);
+        const auto* table = window.findChild<QTableView*>("leftTable");
+        QCOMPARE(table->horizontalHeader()->sortIndicatorSection(), 2);
+        QCOMPARE(table->columnWidth(0), nameWidth);
+        QCOMPARE(table->columnWidth(2), 123);
+        QVERIFY(put(f.temp.filePath("settings/session.json"),
+                    R"({"version":1,"left":{"widths":[40,123,160,60]}})"));
+        const auto legacy = store.load();
+        QCOMPARE(legacy.panes[0].widths[1], 123);
+        QCOMPARE(legacy.panes[0].widths.back(), 0);
+
         QVERIFY(put(f.temp.filePath("settings/session.json"), "{broken"));
         auto clean = store.load();
         QVERIFY(clean.panes[0].tabs.empty() && (clean.hotlist.size() == 1));

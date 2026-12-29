@@ -11,7 +11,10 @@
 #include <QPainter>
 #include <QRegularExpression>
 #include <QScrollBar>
+#include <QShowEvent>
 #include <QStyledItemDelegate>
+#include <algorithm>
+#include <cmath>
 
 namespace qdc::ui {
 using namespace domain;
@@ -34,9 +37,25 @@ QFont resolvedFileListFont(const app::FileListFont& settings) {
 }
 
 namespace {
+// Name is appended so the first four widths retain their meaning in saved sessions.
+constexpr std::array savedColumns{EntryModel::Extension, EntryModel::Size, EntryModel::Date,
+                                  EntryModel::Attributes, EntryModel::Name};
+static_assert(savedColumns.size() == app::ColumnWidths{}.size());
+
 QColor blend(const QColor& from, const QColor& towards, int percent) {
     const auto mix = [percent](int base, int tint) { return (base * (100 - percent) + tint * percent) / 100; };
     return {mix(from.red(), towards.red()), mix(from.green(), towards.green()), mix(from.blue(), towards.blue())};
+}
+
+double luminance(const QColor& color) {
+    const auto linear = [](double channel) {
+        return channel <= 0.04045 ? channel / 12.92 : std::pow((channel + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF()) + 0.0722 * linear(color.blueF());
+}
+
+double contrast(double first, double second) {
+    return (std::max(first, second) + 0.05) / (std::min(first, second) + 0.05);
 }
 
 // Paint one continuous cursor across the five cells. Native Windows 11
@@ -122,6 +141,9 @@ void FileTableView::setActive(bool active) {
     const bool mute = !active && (appearance_.inactiveBackground == InactiveBackground::Muted);
     const QColor lightTint(warm ? "#ffcd9c" : "#a5dfd8");
     const QColor darkTint(warm ? "#a36436" : "#28796f");
+    const bool matchActive = appearance_.inactiveBackground == InactiveBackground::MatchActive && !appearance_.inactiveColor;
+    const auto customBackground = active || matchActive ? appearance_.activeColor : appearance_.inactiveColor;
+    const auto customText = fileListFont_.textColor;
 
     for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
         const auto base = colors.color(group, QPalette::Base);
@@ -135,11 +157,33 @@ void FileTableView::setActive(bool active) {
             strength = 10;
         }
 
-        const auto background = blend(base, tint, strength);
-        auto alternate = blend(colors.color(group, QPalette::AlternateBase), tint, strength);
-        if (appearance_.alternatingRows && (alternate == background)) {
-            alternate = blend(background, text, 5);
+        const auto background = customBackground ? QColor::fromRgb(*customBackground) : blend(base, tint, strength);
+        const QColor gray(background.lightness() < 128 ? "#a0a0a0" : "#606060");
+        constexpr int stripeStrength = 8;
+        auto alternate = blend(background, gray, stripeStrength);
+
+        if (customBackground || customText) {
+            constexpr double minimumContrast = 4.5;
+            const auto baseLight = luminance(background);
+            const auto stripeLight = luminance(alternate);
+            auto foreground = customText ? QColor::fromRgb(*customText) : text;
+            const auto leastContrast = [=](double textLight) {
+                return std::min(contrast(baseLight, textLight), contrast(stripeLight, textLight));
+            };
+            if (leastContrast(luminance(foreground)) < minimumContrast) {
+                const auto blackContrast = leastContrast(0);
+                const auto whiteContrast = leastContrast(1);
+                bool useBlack = blackContrast >= whiteContrast;
+                if (std::max(blackContrast, whiteContrast) < minimumContrast) {
+                    // Both row colors must support the same text color.
+                    useBlack = contrast(baseLight, 0) >= contrast(baseLight, 1);
+                    alternate = blend(background, useBlack ? Qt::white : Qt::black, stripeStrength);
+                }
+                foreground = useBlack ? Qt::black : Qt::white;
+            }
+            colors.setColor(group, QPalette::Text, foreground);
         }
+
         colors.setColor(group, QPalette::Base, background);
         colors.setColor(group, QPalette::AlternateBase, alternate);
     }
@@ -166,7 +210,6 @@ void FileTableView::applyFont() {
     const int em = fontMetrics().height();
     setIconSize(QSize(em, em));
     verticalHeader()->setDefaultSectionSize(em * 3 / 2);
-    fitName();
 }
 
 void FileTableView::changeEvent(QEvent* event) {
@@ -203,16 +246,11 @@ FileTableView::FileTableView(EntryProxy& proxy, app::PaneState& pane, QWidget* p
     auto header = horizontalHeader();
     header->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     header->setMinimumSectionSize(em * 2);
-    header->setSectionResizeMode(EntryModel::Name, QHeaderView::Fixed);
+    header->setSectionResizeMode(QHeaderView::Interactive);
     setColumnWidth(EntryModel::Extension, em * 3);
     setColumnWidth(EntryModel::Size, em * 9 / 2);
     setColumnWidth(EntryModel::Date, fontMetrics().horizontalAdvance("2000-12-31 23:59") + 2 * em);
     setColumnWidth(EntryModel::Attributes, em * 6);
-    connect(header, &QHeaderView::sectionResized, this, [this](int section) {
-        if (section != EntryModel::Name) {
-            fitName();
-        }
-    });
     sortByColumn(EntryModel::Name, Qt::AscendingOrder);
     setSortingEnabled(true);
     connect(this, &QTableView::doubleClicked, this, [this] { openCurrent(); });
@@ -289,7 +327,13 @@ void FileTableView::dropEvent(QDropEvent* event) {
     importFiles(urls, folder);
 }
 
-void FileTableView::fitName() {
+void FileTableView::showEvent(QShowEvent* event) {
+    QTableView::showEvent(event);
+
+    if (!fitNameOnShow_) {
+        return;
+    }
+    fitNameOnShow_ = false;
     int remaining = viewport()->width();
     for (int column = 1; column < EntryModel::Count; ++column) {
         remaining -= columnWidth(column);
@@ -297,9 +341,19 @@ void FileTableView::fitName() {
     setColumnWidth(EntryModel::Name, std::max(fontMetrics().height() * 6, remaining));
 }
 
-void FileTableView::resizeEvent(QResizeEvent* event) {
-    QTableView::resizeEvent(event);
-    fitName();
+void FileTableView::restoreColumnWidths(const app::ColumnWidths& widths) {
+    for (std::size_t i = 0; i < savedColumns.size(); ++i) {
+        if (widths[i] > 0) {
+            setColumnWidth(savedColumns[i], widths[i]);
+        }
+    }
+    fitNameOnShow_ = widths.back() == 0;
+}
+
+app::ColumnWidths FileTableView::columnWidths() const {
+    app::ColumnWidths widths{};
+    std::ranges::transform(savedColumns, widths.begin(), [this](auto column) { return columnWidth(column); });
+    return widths;
 }
 
 void FileTableView::move(int row) {

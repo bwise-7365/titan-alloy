@@ -33,10 +33,12 @@ struct SavedTab {
     ViewOptions view;
 };
 
+using ColumnWidths = std::array<int, 5>;
+
 struct SavedPane {
     std::vector<SavedTab> tabs;
     std::size_t selected = 0;
-    std::array<int, 4> widths{};
+    ColumnWidths widths{};
 };
 
 enum class InactiveBackground { PaleOrange, MatchActive, Muted };
@@ -48,6 +50,8 @@ struct FilePanelPreferences {
     bool verticalLines = false;
     bool alternatingRows = false;
     InactiveBackground inactiveBackground = InactiveBackground::PaleOrange;
+    std::optional<std::uint32_t> activeColor{};
+    std::optional<std::uint32_t> inactiveColor{};
     bool operator==(const FilePanelPreferences&) const = default;
 };
 
@@ -58,6 +62,7 @@ struct FileListFont {
     std::string family;
     std::optional<int> pointSize;
     FileListFontStyle style = FileListFontStyle::Normal;
+    std::optional<std::uint32_t> textColor{};
     bool operator==(const FileListFont&) const = default;
 };
 

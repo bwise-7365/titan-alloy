@@ -2,6 +2,7 @@
 #include "EntryModel.hpp"
 #include "FileTableView.hpp"
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -16,6 +17,7 @@
 #include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPixmap>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -66,6 +68,50 @@ QCheckBox* checkbox(const QString& text, const char* name) {
     control->setObjectName(name);
     return control;
 }
+
+class ColorChoice final : public QWidget {
+public:
+    ColorChoice(const QString& title, const char* name, QPalette::ColorRole role) {
+        auto* layout = new QHBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        choose_->setObjectName(name);
+        choose_->setAccessibleName(title);
+        layout->addWidget(choose_, 1);
+        layout->addWidget(reset_);
+        setFocusProxy(choose_);
+
+        connect(choose_, &QPushButton::clicked, this, [this, title, role] {
+            const auto initial = value_ ? QColor::fromRgb(*value_) : palette().color(role);
+            const auto selected = QColorDialog::getColor(initial, this, title, QColorDialog::DontUseNativeDialog);
+            if (selected.isValid()) {
+                setValue(selected.rgb() & 0x00ffffffu);
+            }
+        });
+        connect(reset_, &QPushButton::clicked, this, [this] { setValue(std::nullopt); });
+    }
+
+    std::optional<std::uint32_t> value() const { return value_; }
+
+    void setValue(std::optional<std::uint32_t> value) {
+        value_ = value;
+        reset_->setEnabled(value.has_value());
+        if (value) {
+            const auto color = QColor::fromRgb(*value);
+            QPixmap swatch(choose_->iconSize());
+            swatch.fill(color);
+            choose_->setIcon(QIcon(swatch));
+            choose_->setText(color.name());
+        } else {
+            choose_->setIcon({});
+            choose_->setText(tr("Automatic"));
+        }
+    }
+
+private:
+    QPushButton* choose_ = new QPushButton;
+    QPushButton* reset_ = new QPushButton(tr("Default"));
+    std::optional<std::uint32_t> value_;
+};
 
 class SettingsDialog final : public QDialog {
 public:
@@ -122,6 +168,7 @@ private:
     QLabel* status_;
     QCheckBox *hidden_, *rows_, *columns_, *striping_, *systemFamily_, *preferEditor_, *remember_, *recycle_;
     QComboBox *inactive_, *style_;
+    ColorChoice *activeColor_, *inactiveColor_, *textColor_;
     QFontComboBox* family_;
     QSpinBox* size_;
     QLineEdit* editor_;
@@ -149,7 +196,13 @@ private:
         inactive_->addItem(tr("Pale orange"), static_cast<int>(InactiveBackground::PaleOrange));
         inactive_->addItem(tr("Match active pane"), static_cast<int>(InactiveBackground::MatchActive));
         inactive_->addItem(tr("Muted"), static_cast<int>(InactiveBackground::Muted));
-        form->addRow(tr("Inactive panel background"), inactive_);
+        form->addRow(tr("Automatic inactive background"), inactive_);
+        const auto activeColor = tr("Active pane color");
+        const auto inactiveColor = tr("Inactive pane color");
+        activeColor_ = new ColorChoice(activeColor, "activePaneColor", QPalette::Base);
+        inactiveColor_ = new ColorChoice(inactiveColor, "inactivePaneColor", QPalette::Base);
+        form->addRow(activeColor, activeColor_);
+        form->addRow(inactiveColor, inactiveColor_);
     }
 
     void addFontsTab() {
@@ -180,6 +233,10 @@ private:
         style_->addItem(tr("Bold"), static_cast<int>(FileListFontStyle::Bold));
         style_->addItem(tr("Italic"), static_cast<int>(FileListFontStyle::Italic));
         form->addRow(tr("Style"), style_);
+        const auto textColor = tr("File-list text color");
+        textColor_ = new ColorChoice(textColor, "fileListTextColor", QPalette::Text);
+        textColor_->setToolTip(tr("QDC uses a higher-contrast text color when needed."));
+        form->addRow(textColor, textColor_);
     }
 
     void addBehaviorTab() {
@@ -242,6 +299,8 @@ private:
         columns_->setChecked(panels.verticalLines);
         striping_->setChecked(panels.alternatingRows);
         inactive_->setCurrentIndex(inactive_->findData(static_cast<int>(panels.inactiveBackground)));
+        activeColor_->setValue(panels.activeColor);
+        inactiveColor_->setValue(panels.inactiveColor);
     }
 
     void loadFont(const FileListFont& font) {
@@ -252,6 +311,7 @@ private:
         family_->setCurrentFont(QFont(QFontInfo(resolvedFileListFont(font)).family()));
         size_->setValue(font.pointSize.value_or(systemSize));
         style_->setCurrentIndex(style_->findData(static_cast<int>(font.style)));
+        textColor_->setValue(font.textColor);
     }
 
     void loadBehavior(const Preferences& settings, bool recycleByDefault) {
@@ -282,10 +342,12 @@ private:
     bool commit() {
         auto draft = settings_;
         draft.filePanels = {hidden_->isChecked(), rows_->isChecked(), columns_->isChecked(), striping_->isChecked(),
-                            static_cast<InactiveBackground>(inactive_->currentData().toInt())};
+                            static_cast<InactiveBackground>(inactive_->currentData().toInt()),
+                            activeColor_->value(), inactiveColor_->value()};
         draft.fileListFont.family = systemFamily_->isChecked() ? std::string{} : family_->currentFont().family().toStdString();
         draft.fileListFont.pointSize = size_->value() == systemSize ? std::optional<int>{} : std::optional{size_->value()};
         draft.fileListFont.style = static_cast<FileListFontStyle>(style_->currentData().toInt());
+        draft.fileListFont.textColor = textColor_->value();
         draft.externalEditor = editor_->text().isEmpty() ? domain::Path{} : QFile(editor_->text()).filesystemFileName();
         draft.preferExternalEditor = preferEditor_->isChecked();
         draft.rememberCommands = remember_->isChecked();

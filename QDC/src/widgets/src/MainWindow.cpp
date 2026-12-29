@@ -900,12 +900,7 @@ MainWindow::MainWindow(app::Workspace& workspace, app::Navigator& navigator, con
 
     for (auto side : {Side::Left, Side::Right}) {
         auto* table = impl_->pane(side)->table;
-        const auto& widths = saved.panes[static_cast<std::size_t>(side)].widths;
-        for (int i = 0; i < 4; ++i) {
-            if (widths[i]) {
-                table->setColumnWidth(i + 1, widths[i]);
-            }
-        }
+        table->restoreColumnWidths(saved.panes[static_cast<std::size_t>(side)].widths);
         navigator.selectTab(side, workspace.pane(side).selected);
     }
 }
@@ -928,10 +923,7 @@ app::Session MainWindow::session() const {
     }
 
     for (auto side : {Side::Left, Side::Right}) {
-        auto& widths = saved.panes[static_cast<std::size_t>(side)].widths;
-        for (int i = 0; i < 4; ++i) {
-            widths[i] = impl_->pane(side)->table->columnWidth(i + 1);
-        }
+        saved.panes[static_cast<std::size_t>(side)].widths = impl_->pane(side)->table->columnWidths();
     }
 
     return saved;

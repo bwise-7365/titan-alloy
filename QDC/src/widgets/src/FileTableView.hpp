@@ -16,6 +16,8 @@ public:
     void rebind(const std::function<void()>& change);
     void setActive(bool active);
     void setAppearance(const app::FilePanelPreferences&, const app::FileListFont&);
+    void restoreColumnWidths(const app::ColumnWidths&);
+    app::ColumnWidths columnWidths() const;
     void toggle(bool advance);
     void markAll(bool marked);
     void openCurrent();
@@ -33,14 +35,13 @@ protected:
     void currentChanged(const QModelIndex&, const QModelIndex&) override;
     void mousePressEvent(QMouseEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
-    void resizeEvent(QResizeEvent*) override;
+    void showEvent(QShowEvent*) override;
     void startDrag(Qt::DropActions) override;
     void dragEnterEvent(QDragEnterEvent*) override;
     void dragMoveEvent(QDragMoveEvent*) override;
     void dropEvent(QDropEvent*) override;
 
 private:
-    void fitName();
     void applyFont();
     void move(int row);
     EntryProxy& proxy_;
@@ -49,5 +50,6 @@ private:
     app::FileListFont fileListFont_;
     bool active_ = false;
     bool binding_ = false;
+    bool fitNameOnShow_ = true;
 };
 } // namespace qdc::ui

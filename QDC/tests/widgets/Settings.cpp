@@ -5,6 +5,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -71,8 +72,8 @@ private slots:
         const auto root = QDir(fixture.path());
         runtime::SessionStore store(root);
         Session session;
-        session.preferences.filePanels = {true, true, false, true, InactiveBackground::Muted};
-        session.preferences.fileListFont = {"Example Font", 18, FileListFontStyle::Italic};
+        session.preferences.filePanels = {true, true, false, true, InactiveBackground::Muted, 0x00afaf, 0x212020};
+        session.preferences.fileListFont = {"Example Font", 18, FileListFontStyle::Italic, 0x163356};
         session.preferences.externalEditor = path(fixture.filePath("editor"));
         session.preferences.preferExternalEditor = true;
         session.preferences.rememberCommands = true;
@@ -95,6 +96,9 @@ private slots:
         auto json = QJsonDocument::fromJson(contents(config)).object();
         QCOMPARE(json["version"].toInt(), 1);
         QCOMPARE(json["filePanels"].toObject()["inactiveBackground"].toString(), QString("muted"));
+        QCOMPARE(json["filePanels"].toObject()["activeColor"].toString(), QString("#00afaf"));
+        QCOMPARE(json["filePanels"].toObject()["inactiveColor"].toString(), QString("#212020"));
+        QCOMPARE(json["fileListFont"].toObject()["textColor"].toString(), QString("#163356"));
         QCOMPARE(json["fileListFont"].toObject()["style"].toString(), QString("italic"));
         QCOMPARE(json["fileListFont"].toObject()["pointSize"].toInt(), 18);
 
@@ -109,13 +113,16 @@ private slots:
         QCOMPARE(legacy.preferences.shortcuts.at("View"), std::string("F11"));
 
         json["filePanels"] = QJsonObject{{"horizontalLines", true}, {"verticalLines", "yes"},
-                                        {"inactiveBackground", "invalid"}};
-        json["fileListFont"] = QJsonObject{{"family", 123}, {"pointSize", 9999}, {"style", "invalid"}};
+                                        {"inactiveBackground", "invalid"}, {"activeColor", "#zzzzzz"},
+                                        {"inactiveColor", "#abcd"}};
+        json["fileListFont"] = QJsonObject{{"family", 123}, {"pointSize", 9999}, {"style", "invalid"},
+                                          {"textColor", "#12345678"}};
         QVERIFY(put(config, QJsonDocument(json).toJson()));
         const auto validated = store.load().preferences;
         QVERIFY(validated.filePanels.horizontalLines);
         QVERIFY(!validated.filePanels.verticalLines);
         QCOMPARE(validated.filePanels.inactiveBackground, InactiveBackground::PaleOrange);
+        QVERIFY(!validated.filePanels.activeColor && !validated.filePanels.inactiveColor);
         QVERIFY(validated.fileListFont == FileListFont{});
 
         json["filePanels"] = QJsonObject{{"inactiveBackground", "theme"}};
@@ -137,13 +144,13 @@ private slots:
         QVERIFY(workspace.tab(Side::Right).view.showHidden);
     }
 
-    void defaultTintsFollowFocus_data() {
+    void paneColorsFollowFocus_data() {
         QTest::addColumn<bool>("dark");
         QTest::newRow("light") << false;
         QTest::newRow("dark") << true;
     }
 
-    void defaultTintsFollowFocus() {
+    void paneColorsFollowFocus() {
         QFETCH(bool, dark);
         QTemporaryDir fixture;
         QVERIFY(fixture.isValid());
@@ -152,7 +159,7 @@ private slots:
         const QColor base(dark ? "#202224" : "#ffffff");
         auto palette = systemPalette;
         palette.setColor(QPalette::Base, base);
-        palette.setColor(QPalette::AlternateBase, base);
+        palette.setColor(QPalette::AlternateBase, dark ? QColor("#eeeeee") : QColor("#0a0a0a"));
         palette.setColor(QPalette::Text, dark ? Qt::white : Qt::black);
         QApplication::setPalette(palette);
 
@@ -164,7 +171,9 @@ private slots:
         local::LocalDirectoryReader reader;
         runtime::QtExecutor executor;
         Navigator navigator(workspace, reader, executor);
-        ui::MainWindow window(workspace, navigator, session);
+        runtime::SessionStore store{QDir(fixture.path())};
+        ui::MainWindow window(workspace, navigator, session, nullptr, nullptr, nullptr,
+                              [&](const auto& saved) { return store.savePreferences(saved); });
         window.show();
         window.activateWindow();
         auto* left = window.findChild<QTableView*>("leftTable");
@@ -193,6 +202,8 @@ private slots:
             const auto colors = pane->palette();
             QVERIFY(pane->alternatingRowColors());
             QVERIFY(colors.color(QPalette::AlternateBase) != colors.color(QPalette::Base));
+            QVERIFY(std::abs(colors.color(QPalette::AlternateBase).lightness() -
+                             colors.color(QPalette::Base).lightness()) <= 16);
             QVERIFY(colors.color(QPalette::Highlight) != colors.color(QPalette::Base));
             QVERIFY(colors.color(QPalette::Highlight) != colors.color(QPalette::AlternateBase));
             for (auto background : {QPalette::Base, QPalette::AlternateBase}) {
@@ -205,6 +216,74 @@ private slots:
         QTRY_VERIFY(workspace.active() == Side::Right);
         QCOMPARE(left->palette().color(QPalette::Base), orange);
         QCOMPARE(right->palette().color(QPalette::Base), teal);
+
+        const auto active = QColor::fromRgb(dark ? 0xffffff : 0xd5eee7);
+        const QColor inactive("#322414");
+        const auto text = QColor::fromRgb(dark ? 0x707070 : 0x163356);
+        auto* settings = window.findChild<QAction*>("Settings");
+        QVERIFY(settings && settings->isEnabled());
+        bool saved = false;
+        QTimer::singleShot(0, &window, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { if (dialog->isVisible()) { dialog->reject(); } });
+            auto* tabs = dialog->findChild<QTabWidget*>("settingsTabs");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>("settingsButtons");
+            QVERIFY(tabs && buttons);
+            const auto choose = [&](const char* name, const QColor& color) {
+                auto* button = dialog->findChild<QPushButton*>(name);
+                QVERIFY(button);
+                QTimer::singleShot(0, button, [&] {
+                    auto* picker = qobject_cast<QColorDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(picker);
+                    picker->setCurrentColor(color);
+                    picker->accept();
+                });
+                button->click();
+                QCOMPARE(button->text(), color.name());
+            };
+            choose("activePaneColor", active);
+            choose("inactivePaneColor", inactive);
+            tabs->setCurrentIndex(1);
+            choose("fileListTextColor", text);
+            buttons->button(QDialogButtonBox::Apply)->click();
+
+            // Restoring a tab changes its draft. Cancel keeps the applied colors.
+            for (auto [tab, name] : {std::pair{0, "activePaneColor"}, std::pair{1, "fileListTextColor"}}) {
+                tabs->setCurrentIndex(tab);
+                buttons->button(QDialogButtonBox::RestoreDefaults)->click();
+                QCOMPARE(dialog->findChild<QPushButton*>(name)->text(), QString("Automatic"));
+            }
+            buttons->button(QDialogButtonBox::Cancel)->click();
+            saved = true;
+        });
+        settings->trigger();
+        QVERIFY(saved);
+
+        const auto verifyColors = [&](QTableView* activePane, QTableView* inactivePane) {
+            QCOMPARE(activePane->palette().color(QPalette::Base), active);
+            QCOMPARE(inactivePane->palette().color(QPalette::Base), inactive);
+            QCOMPARE(activePane->palette().color(QPalette::Text), dark ? QColor(Qt::black) : text);
+            QCOMPARE(inactivePane->palette().color(QPalette::Text), QColor(Qt::white));
+            for (auto* pane : {activePane, inactivePane}) {
+                const auto colors = pane->palette();
+                const auto stripe = colors.color(QPalette::AlternateBase);
+                QVERIFY(stripe != colors.color(QPalette::Base));
+                QVERIFY(contrast(stripe, colors.color(QPalette::Text)) >= 4.5);
+            }
+        };
+        verifyColors(right, left);
+        window.activateWindow();
+        right->setFocus();
+        QTRY_VERIFY(right->hasFocus());
+        QTest::keyClick(right, Qt::Key_Tab);
+        QTRY_VERIFY(workspace.active() == Side::Left);
+        verifyColors(left, right);
+
+        const auto persisted = store.load().preferences;
+        QVERIFY(persisted.filePanels.activeColor == (active.rgb() & 0x00ffffffu));
+        QVERIFY(persisted.filePanels.inactiveColor == (inactive.rgb() & 0x00ffffffu));
+        QVERIFY(persisted.fileListFont.textColor == (text.rgb() & 0x00ffffffu));
     }
 
     void appliesAndRestoresTabs() {
