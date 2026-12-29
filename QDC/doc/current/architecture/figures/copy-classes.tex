@@ -1,0 +1,30 @@
+% Classes that take part in a copy.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}
+\node[cls] (panel) at (0,0) {\textbf{CopyPanel}\nodepart{two}\op{begin(operation)}\\ \op{poll()} \remark{every 100 ms}};
+\node[cls] (queue) at (6.3,0) {\textbf{CopyQueue}\nodepart{two}\op{submit(plan)}\\ \op{snapshots()}\\ \op{pause, cancel, answer}};
+\node[cls, text width=38mm] (job) at (12.4,0) {\textbf{Job}\nodepart{two}\op{status, answer}\\ \remark{one for each plan}};
+\node[data] (plan) at (0,-3.9) {\textbf{CopyPlan}\nodepart{two}\op{source, destination}\\ \op{items} \remark{with file stamps}\\ \op{operation, verify}};
+\node[iface] (eng) at (6.3,-3.9) {\textbf{ICopyEngine}\nodepart{two}\op{run(plan, control)}};
+\node[iface, text width=38mm] (ctl) at (12.4,-3.9) {\textbf{CopyControl}\nodepart{two}\op{checkpoint()}\\ \op{progress(value)}\\ \op{decide(conflict)}};
+\node[cls] (local) at (6.3,-7.3) {\textbf{LocalCopy}\nodepart{two}\remark{runs one} \op{Transfer}\\ \remark{for each plan}};
+\node[cls, text width=38mm] (stage) at (0,-10.7) {\textbf{StagedFile}\nodepart{two}\remark{temporary file beside the target}};
+\node[cls, text width=38mm] (as) at (6.3,-10.7) {\textbf{ArchiveStream}\nodepart{two}\remark{reads archive members in order}};
+\node[cls, text width=38mm] (aw) at (12.4,-10.7) {\textbf{ArchiveWriter}\nodepart{two}\remark{writes ZIP and TAR files}};
+\draw[uses] (panel) -- (queue);
+\draw[uses] (panel) -- node[lab]{asks, then submits} (plan);
+\draw[owns] (queue) -- (job);
+\draw[uses] (queue) -- (eng);
+\draw[implements] (job) -- (ctl);
+\draw[implements] (local) -- (eng);
+\draw[uses] (local.east) -| node[lab, pos=0.25]{reports and asks} (ctl.south);
+\draw[uses] (local.west) -| node[lab, pos=0.25]{reads} (plan.south);
+\draw[uses] (local.south west) -- (stage.north);
+\draw[uses] (local) -- (as);
+\draw[uses] (local.south east) -- (aw.north);
+\end{tikzpicture}
+\end{document}

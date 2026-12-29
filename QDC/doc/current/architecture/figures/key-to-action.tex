@@ -1,0 +1,29 @@
+% How a key press becomes an action.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}[s/.style={box, text width=50mm}]
+\node[s] (key) at (0,0) {Key press};
+\node[s] (focus) at (0,-1.9) {Does a file list have the keyboard focus?};
+\node[s] (short) at (0,-3.9) {Is it the shortcut of an enabled \op{QAction}?};
+\node[s] (avail) at (0,-5.9) {Does \op{available} still return true?};
+\node[green box, text width=50mm] (run) at (0,-7.9) {\op{run(Impl\&)}\\ \remark{from the row of the command table}};
+\node[s] (text) at (7.0,-1.9) {The focused field handles the key\\ \remark{\op{Kind::Window} commands still apply}};
+\node[s] (table) at (7.0,-3.9) {\op{FileTableView} handles it\\ \remark{Enter, Home, End, Esc, arrow keys, or text for a quick search}};
+\node[muted, text width=50mm] (none) at (7.0,-5.9) {Nothing happens};
+\node[box, text width=33mm] (nav) at (-4.6,-10.2) {\op{Navigator}\\ \remark{folders and tabs}};
+\node[box, text width=33mm] (pane) at (-0.4,-10.2) {\op{PaneWidget}\\ \remark{marks, search, sorting}};
+\node[box, text width=33mm] (copy) at (3.8,-10.2) {\op{CopyPanel}\\ \remark{file operations}};
+\node[box, text width=33mm] (tool) at (8.0,-10.2) {\remark{tool windows and other programs}};
+\draw[uses] (key) -- (focus);
+\draw[uses] (focus) -- node[lab, right=1pt, fill=none]{yes} (short);
+\draw[uses] (focus) -- node[lab, above=1pt, fill=none]{no} (text);
+\draw[uses] (short) -- node[lab, right=1pt, fill=none]{yes} (avail);
+\draw[uses] (short) -- node[lab, above=1pt, fill=none]{no} (table);
+\draw[uses] (avail) -- node[lab, right=1pt, fill=none]{yes} (run);
+\draw[uses] (avail) -- node[lab, above=1pt, fill=none]{no} (none);
+\foreach \n in {nav,pane,copy,tool} \draw[uses] (run.south) -- (\n.north);
+\end{tikzpicture}
+\end{document}

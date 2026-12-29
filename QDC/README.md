@@ -1,10 +1,23 @@
 # QDC
 
-A keyboard-first, two-pane file manager written in C++20 with Qt 6 Widgets. Version 0.9 adds tabbed settings for the file panels and fonts. See the [implementation plan](QDC-implementation-plan.md).
+A keyboard-first, two-pane file manager written in C++20 with Qt 6 Widgets. Version 0.9 adds tabbed settings for the file panels and fonts. The [architecture document](doc/current/architecture/qdc-architecture.tex) explains how the program is organized and why. The [implementation plan](QDC-implementation-plan.md) is kept as a historical record.
 
 ## Windows 11 and CLion
 
-Open this directory as a CMake project. Use a MinGW toolchain matching the Qt installation. On the development machine the toolchain directory is `C:\Qt\Tools\mingw1510_64`. The ignored `CMakeUserPresets.json` provides **qt-debug** and **qt-release** with Qt 6.12.1, that compiler, Ninja and local runtime deployment. Enable the desired profile in CLion's CMake settings, reload CMake and select the **qdc** target. Both directory arguments are optional. A supplied path replaces the selected tab on that side. Otherwise QDC restores the saved tabs or starts at home.
+Open this directory as a CMake project. Use a MinGW toolchain matching the Qt installation. On the development machine the toolchain directory is `C:\Qt\Tools\mingw1510_64`. The ignored `CMakeUserPresets.json` provides **qt-debug** and **qt-release** with Qt 6.12.1, that compiler, Ninja and local runtime deployment. Enable the desired profile in CLion's CMake settings, reload CMake and select the **qdc** target.
+
+CLion's own profiles work as well. Each needs only its build type and directory:
+
+| Profile | Build type | Build directory | CMake options |
+| --- | --- | --- | --- |
+| Debug | Debug | `cmake-build-debug` | |
+| Release | Release | `cmake-build-release` | |
+| RelWithDebInfo | RelWithDebInfo | `cmake-build-relwithdebinfo` | |
+| Static | Release | `cmake-build-static` | `-DQDC_STATIC=ON` |
+
+Static builds a single `qdc.exe` that needs no Qt DLLs. It always uses the compiler in `C:/Qt/Tools`, whatever the CLion toolchain is, and needs a static Qt. See [docs/static-build.md](docs/static-build.md).
+
+Start `qdc` with `--left <dir>` and `--right <dir>` to choose the folders. Both directory arguments are optional. A supplied path replaces the selected tab on that side. Otherwise QDC restores the saved tabs or starts at home.
 
 These PowerShell commands use the same local profiles, including the runtime DLLs and platform plugin next to the executable.
 
@@ -30,8 +43,6 @@ ctest --preset debug
 ```
 
 The first Windows configure downloads pinned libarchive and zlib sources. CMake builds both statically with the selected compiler, so QDC needs no additional archive DLLs.
-
-For a single `qdc.exe` that needs no Qt DLLs, add a CLion Release profile with the CMake option `-DQDC_STATIC=ON`. See [docs/static-build.md](docs/static-build.md).
 
 ## Debian
 
@@ -134,7 +145,7 @@ F6 moves marked items or the current item. F2 renames just the current item. Sam
 
 The viewer reads up to 256 KiB of UTF-8 text and offers a 16 KiB hex view for binary or text files. The editor handles UTF-8 files up to 4 MiB. Ctrl+S checks the original file identity, size and write time, then publishes a flushed temporary file in the same directory. If the original changed, your edits remain available in the editor. Shift+F4 asks for a new name and creates the file only when you save.
 
-**Configuration → Settings** lets you choose an external editor executable and remap shortcuts. The selected editor receives the file path as an argument. Enter on an ordinary local file uses the system's default association. Recursive search accepts masks such as `*.txt` and jumps to the selected match.
+**Configuration → Settings** lets you choose an external editor executable and remap shortcuts. The selected editor receives the file path as an argument. **Files → Edit in external program** opens the current file in it, and another setting makes F4 do the same. Enter on an ordinary local file uses the system's default association. Recursive search accepts masks such as `*.txt` and jumps to the selected match. It stops after 1,000 matches or 250,000 entries.
 
 On Windows the command line uses PowerShell. On Debian it uses `/bin/sh` through a supported terminal emulator such as `x-terminal-emulator`. Commands run in the active directory. Command history is kept for the session. You can enable persistence in Settings, where commands are saved as plain text. Recalling a command fills the prompt for review.
 
@@ -158,14 +169,14 @@ If your profile uses `out/qt-release`, use its `CPackConfig.cmake`. Extract the 
 
 Use **Show → Stack panes** to change the orientation. On normal exit QDC saves geometry, splitter, active pane, selected tabs, locations, sort options, hidden visibility and column widths in `session.json`. The hotlist lives in `preferences.json`. Both use atomic writes under Qt's application config directory (normally `%LOCALAPPDATA%\QDC` on Windows and `~/.config/QDC` on Debian). Marks, filters and navigation histories are in-memory only.
 
-Only the two selected directories load on startup. QDC watches them for changes and refreshes a parked tab when you select it. Ctrl+R is available if a filesystem misses a notification. If the open folder or archive is deleted, its tab moves up to the nearest folder that still exists. If its whole drive or network share is gone, the tab closes and a message explains why. The only tab in a pane goes to your home folder instead. Archive tabs restore to their containing folders on the next launch. If an open archive changes on disk, return to its containing directory and open it again. The working directory displayed next to the command field follows the active pane.
+Only the two selected directories load on startup. QDC watches them for changes and refreshes a parked tab when you select it. An open archive is watched through the folder that holds it. Ctrl+R is available if a filesystem misses a notification. If the open folder or archive is deleted, its tab moves up to the nearest folder that still exists. If its whole drive or network share is gone, the tab closes and a message explains why. The only tab in a pane goes to your home folder instead. Archive tabs restore to their containing folders on the next launch. If an open archive changes on disk, return to its containing directory and open it again. The working directory displayed next to the command field follows the active pane.
 
 ## Source and tests
 
 - `qdc_domain` owns local and archive locations, entry identity and selection rules. It uses only standard C++.
 - `qdc_application` owns the workspace, navigation, immutable copy plans and a dedicated FIFO transfer worker. Ports allow tests to reorder listing completions and control copy checkpoints.
-- `qdc_local` reads disk directories and archive indexes and implements staged file copies. `qdc_runtime` runs background work, monitors folders and stores session data. `qdc_platform` discovers volumes and free space off the GUI thread.
+- `qdc_local` reads disk directories and archive indexes, copies files through staging files and creates archives. It also searches and compares directory trees and reads and saves text files. `qdc_runtime` runs background work, monitors folders and stores session data. `qdc_platform` discovers volumes and free space off the GUI thread, sends items to the Trash and starts other programs.
 - `qdc_widgets` owns the reusable panes, table model, sorting proxy, input and shared actions. `src/bootstrap/main.cpp` wires the services together.
-- `tests/` includes isolated fixtures for the reader, navigation, copy engine, worker and UI. No copy tests use your home directory or repositories as source or destination. For native Windows checks run `widget_tests.exe -platform windows`, `daily_tests.exe -platform windows`, `copy_ui_tests.exe -platform windows` `local_features_tests.exe -platform windows` `archive_tests.exe -platform windows` and `settings_tests.exe -platform windows` with the Qt kit on PATH.
+- `tests/` includes isolated fixtures for the reader, navigation, copy engine, worker and UI. No copy tests use your home directory or repositories as source or destination. For native Windows checks run `widget_tests.exe`, `daily_tests.exe`, `copy_ui_tests.exe`, `local_features_tests.exe`, `archive_tests.exe`, `comparison_tests.exe` and `settings_tests.exe`, each with `-platform windows` and with the Qt kit on PATH.
 
 See [parity notes](docs/parity.md) for limitations and the pinned behavioral reference. No distribution license has been selected.

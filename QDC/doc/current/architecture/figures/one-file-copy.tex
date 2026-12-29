@@ -1,0 +1,21 @@
+% How one file is copied.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}[s/.style={box, text width=78mm}]
+\node[s] (c1) at (0,0) {\textbf{1.} Check that the source, both folders and the target are as expected};
+\node[s] (c2) at (0,-1.75) {\textbf{2.} Create a staging file with a new name in the target folder};
+\node[s] (c3) at (0,-3.5) {\textbf{3.} Copy the bytes in blocks of 256~KiB and compute their SHA-256};
+\node[s] (c4) at (0,-5.25) {\textbf{4.} Flush and close the staging file, then repeat the checks};
+\node[s] (c5) at (0,-7.0) {\textbf{5.} Read the staging file back and compare the SHA-256};
+\node[s] (c6) at (0,-8.75) {\textbf{6.} Repeat the checks};
+\node[green box, text width=78mm] (c7) at (0,-10.5) {\textbf{7.} Rename the staging file to the target name};
+\node[red box, text width=42mm] (fail) at (8.3,-5.25) {\textbf{Error or cancellation}\\ \remark{The staging file is deleted. An existing target is unchanged.}};
+\foreach \x/\y in {c1/c2,c2/c3,c3/c4,c4/c5,c6/c7} \draw[uses] (\x) -- (\y);
+\draw[uses] (c5) -- node[lab, right=1pt, fill=none]{equal} (c6);
+\draw[uses] (c5.west) -- ++(-1.3,0) |- node[lab, pos=0.25, rotate=90]{different: try again, at most 3 times} (c1.west);
+\foreach \x/\a in {c2/150,c3/165,c4/180,c5/195,c6/210} \draw[support, conRed] (\x.east) -- (fail.\a);
+\end{tikzpicture}
+\end{document}

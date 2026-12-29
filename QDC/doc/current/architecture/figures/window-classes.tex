@@ -1,0 +1,27 @@
+% Classes that make up the window.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}
+\node[cls, text width=46mm] (main) at (6.2,0) {\textbf{MainWindow}\nodepart{two}\op{commandTable()}\\ \op{updateActions()}\\ \op{session()}};
+\node[cls] (panel) at (0,0) {\textbf{CopyPanel}\nodepart{two}\op{begin(operation)}\\ \op{showJobs()}};
+\node[muted, text width=36mm] (tools) at (12.4,0) {\textbf{Tool windows}\\ \remark{viewer and editor, search, comparison, settings}};
+\node[cls] (pane) at (6.2,-3.6) {\textbf{PaneWidget}\nodepart{two}\op{sync()}\\ \op{search, filter, sort}};
+\node[cls] (table) at (0,-7.0) {\textbf{FileTableView}\nodepart{two}\op{keyPressEvent(event)}\\ \op{toggle, markAll}};
+\node[cls] (proxy) at (6.2,-7.0) {\textbf{EntryProxy}\nodepart{two}\remark{sorts, hides and filters}\\ \op{entry(row)}};
+\node[cls, text width=38mm] (model) at (12.4,-7.0) {\textbf{EntryModel}\nodepart{two}\remark{text, icon and marks}\\ \op{data(index, role)}};
+\node[data, text width=38mm] (state) at (12.4,-3.6) {\textbf{PaneState}\nodepart{two}\remark{in the} \op{Workspace}\\ \op{current()}};
+\draw[owns] (main) -- node[lab, right=1pt, fill=none]{2} (pane);
+\draw[owns] (main) -- (panel);
+\draw[uses] (main) -- node[lab, above=1pt, fill=none]{opens} (tools);
+\draw[owns] (pane.south west) -- (table.north);
+\draw[owns] (pane) -- (proxy);
+\draw[owns] (pane.south east) -- (model.north west);
+\draw[uses] (table) -- node[lab, above=1pt, fill=none]{rows} (proxy);
+\draw[uses] (proxy) -- node[lab, above=1pt, fill=none]{rows} (model);
+\draw[uses] (model) -- node[lab, right=1pt, fill=none]{reads} (state);
+\draw[uses] (pane) -- (state);
+\end{tikzpicture}
+\end{document}

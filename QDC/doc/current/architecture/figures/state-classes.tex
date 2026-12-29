@@ -1,0 +1,25 @@
+% State and navigation classes.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}
+\node[cls] (nav) at (0,0) {\textbf{Navigator}\nodepart{two}\op{open(side, location)}\\ \op{up, back, refresh}\\ \op{receive(request, result)}};
+\node[cls] (ws) at (6.2,0) {\textbf{Workspace}\nodepart{two}\op{active()}\\ \op{proposeCopy()}\\ \op{snapshot()}};
+\node[cls, text width=36mm] (pane) at (12.2,0) {\textbf{PaneState}\nodepart{two}\op{tabs, selected}\\ \op{current()}};
+\node[cls] (tab) at (12.2,-3.9) {\textbf{TabState}\nodepart{two}\op{id, generation}\\ \op{pending, failed}\\ \op{history, view, filter}};
+\node[data] (req) at (0,-3.9) {\textbf{Request}\nodepart{two}\op{tab, generation}\\ \op{target, intent}};
+\node[data] (loc) at (0,-7.4) {\textbf{Location}\nodepart{two}\op{path}\\ \op{archive} \remark{(empty for a folder)}\\ \op{parent(), child(name)}};
+\node[data] (list) at (6.2,-7.4) {\textbf{Listing}\nodepart{two}\remark{read-only list of} \op{Entry}\\ \remark{name, kind, size, stamp}};
+\node[cls] (sel) at (12.2,-7.4) {\textbf{Selection}\nodepart{two}\op{cursor, anchor, marks}\\ \op{toggle(name)}\\ \op{operands()}};
+\draw[uses] (nav) -- node[lab, above=1pt, fill=none]{changes} (ws);
+\draw[owns] (ws) -- node[lab, above=1pt, fill=none]{2} (pane);
+\draw[owns] (pane) -- node[lab, right=1pt, fill=none]{1 or more} (tab);
+\draw[owns] (tab.west) -- node[lab, above=1pt, fill=none, pos=0.55]{at most one pending} (req.east);
+\draw[owns] (tab) -- (sel);
+\draw[uses] (tab.south west) -- node[lab, sloped=false, pos=0.6]{shares} (list.north);
+\draw[owns] (tab.200) -- (loc.north east);
+\draw[owns] (req) -- node[lab, right=1pt, fill=none]{target} (loc);
+\end{tikzpicture}
+\end{document}

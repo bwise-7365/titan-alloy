@@ -1,0 +1,31 @@
+% The seven modules and the main classes in each. Arrows point to what a module depends on.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}[
+  mod/.style={box, text width=36mm, minimum height=48mm, align=center},
+  wide/.style={box, text width=164.5mm, minimum height=13mm}]
+\node[muted, text width=164.5mm] (boot) at (0,0)
+  {\textbf{Start-up program} \quad \op{src/bootstrap/main.cpp}\\ \remark{creates every object and connects them}};
+\node[mod] (w) at (-6.45,-4.1) {\textbf{qdc\_widgets}\\ \remark{Qt Widgets}\\[5pt]
+  \op{MainWindow}\\ \op{PaneWidget}\\ \op{FileTableView}\\ \op{EntryModel}, \op{EntryProxy}\\ \op{CopyPanel}\\ \remark{viewer, search, comparison and settings windows}};
+\node[mod] (r) at (-2.15,-4.1) {\textbf{qdc\_runtime}\\ \remark{Qt Core}\\[5pt]
+  \op{QtExecutor}\\ \op{QtFileTasks}\\ \op{DirectoryWatch}\\ \op{SessionStore}};
+\node[mod] (l) at (2.15,-4.1) {\textbf{qdc\_local}\\ \remark{Qt Core, libarchive}\\[5pt]
+  \op{LocalDirectoryReader}\\ \op{LocalCopy}\\ \op{FileTools}\\ \op{StagedFile}\\ \op{ArchiveStream}\\ \op{ArchiveWriter}};
+\node[mod] (p) at (6.45,-4.1) {\textbf{qdc\_platform}\\ \remark{Qt Core, operating system}\\[5pt]
+  \op{DriveMonitor}\\ \op{Trash}\\ \op{Launcher}};
+\node[wide, minimum height=20mm] (a) at (0,-8.7) {\textbf{qdc\_application} \quad \remark{standard C++ only}\\[4pt]
+  \op{Workspace} \quad \op{Navigator} \quad \op{CopyQueue} \quad \op{CopyPlan}\\[2pt]
+  \remark{Interfaces:} \op{IDirectoryReader}, \op{IExecutor}, \op{ICopyEngine}, \op{ITrash}, \op{IFileTools}, \op{IFileTasks}, \op{ILauncher}};
+\node[wide] (d) at (0,-11.5) {\textbf{qdc\_domain} \quad \remark{standard C++ only}\\[3pt]
+  \op{Location} \quad \op{Entry} \quad \op{FileStamp} \quad \op{Selection}};
+\foreach \m in {w,r,l,p} {
+  \draw[support] (\m.north |- boot.south) -- (\m.north);
+  \draw[uses] (\m.south) -- (\m.south |- a.north);
+}
+\draw[uses] (a) -- (d);
+\end{tikzpicture}
+\end{document}

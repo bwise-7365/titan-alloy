@@ -1,0 +1,792 @@
+% ---------------------------------------------
+% Copyright Ben Paul Wise. All rights reserved.
+% ---------------------------------------------
+% Architecture of QDC. Build with pdfLaTeX, run twice, from this directory.
+% The figures are made from figures/*.tex by figures/make-figures.sh.
+
+% The prolog is shared: CPVI must be checked out beside titan-alloy.
+\input{../../../../../CPVI/shared-tex/prolog-article}
+
+
+\def\myversion{v01a}
+
+\geometry{tmargin=2.2cm,bmargin=2.2cm,headheight=15pt}
+\graphicspath{{figures/}{images/}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\key}[1]{\textsf{#1}}
+\emergencystretch=2em
+% Let figures share pages with text.
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.7}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.8}
+
+ % These counters  limit how many figures and tables LaTeX may place on one page that also contains text:                                                                                                                                                      
+ % topnumber is the most it may put at the top of the page. The standard value is 2                                                  
+ % totalnumber is the most it may put on the whole page, counting top, middle and bottom. The standard value is 3.
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{4}
+
+\lfoot{\color{myDarkRed}\bf{DRAFT \myversion}}
+\cfoot{{\thepage} of {\pageref*{LastPage}}} % asterix suppressed hyperlink
+\rfoot{\copyright \  Ben P. Wise}
+
+
+\begin{document}
+
+
+
+\title{\color{myBlue1}The Architecture of QDC}
+\author{Ben Paul Wise}
+\date{\textbf{\textcolor{myDarkRed}{DRAFT \myversion}} \today   }
+\maketitle
+
+\begin{abstract}
+\noindent
+QDC is a file manager with two panes, written in C++20 with Qt~6. This document explains how the
+program is organized and why. It is written for a C++ developer who is about to read or change the
+source. It describes the modules, the state that the program keeps, the path from a key press to an
+action, the work done on other threads, and the steps that protect files during a copy. It is not a
+reference for each class, because the headers serve that purpose.
+\end{abstract}
+
+% avoid titlepage, because it resets the page counter to 1 as it ends, giving duplicate page numbers
+\clearpage
+
+\setcounter{tocdepth}{2} 
+\tableofcontents
+\clearpage
+\listoffigures
+\clearpage
+\listoftables
+\clearpage
+
+
+\raggedright
+
+% =====================================================================
+\section{Purpose and Scope}
+\label{sec:purpose}
+
+A person who manages files usually has two folders in mind: the folder that holds the files and the
+folder that should receive them. QDC shows both at once, side by side, and nearly every operation can
+be performed from the keyboard. The arrangement follows Double Commander, but QDC is new code and
+shares none of its source.
+
+The program browses folders, copies, moves, renames and deletes files, reads and creates archives,
+searches and compares folder trees, and shows or edits text files. It does not synchronize folders,
+connect to remote servers, or preserve permissions and timestamps when it copies.
+
+Three requirements explain most of the design:
+
+\begin{enumerate}
+\item \textbf{The window must always respond.} A folder on a slow disk or network share may take
+  seconds to read. Such work is therefore done on other threads.
+\item \textbf{A file must never be lost or silently replaced.} A copy is checked before it takes the
+  place of anything, and the original is deleted only after its copy has been verified.
+\item \textbf{The rules must be testable without a screen or a disk.} The parts that decide what
+  should happen are separate from the parts that draw windows or read files.
+\end{enumerate}
+
+Table~\ref{tab:vocabulary} defines the terms used in the rest of this document. The source code uses
+the same words.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}lp{12.6cm}@{}}
+\toprule
+Term & Meaning \\
+\midrule
+Pane & One of the two sides of the window. One pane is \emph{active} and receives commands. \\
+Tab & One place that is open in a pane, with its own history, marks and view settings. \\
+Location & A folder on disk, or a folder inside an archive. \\
+Listing & The entries that were found at a location by one read. \\
+Cursor & The highlighted entry in a tab. It moves independently of the marks. \\
+Mark & A sign that an entry is chosen for the next operation. If no entry is marked, the
+  operation applies to the entry under the cursor. \\
+Plan & A complete description of one file operation, fixed before the operation starts. \\
+Job & A plan that has been placed in the queue, together with its progress and result. \\
+Stamp & The identity, size and write time of a file, used to detect that it has changed. \\
+\bottomrule
+\end{tabular}
+\caption{Terms used in this document and in the source.}
+\label{tab:vocabulary}
+\end{table}
+
+% =====================================================================
+\section{Basic Usage}
+\label{sec:usage}
+
+The design is easier to follow with the program in view, so we begin with a short tour. The
+\code{README.md} file lists every key.
+
+\subsection{The window}
+
+Figure~\ref{fig:main-window} shows the main window. Each pane has a drive menu, a row of tabs, the
+path of the current location, and the list of entries. The active pane has a blue path. Below the
+panes are the totals, a command line, and buttons for the most common operations.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{main-window}
+\caption[The main window]{The main window. The left pane is active. Three entries are marked, and the
+cursor is on a fourth. The right pane has two tabs. The totals below each list show the marked and
+visible files, folders and bytes.}
+\label{fig:main-window}
+\end{figure}
+
+\subsection{Moving around}
+
+The arrow keys move the cursor. \key{Enter} opens the folder under the cursor, and \key{Backspace}
+goes up to the parent folder and places the cursor on the folder just left. \key{Tab} makes the other
+pane active. \key{Ctrl+T} opens another tab at the same location, and \key{Alt+Left} and
+\key{Alt+Right} go back and forward through the history of the tab. Typing a name moves the cursor to
+the first match, and \key{Ctrl+F} hides the entries that do not match a filter.
+
+\subsection{Marking and copying}
+
+\key{Insert} marks the entry under the cursor and moves down, and \key{Space} marks it without moving.
+\key{F5} then proposes a copy of the marked entries into the folder shown in the other pane. The
+dialog in Figure~\ref{fig:copy-dialogs}(a) lets the user change the folder or any of the names.
+\key{F6} moves entries in the same way, \key{F2} renames one entry, \key{F7} creates a folder, and
+\key{F8} sends entries to the Trash or deletes them.
+
+The operation then runs in the background, and the user can continue to browse. A row below the panes
+shows its progress and offers buttons to pause or cancel it. If a file with the same name already exists, the
+question in Figure~\ref{fig:copy-dialogs}(b) appears. \key{Alt+V} lists all jobs since the program
+started, with the result for each file.
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{copy-dialog}\\[2pt]
+(a) Confirming a copy
+\end{minipage}\hfill
+\begin{minipage}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{conflict}\\[2pt]
+(b) A name that is already in use
+\end{minipage}
+\caption[The copy dialog and a conflict question]{Two dialogs of a copy. The first appears before the
+job is placed in the queue. The second appears while the job is running, and the job waits for the
+answer.}
+\label{fig:copy-dialogs}
+\end{figure}
+
+\subsection{Archives}
+
+\key{Enter} on a ZIP, TAR or gzipped TAR file opens it in the pane as if it were a folder, as in
+Figure~\ref{fig:archive}. \key{F5} copies marked entries out of it. Archives are read-only, so the
+commands that would change one are disabled. \key{Alt+F5} creates a new archive from the marked entries
+of an ordinary folder.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.68\textwidth]{archive}
+\caption[An open archive]{An archive open in the left pane. Copying to the right pane is possible.
+The commands to view, edit, move and delete are disabled.}
+\label{fig:archive}
+\end{figure}
+
+\subsection{Comparing folders, and settings}
+
+\key{Shift+F2} compares the two folder trees and lists the differences, as in
+Figure~\ref{fig:comparison}. The quick comparison uses sizes and modification times. The other
+comparison reads the files and compares their SHA-256 values. The settings, shown in
+Figure~\ref{fig:settings}, control the appearance of the lists, the font, the external editor and the
+keyboard shortcuts.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.6\textwidth]{comparison}
+\caption[Comparing two folders]{The result of a quick comparison. The buttons at the lower left move
+the cursor of a pane to the selected entry.}
+\label{fig:comparison}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.5\textwidth]{settings}
+\caption[The settings]{The settings. Each tab has its own defaults, and \textsf{Apply} saves the
+changes and shows their effect at once.}
+\label{fig:settings}
+\end{figure}
+
+% =====================================================================
+\section{Layers}
+\label{sec:layers}
+
+The third requirement in Section~\ref{sec:purpose} determines the structure of the source. The rules
+about tabs, marks, plans and queues must not depend on Qt or on a real disk. They are therefore
+placed in modules of their own, and everything that uses Qt, threads or files is placed in other
+modules that depend on them. Figure~\ref{fig:layers} shows the result.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{layers}
+\caption[The modules and their main classes]{The modules and the main classes in each. A solid arrow
+points from a module to a module on which it depends. The dashed arrows show that the start-up program
+uses all four modules in the middle row. Those four modules do not depend on each other.}
+\label{fig:layers}
+\end{figure}
+
+\begin{description}
+\item[\code{qdc\_domain}] defines what a location, an entry, a file stamp and a selection are. It
+  contains the rules for marking and for finding the parent of a location, and it performs no input or
+  output.
+\item[\code{qdc\_application}] contains the state of the program and the logic that changes it: the
+  tabs, the navigation, the plans and the queue of jobs. When it needs something from outside, such as
+  a list of the files in a folder, it calls an interface that it defines itself.
+\item[\code{qdc\_local}] works with files. It reads folders and archives, copies files, and performs
+  searches and comparisons.
+\item[\code{qdc\_runtime}] runs work on other threads, watches folders for changes, and saves the
+  settings.
+\item[\code{qdc\_platform}] deals with matters that differ between operating systems: the list of
+  drives, the Trash, and starting other programs.
+\item[\code{qdc\_widgets}] contains everything that the user sees.
+\end{description}
+
+The compiler and linker help to enforce this structure. Each module is a separate CMake library that
+names the libraries it needs, and the lower two do not name Qt. An attempt to include a Qt header
+in \code{qdc\_application} fails to compile.
+
+Because the four modules in the middle row do not refer to each other, something must connect them. That is
+the only purpose of \code{src/bootstrap/main.cpp}. It creates one object of each kind and passes the
+objects to each other by reference. The order matters, since C++ destroys objects in the reverse order
+of their creation. The folder reader, for example, is created before the executor that uses it on other
+threads, so that it still exists when the last thread finishes.
+
+Figure~\ref{fig:interfaces} lists the interfaces. In each row, the caller knows only the interface in
+the middle. Thus \code{Navigator} can ask for a folder to be read on another thread although it contains
+no reference to Windows, Qt or threads.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.78\textwidth]{interfaces}
+\caption[The interfaces]{The interfaces, their callers and their implementations. Solid arrows mean
+``calls'', and dashed arrows mean ``implements''. The tests supply implementations of their own.}
+\label{fig:interfaces}
+\end{figure}
+
+% =====================================================================
+\section{State}
+\label{sec:state}
+
+A window toolkit makes it easy to keep the state of a program in its widgets. The state is then hard to
+test and hard to save, and two widgets may disagree. QDC keeps its state in one object, the
+\code{Workspace}, and the widgets only display it. Figure~\ref{fig:state-classes} shows the classes.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\textwidth]{state-classes}
+\caption[State and navigation classes]{The classes that hold the state, and \code{Navigator}, which
+changes the locations. A diamond marks the class that owns the other. Only the members needed for this
+explanation are shown.}
+\label{fig:state-classes}
+\end{figure}
+
+The workspace has two \code{PaneState} objects, and each has one or more \code{TabState} objects. A tab
+holds everything that belongs to one open place: the location, its listing, the selection, the history,
+the sort order and the filter. Two panes that show the same folder therefore still have separate cursors
+and marks.
+
+Three details of this design deserve explanation.
+
+\textbf{Listings are shared but never changed.} A listing may have many thousands of entries. When the
+user opens a second tab at the same location, both tabs refer to the same listing. This is safe
+because a listing is constant after it has been created. A refresh does not change the old listing but
+replaces it with a new one.
+
+\textbf{Marks are names, not row numbers.} The user may sort or filter the list, or a refresh may add
+entries above a marked one. Row numbers would then refer to the wrong files. A name still
+refers to the same entry. After a refresh, \code{Selection::retain} removes the marks of entries that no
+longer exist.
+
+\textbf{Hidden marks block an operation.} If the user marks a file and then applies a filter that
+hides it, the mark remains. An operation on files that the user cannot see would be dangerous, so
+\code{Workspace::proposeCopy} refuses to make a plan until the marks are visible or have been cleared.
+
+The interface has a small set of matching classes, shown in Figure~\ref{fig:window-classes}. The main window has
+two \code{PaneWidget} objects. In each of them, \code{EntryModel} presents the listing to Qt as a table,
+\code{EntryProxy} sorts and filters its rows, and \code{FileTableView} draws them and handles the
+keyboard and mouse. When the state of a pane changes, \code{PaneWidget::sync} brings its widgets up to
+date.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.84\textwidth]{window-classes}
+\caption[Classes of the window]{The classes that make up the window. A diamond marks the class that owns
+the other. The state remains in the workspace, and the table model reads it from there.}
+\label{fig:window-classes}
+\end{figure}
+
+% =====================================================================
+\section{From Key Press to Action}
+\label{sec:commands}
+
+QDC has 59 commands. Each has a title, and most have a shortcut. A command may appear in a menu, on a
+toolbar, on a button, in the context menu and in the settings. It must also be disabled when it makes
+no sense, as when the user tries to delete a file inside an archive. If these facts were spread over the
+source, they would soon disagree. They are therefore collected in one table.
+
+\subsection{The command table}
+
+The function \code{commandTable} in \code{MainWindow.cpp} has one row for each command. The row for
+copying is typical:
+
+\begin{quote}
+\small
+\begin{verbatim}
+{Command::Copy, "Copy", {"F5"}, &Impl::canCopy,
+ [](Impl& m) { m.copies->begin(Operation::Copy); }},
+\end{verbatim}
+\end{quote}
+
+The parts are the identifier of the command, its title, its default shortcuts, a function that tells
+whether the command is available, and a function that performs it. Two further parts are optional: an
+icon, and a \emph{kind}, which Table~\ref{tab:kinds} explains.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}lp{12.2cm}@{}}
+\toprule
+Kind & Behavior \\
+\midrule
+\code{Pane} & The shortcut works only while a file list has the keyboard focus. This is the
+  usual kind. \\
+\code{Toggle} & The same as \code{Pane}, but the menu item has a check mark. \\
+\code{Window} & The shortcut works wherever the focus is within the main window. Examples are
+  \key{Alt+X} and \key{Alt+V}. \\
+\bottomrule
+\end{tabular}
+\caption{The three kinds of command.}
+\label{tab:kinds}
+\end{table}
+
+Figure~\ref{fig:key-to-action} follows a key from the keyboard to the action. The steps are explained in
+Section~\ref{sec:key}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.74\textwidth]{key-to-action}
+\caption[From a key press to an action]{From a key press to an action. A menu item or button joins the
+same path at the question ``Does \code{available} still return true?''.}
+\label{fig:key-to-action}
+\end{figure}
+
+The distinction between the kinds matters because the window also has text fields. \key{Ctrl+A} should mark all files when
+a file list has the focus, but it should select all the text when the user is editing the command line.
+
+When the window is created, \code{createActions} makes one Qt action for each row. The menus, the
+toolbar, the buttons and the context menu all refer to these actions, and so they always show the same
+title, icon, shortcut and state.
+
+A new command needs one new name in the enumeration \code{Command} and one new row in the table, and an
+entry in a menu if it should appear there. A forgotten or repeated row is found by the compiler, because
+a \code{static\_assert} checks that every command appears exactly once.
+
+\subsection{What happens to a key}
+\label{sec:key}
+
+When a key is pressed, Qt first looks for an
+enabled action that has the key as its shortcut. If there is one, the action calls the function in its
+row. If there is none, the file list handles the key itself. It treats \key{Enter}, \key{Home},
+\key{End} and \key{Esc} specially, and it passes printable characters to the quick search.
+
+The availability of the commands is computed by \code{updateActions} whenever the active pane changes
+or a tab reports a change. A disabled action ignores its shortcut, so the functions that perform the
+commands need not repeat the check. The state could still change between that computation and the key
+press, and for this reason the action asks once more immediately before it runs.
+
+\subsection{Changed shortcuts}
+
+The user can assign other shortcuts in the settings. They are saved under the title of the command. If a
+title in the table were changed, the saved shortcut would no longer be found, so the titles should be
+regarded as part of the file format. If the saved shortcuts conflict with each other, all of them are
+ignored and the defaults apply. \key{Tab}, \key{Enter} and \key{Esc} cannot be assigned, because
+the file list needs them.
+
+% =====================================================================
+\section{Background Work and Tokens}
+\label{sec:background}
+
+Reading a folder may take a long time, and the user may lose interest in the result before it arrives.
+Two different problems follow. The first is to stop work that is no longer wanted. The second is to
+recognize a result that is no longer wanted, because work cannot always be stopped in time. QDC uses a
+separate token for each problem: a \emph{cancellation token} for the first, and a \emph{request number}
+for the second.
+
+\subsection{Threads}
+
+All state belongs to one thread, the thread of the window. Other threads never read or change the
+workspace. They receive copies of what they need and return a result, and the result is delivered to the
+thread of the window. The program therefore needs few locks. Table~\ref{tab:threads} lists the threads.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}llp{10.2cm}@{}}
+\toprule
+Owner & Threads & Work \\
+\midrule
+\code{QtExecutor} & at most 4 & Reading folders and archive directories \\
+\code{QtFileTasks} & at most 3 & Viewing, saving, searching and comparing \\
+\code{CopyQueue} & exactly 1 & Copying, moving, deleting and creating archives \\
+\code{DriveMonitor} & at most 1 & Listing the drives and their free space every 30 seconds \\
+\bottomrule
+\end{tabular}
+\caption{Threads other than that of the window.}
+\label{tab:threads}
+\end{table}
+
+The groups are separate so that slow work of one sort does not delay another. A search through a large
+tree does not prevent the user from opening a folder. File operations run one at a time, because two
+large copies on the same disk usually finish later together than in sequence.
+
+\subsection{Cancellation tokens}
+
+C++20 provides a pair of classes for cancellation. The caller keeps a \code{std::stop\_source} and can
+request a stop. The worker has the matching \code{std::stop\_token} and asks from time to time whether a
+stop has been requested. The method \code{IExecutor::submit} returns the source to the caller and gives
+the token to the work.
+
+The reader asks after every entry of a folder, and the search and comparison ask regularly as well. A stop is
+thus a request and not a command. A call to the operating system that is already waiting for a slow disk cannot be
+interrupted, and its result may still arrive.
+
+\subsection{Request numbers}
+
+Figure~\ref{fig:late-reply} shows the problem that remains. The user opens folder A, which is on a slow
+network share, and then changes to folder B. The read of B finishes first. If the reply for A were
+accepted when it finally arrived, the pane would change to a folder that the user had already left.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.76\textwidth]{late-reply}
+\caption[A late reply is ignored]{A late reply is ignored. Time runs downward. Opening B asks the read
+of A to stop, but the reply for A arrives nevertheless. It carries request number 7, while the
+tab no longer expects it.}
+\label{fig:late-reply}
+\end{figure}
+
+Every read therefore has a \code{Request}, which contains the identity of the tab, a number that
+increases with each request of that tab, the location and the reason for the read. The tab remembers the
+request for which it is waiting in \code{pending}. When a reply arrives, \code{Navigator::receive} looks for the tab
+and compares the request of the reply with the pending request. If they differ, the reply is discarded.
+The search is made by the identity of the tab and not by its side, because the user may have exchanged
+the panes in the meantime. If the tab has been closed, no tab matches, and the reply is discarded as well.
+
+If the reply is accepted, the new listing, the location and the history are changed together. If the read
+failed, the previous listing remains visible and the pane shows the error. Until then the
+old listing also remains, so the pane is never blank while a folder is being read.
+
+The viewer, the search window and the comparison window use the same two tokens in a simpler form. Each has a
+\code{stop\_source} and a counter called \code{revision\_}, and a reply that carries an older count is
+ignored.
+
+\subsection{Closing the program}
+
+A reply might also arrive after its receiver has been destroyed. The \code{Navigator} guards against
+this with a small shared object named \code{lifetime\_}. Each reply holds a weak pointer to it and does
+nothing if the object no longer exists. The other windows use a \code{QPointer}, which becomes null when
+the window is destroyed. The executors, for their part, wait for their threads before they are destroyed.
+
+% =====================================================================
+\section{When Folders Change}
+\label{sec:changes}
+
+Other programs change folders too, and the lists should follow. The class \code{DirectoryWatch} watches
+the visible folder of each pane by means of Qt's \code{QFileSystemWatcher} and asks the navigator for a refresh.
+Tabs that are not visible are not watched. They are read again when the user selects them.
+
+Two complications arise. First, one action can cause many notifications, as when a hundred files are
+copied into a folder. The watch therefore waits until 180 milliseconds have passed without a further change and then
+refreshes once. Second, a refresh that started during another read would cancel it, so the watch
+waits until that read has finished. If a folder could not be read or watched, another attempt follows
+after 2.5 seconds.
+
+An open archive is watched through the folder that holds it. Reading an archive again can be slow, so a
+change in that folder leads to a refresh only if the archive itself has disappeared.
+
+\subsection{Deleted folders and lost drives}
+
+A folder may be deleted while a tab shows it. The next read then fails with the error ``no such file or
+directory''. Instead of showing an empty tab, the navigator requests the parent folder, and then the
+parent of that folder, until a read succeeds. The tab ends at the nearest folder that still exists. The
+same rule applies when an archive is deleted. Other errors, such as a lack of permission, do not move
+the tab, because the folder still exists and the user may be able to correct the cause.
+
+If even the root of the drive cannot be found, the drive has been removed or the network share is no longer
+available. The navigator then calls \code{driveLost}, and the main window closes the tab and
+explains why. A pane must have at least one tab, so an only tab goes to the home folder instead. If the
+home folder was on the lost drive as well, the tab remains and shows the error. The loss
+of several tabs is reported in a single message.
+
+% =====================================================================
+\section{Copying Safely}
+\label{sec:copying}
+
+Copying is the most consequential function of the program and the largest part of its source. A mistake
+in browsing costs a moment, but a mistake in copying can cost a file. We describe a copy from the
+decision of the user to the final report, and then the related operations. Figure~\ref{fig:copy-classes}
+shows the classes.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{copy-classes}
+\caption[Classes that take part in a copy]{The classes that take part in a copy. The copy engine calls
+\code{CopyControl} to report progress, to learn whether it should pause or stop, and to ask the user a question. A
+diamond marks the class that owns the other, and a dashed arrow means ``implements''.}
+\label{fig:copy-classes}
+\end{figure}
+
+\subsection{The plan}
+
+When the user presses \key{F5}, \code{Workspace::proposeCopy} makes a \code{CopyPlan}. The plan holds the source
+location, the destination, and the name and stamp of every chosen entry. The dialog may change the destination
+folder and the new names. After that the plan is constant.
+
+The plan is a copy of the facts and not a reference to the tab. The user can therefore change to another
+folder, exchange the panes or close the tab without any effect on the job. The stamps have a second
+purpose: if a file is replaced or changed between the listing that the user saw and the start of the copy, its
+stamp differs, and the file is reported as changed instead of being copied.
+
+\subsection{The queue}
+
+The \code{CopyQueue} has one thread, which takes the jobs in the order of their submission. A job passes
+through the phases in Table~\ref{tab:phases}.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}lp{11.4cm}@{}}
+\toprule
+Phase & Meaning \\
+\midrule
+\code{Queued} & An earlier job is still running. \\
+\code{Planning} & The folder trees are being read, so that their sizes and stamps are known. \\
+\code{Running} & Files are being changed. \\
+\code{AwaitingDecision} & The job has asked a question and waits for the answer. \\
+\code{Paused} & The user has paused the job. \\
+\code{Cancelling} & The user has cancelled the job, but the engine has not stopped yet. \\
+\midrule
+\code{Completed} & Every item succeeded. \\
+\code{Partial} & Some items were completed, but others failed or were skipped, or the job was cancelled. \\
+\code{Failed} & At least one item failed and none was completed. \\
+\code{Cancelled} & The job was cancelled before anything was completed. \\
+\bottomrule
+\end{tabular}
+\caption{The phases of a job. The last four are final.}
+\label{tab:phases}
+\end{table}
+
+The window does not wait for the queue, and the queue never calls the window. While a job is active, \code{CopyPanel} asks for
+a snapshot of all jobs ten times a second and displays it. This is simpler than sending notifications
+between threads, and a very fast copy cannot send more messages than the window can handle.
+
+Pausing and cancelling work through \code{CopyControl::checkpoint}, which the engine calls between blocks of
+data. It waits while the job is paused, and it returns false once the job has been cancelled. Its role is that of the
+cancellation token in Section~\ref{sec:background}, but a \code{stop\_token} alone could not express a
+pause.
+
+A question follows the same principle. The engine calls \code{decide}, which records the conflict and
+waits. The next snapshot contains the conflict, the window shows the dialog of
+Figure~\ref{fig:copy-dialogs}(b), and the answer wakes the engine. Each question has a number, and an
+answer must carry the same number. An answer to an earlier question thus cannot be taken for an answer to
+the present one.
+
+\subsection{One file}
+
+A program that writes directly into the target file leaves a damaged file if it is interrupted. QDC never
+opens the target for writing. Figure~\ref{fig:one-file-copy} shows the steps that it follows instead.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.68\textwidth]{one-file-copy}
+\caption[The steps in copying one file]{The steps in copying one file. Until the last step, an existing target is
+unchanged. Step~5 is omitted if the user has turned verification off for a copy.}
+\label{fig:one-file-copy}
+\end{figure}
+
+The bytes go first to a \emph{staging file}, a temporary file in the target folder with a name such as
+\code{.qdc-...tmp}. It is placed in that folder so that the last step is a rename within one volume,
+which the operating system performs as a single action. Another program sees either the old file or
+the complete new one. If anything fails before that step, the destructor of \code{StagedFile} deletes the
+staging file.
+
+The SHA-256 value of the source is computed while it is being copied. The staging file is then closed, opened again
+and read, and the two values are compared. If they differ, the file is copied again, up to three times.
+This test detects errors in writing and reading, but the operating system may answer from its memory
+and not from the disk, so it does not prove that the disk itself holds the correct bytes.
+
+The checks before and after the transfer compare the stamps of the source, the folders and the target
+with those recorded earlier. They detect another program that changes a file during the copy. A target that
+was absent must still be absent, and a target that the user agreed to replace must still be the same file.
+A short interval remains between the last check and the rename. A program that changes a file in exactly that interval is
+not detected.
+
+\subsection{Conflicts}
+
+If the target name is in use, the user can skip the item, choose another name, overwrite the file or
+cancel the job. Two folders with the same name are merged, and each file within them is examined separately.
+A file never replaces a folder, nor a folder a file. The answer can be applied to all similar conflicts of the
+job, except that a new name applies to only one item.
+
+Some replacements are refused without a question. The engine remembers the identity of every source and of every
+file it has written, and it does not overwrite any of them. This protects against the case in which two
+different paths lead to the same file.
+
+\subsection{Moving, renaming and deleting}
+
+The other operations use the same plan, queue and report.
+
+\begin{description}
+\item[Move within a volume.] The operating system renames the entry. No data is copied.
+\item[Move to another volume.] The tree is copied with verification, which cannot be turned off here. If
+  every file succeeded, the source is examined again, and then it is deleted, one entry at a time. An entry is deleted
+  only if its copy is still present and unchanged. If any file failed, the whole source is kept.
+\item[Rename.] This is a move of one entry within its folder. It never replaces anything.
+\item[Delete.] The tree is examined first. Then each entry is checked against its stamp and deleted, the contents of a
+  folder before the folder itself.
+\item[Trash.] The entry is given to the Trash of the operating system through \code{ITrash}. Afterwards the
+  engine checks that the entry has in fact left its folder.
+\end{description}
+
+A cancelled job keeps what it has already completed. To reverse finished copies would mean deleting files, and
+the report states precisely which items were completed.
+
+Links, junctions and special files are refused. Following a link during a copy or a deletion could
+lead outside the chosen folder.
+
+% =====================================================================
+\section{Archives}
+\label{sec:archives}
+
+The user sees an archive as a folder. The program does nearly the same. A \code{Location} has a path and
+an optional position within an archive. If the position is absent, the location is a folder on disk. If it is
+present, the path names the archive file, and the position names a folder inside it. The navigation, the history, the marks
+and the lists work with locations and do not distinguish the two cases. Only the reader and the copy engine
+must do so.
+
+An archive may contain another archive. The position therefore includes a list of the inner archives
+through which the user has passed. The reader extracts each inner archive to a temporary file, opens it and continues. At
+most four levels are allowed.
+
+A TAR file has no table of contents, so all of it must be read to find the names. The reader does
+this once and builds an \code{ArchiveIndex} of every entry. The index of the archive read most recently is kept, and moving between its
+folders is then immediate. The index is found by the location of the archive and by its stamp, so an archive that has
+changed on disk is not confused with its earlier version.
+
+Copying out of an archive uses the plan, the queue, the conflict questions and the staging files of
+Section~\ref{sec:copying}. The difference is the source of the bytes, which is an \code{ArchiveStream} instead of a file. A gzipped
+TAR can be read only from the beginning. The engine therefore first settles all conflicts, then sorts the
+chosen files by their position in the archive, and extracts them in one pass.
+
+Creating an archive is also a job. The \code{ArchiveWriter} writes into a staging file, which is verified and
+renamed as in Figure~\ref{fig:one-file-copy}. In contrast to a copy, the operation succeeds only as a whole. If one source file
+cannot be read or has changed, no archive is created.
+
+An archive from an unknown source may be malicious. The reader rejects names that would lead outside
+the target folder, omits links and encrypted entries, and limits the number of entries, their depth and their
+total size. Table~\ref{tab:limits} gives the values. The formats themselves are read and written by the libarchive library.
+
+% =====================================================================
+\section{The Command Line}
+\label{sec:command-line}
+
+The field below the panes accepts a command for the shell. QDC does not interpret the text. On Windows it
+starts PowerShell in a new console window, and on Linux it starts \code{/bin/sh} in a terminal program. In both cases the
+working directory is the folder of the active pane. QDC itself never changes its own working
+directory, since a single value could not serve two panes.
+
+Two details concern special characters. \key{Ctrl+Enter} inserts the name under the cursor into the
+command, and \key{Ctrl+P} inserts the path of the folder. Both are placed in single quotation marks, and a
+quotation mark inside a name is written in the form that the shell expects. The complete text is
+then passed to PowerShell in an encoded form (base64), and to \code{/bin/sh} as a separate argument.
+No other program between QDC and the shell can therefore misread it.
+
+The last 50 commands can be recalled. They are written to disk only if the user has allowed it in the settings, because a
+command may contain a password.
+
+% =====================================================================
+\section{Settings, Build and Tests}
+\label{sec:build}
+
+Three practical matters remain: where the program keeps its settings, how it is built, and how the tests use
+the structure described above.
+
+\subsection{Saved files}
+
+\code{SessionStore} keeps two JSON files in the configuration folder of the user. The file
+\code{session.json} holds the tabs, the window layout and the sort orders, and it is written when the program
+ends. The file \code{preferences.json} holds the settings, the shortcuts and the list of favorite folders, and it is also
+written when the user applies new settings. Both are written to a temporary file first and then renamed. A
+file that is damaged or too large is ignored, and the defaults apply. For an open archive, the folder that
+holds it is saved.
+
+When the user applies new settings, they are saved before they take effect. If they cannot be saved, the dialog
+reports the error, and the settings in use remain unchanged.
+
+\subsection{Build}
+
+QDC is built with CMake. The usual Windows build places the Qt libraries beside the program. A second form,
+selected by \code{-DQDC\_STATIC=ON}, produces a single executable that needs no Qt libraries. The
+\code{README.md} file describes the build types, and \code{docs/static-build.md} describes the static Qt
+that the second form requires.
+
+\subsection{Tests}
+
+There are eleven test programs. They follow the modules, and the interfaces of Figure~\ref{fig:interfaces} allow them to
+control events that are otherwise left to chance.
+
+The late reply of Section~\ref{sec:background} is an example. With real threads, a test
+could only hope that the replies arrive in the wrong order. The test in \code{tests/application/Navigation.cpp} supplies its own
+\code{IExecutor}, which stores the work in a list and performs it when the test asks. The test opens A and
+then B, completes B, then completes A, and checks that the tab still shows B. It needs no threads, no window and no disk, and it
+gives the same result every time.
+
+Other tests supply a \code{CopyControl} that cancels at a chosen point or changes a file in the middle of
+a copy. The tests of the window use real widgets and real temporary folders, but they draw to memory and not to the
+screen. No test uses the folders of the user.
+
+% =====================================================================
+\section{Limits}
+\label{sec:limits}
+
+Table~\ref{tab:limits} lists the fixed limits. They keep memory use and waiting times
+within reason, and a limit that is reached is reported to the user.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lp{10.6cm}@{}}
+\toprule
+Subject & Limit \\
+\midrule
+Viewer & 256 KiB of text, 16 KiB in hexadecimal form \\
+Editor & 4 MiB of UTF-8 text \\
+Search & 1,000 matches or 250,000 entries examined \\
+Comparison & 250,000 paths, 25,000 differences, folder depth 128 \\
+Copy & Folder depth 256 \\
+Archive & 100,000 entries, 128 GiB of contents, folder depth 128 \\
+Archive within an archive & 4 levels, 1 GiB of temporary files \\
+\bottomrule
+\end{tabular}
+\caption{Fixed limits.}
+\label{tab:limits}
+\end{table}
+
+Several limitations are of a different sort:
+
+\begin{itemize}
+\item The program is written for Windows and Debian, but the Debian version has not yet been built or
+  tested on a Debian machine.
+\item A copy preserves the contents and names of files. It does not preserve timestamps,
+  permissions or links.
+\item A job is not resumed after the program or the computer has failed. An unfinished staging file may
+  then remain in the target folder, but an existing target file is not damaged by it.
+\item A cancellation takes effect between two calls to the operating system. A call that waits for a
+  disconnected network share can delay it.
+\end{itemize}
+
+The file \code{docs/parity.md} describes the behavior in more detail and compares it with Double Commander.
+
+\end{document}

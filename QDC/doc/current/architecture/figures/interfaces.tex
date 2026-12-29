@@ -1,0 +1,30 @@
+% Interfaces of the application module, who calls them and who implements them.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}[
+  c/.style={box, text width=40mm, minimum height=9mm},
+  i/.style={green box, text width=36mm, minimum height=9mm},
+  hdr/.style={font=\bfseries\footnotesize, myDarkBlue1}]
+\node[hdr] at (0,1) {Caller};
+\node[hdr] at (6.1,1) {Interface in qdc\_application};
+\node[hdr] at (12.2,1) {Implementation};
+\foreach \y/\caller/\iface/\impl/\where in {
+  0/Navigator/IDirectoryReader/LocalDirectoryReader/qdc\_local,
+  1/Navigator/IExecutor/QtExecutor/qdc\_runtime,
+  2/CopyQueue/ICopyEngine/LocalCopy/qdc\_local,
+  3/LocalCopy/CopyControl/CopyQueue::Impl::Job/qdc\_application,
+  4/LocalCopy/ITrash/Trash/qdc\_platform,
+  5/{MainWindow and tool windows}/IFileTasks/QtFileTasks/qdc\_runtime,
+  6/QtFileTasks/IFileTools/FileTools/qdc\_local,
+  7/MainWindow/ILauncher/Launcher/qdc\_platform} {
+  \node[c] (c\y) at (0,-1.3*\y) {\op{\caller}};
+  \node[i] (i\y) at (6.1,-1.3*\y) {\op{\iface}};
+  \node[c] (m\y) at (12.2,-1.3*\y) {\op{\impl}\\[-1pt]{\scriptsize \where}};
+  \draw[uses] (c\y) -- (i\y);
+  \draw[implements] (m\y) -- (i\y);
+}
+\end{tikzpicture}
+\end{document}
