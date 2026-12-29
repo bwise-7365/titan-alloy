@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QFile>
 #include <QMessageBox>
+#include <QPointer>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -80,6 +81,7 @@ struct MainWindow::Impl : QObject {
     PaneWidget* left;
     PaneWidget* right;
     std::map<Command, QAction*> actions;
+    QPointer<QMessageBox> driveWarning;
 
     PaneWidget* pane(Side side) const { return side == Side::Left ? left : right; }
     PaneWidget* active() const { return pane(workspace.active()); }
@@ -159,11 +161,15 @@ struct MainWindow::Impl : QObject {
             pane(side)->sync();
             updateActions();
         };
+        navigator.driveLost = [this](Side side, const domain::Location& folder) { leaveLostDrive(side, folder); };
         activate(workspace.active());
         active()->table->setFocus();
     }
 
-    ~Impl() override { navigator.changed = {}; }
+    ~Impl() override {
+        navigator.changed = {};
+        navigator.driveLost = {};
+    }
 
     bool eventFilter(QObject* watched, QEvent* event) override {
         if ((event->type() == QEvent::MouseButtonPress) || (event->type() == QEvent::FocusIn)) {
@@ -347,6 +353,40 @@ struct MainWindow::Impl : QObject {
         if (launcher && readyLocal(tab) && !launcher->open(tab.location->path / name)) {
             launchError(tr("Could not open the file association."));
         }
+    }
+
+    void leaveLostDrive(Side side, const domain::Location& folder) {
+        const auto home = domain::localPath(QDir::home().filesystemPath());
+        const bool onlyTab = workspace.pane(side).tabs.size() == 1;
+
+        // With home on the lost drive as well, the tab stays and shows the error.
+        if (onlyTab && (home.path.root_path() == folder.path.root_path())) {
+            return;
+        }
+
+        auto message = tr("QDC cannot reach %1 because its drive or network share is no longer available.")
+            .arg(displayLocation(folder)) + "\n";
+
+        if (onlyTab) {
+            message += tr("This was the only tab in the pane, so it now shows your home folder.");
+            navigator.open(side, home);
+        }
+        else {
+            message += tr("Its tab was closed.");
+            navigator.closeTab(side);
+        }
+
+        // Several tabs may be lost at once. Explain them all in one message.
+        if (driveWarning) {
+            driveWarning->setText(driveWarning->text() + "\n\n" + message);
+            return;
+        }
+
+        driveWarning = new QMessageBox(QMessageBox::Warning, tr("Drive not available"), message,
+                                       QMessageBox::Ok, &window);
+        driveWarning->setTextFormat(Qt::PlainText);
+        driveWarning->setAttribute(Qt::WA_DeleteOnClose);
+        driveWarning->open();
     }
 
     void launchError(const QString& message) {

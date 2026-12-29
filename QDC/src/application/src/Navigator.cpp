@@ -281,6 +281,18 @@ void commit(TabState& tab, const Request& req, Listing entries) {
     tab.location = req.target;
     tab.listing = std::make_shared<const Listing>(std::move(entries));
 }
+
+// The tab's own folder, if the request found that it, or a parent of it, is gone.
+std::optional<Location> deletedFolder(const TabState& tab, const Request& req, const FileError& error) {
+    const auto place = tab.location ? tab.location : tab.initial;
+
+    if (place && (error.code == std::errc::no_such_file_or_directory) &&
+        ((req.target == *place) || req.target.childToward(*place))) {
+        return place;
+    }
+
+    return {};
+}
 }
 
 void Navigator::receive(const Request& req, ListResult result) {
@@ -296,8 +308,26 @@ void Navigator::receive(const Request& req, ListResult result) {
         if (auto entries = std::get_if<Listing>(&result)) {
             commit(*it, req, std::move(*entries));
         } else if (auto error = std::get_if<FileError>(&result)) {
+            const bool current = pane.current().id == req.tab;
+            const auto place = deletedFolder(*it, req, *error);
+            const auto parent = req.target.parent();
+            if (place && parent && current) {
+                // Go up until a folder still exists.
+                request(side, *parent, Intent::Open);
+                return;
+            }
             it->failed = req;
             it->error = std::move(*error);
+            if (place) {
+                it->failed->target = *place;
+                it->failed->intent = it->location ? Intent::Refresh : Intent::Open;
+                if (current && driveLost) {
+                    // This may close the tab, so the tab must not be used afterwards.
+                    notify(side);
+                    driveLost(side, *place);
+                    return;
+                }
+            }
         }
         if (pane.current().id == req.tab) {
             notify(side);

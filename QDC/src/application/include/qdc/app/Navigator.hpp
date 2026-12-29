@@ -14,6 +14,8 @@ public:
 
     std::function<void(Side)> changed;
     std::function<void(Side)> watchChanged;
+    // The current tab's folder is gone, and so is every folder above it.
+    std::function<void(Side, const domain::Location&)> driveLost;
     void open(Side, domain::Location, std::optional<domain::EntryKey> highlight = {});
     void enter(Side, const domain::Entry&);
     bool enterArchive(Side, const domain::Entry&);

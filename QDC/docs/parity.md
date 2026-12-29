@@ -9,7 +9,7 @@ The local Double Commander checkout was at `baa8568332a91600cd8e49eb7b8a2e7b3dbf
 - The local reader handles Unicode names, empty directories and metadata. Tests cover zero bytes, a missing path, a file used as a directory, simulated permission denial and lexical drive and UNC roots. No live network share or protected directory is required by the tests.
 - Tabs own their history and selection. New tabs and equalized panes clone view state by value, sharing only the immutable listing. Ctrl+U exchanges the two visible tabs. The selected side stays active. The implementation follows `DoTransferPath` and `TFileView.CloneTo` in the pinned source.
 - Search moves the cursor. Filtering hides rows but retains marks. A hidden mark blocks a copy or group operation until it can be reviewed. Folder groups stay pinned when sorting descending.
-- The M2 fixture exercises drive discovery, a missing destination and retry, changes visible in both panes, removal and recreation of a watched directory, and restoration from valid and malformed settings. F10 is unassigned. Exit uses Alt+X.
+- The M2 fixture exercises drive discovery, a missing destination and retry, changes visible in both panes, moving up from a deleted directory, and restoration from valid and malformed settings. F10 is unassigned. Exit uses Alt+X.
 
 ## Remaining differences
 

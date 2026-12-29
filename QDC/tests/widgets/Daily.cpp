@@ -10,6 +10,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QSplitter>
 #include <QScrollBar>
 #include <QTabBar>
@@ -53,6 +54,22 @@ struct Fixture {
         return (state.tab(left).location == a) && (state.tab(right).location == b);
     }
 };
+
+#ifdef _WIN32
+// Pretends that an unused drive letter is a drive that can be unplugged.
+struct RemovableReader final : app::IDirectoryReader {
+    local::LocalDirectoryReader disk;
+    domain::Path drive;
+    std::atomic<bool> plugged = true;
+    app::ListResult list(const domain::Location& place, std::stop_token stop) const override {
+        if (plugged && (place.path.root_path() == drive)) {
+            return domain::Listing{};
+        }
+
+        return disk.list(place, stop);
+    }
+};
+#endif
 
 // The offscreen plugin has no window manager to reactivate the owner when
 // a popup is dismissed. Native tests exercise the real focus hand-off.
@@ -293,12 +310,111 @@ private slots:
         QTRY_VERIFY(f.state.tab(right).listing->size() == 10);
         QCOMPARE(tab.generation, generation);
         QVERIFY(QDir(f.temp.path()).rmdir("two"));
-        QTRY_VERIFY_WITH_TIMEOUT(tab.error.has_value(), 6000);
-        QVERIFY(QDir(f.temp.path()).mkdir("two"));
-        QTRY_VERIFY_WITH_TIMEOUT(!tab.error && !tab.pending && (tab.location == f.b), 7000);
-        QVERIFY(put(f.temp.filePath("two/after-recovery"), "ok"));
-        QTRY_VERIFY(tab.listing->size() == 2);
+        QTRY_VERIFY_WITH_TIMEOUT(tab.location == folder(f.temp.path()), 6000);
+        QVERIFY(!tab.error);
+        const auto entries = tab.listing->size();
+        QVERIFY(put(f.temp.filePath("after-deletion"), "ok"));
+        QTRY_VERIFY(tab.listing->size() == entries + 1);
     }
+
+    void watchedFolderIsDeleted() {
+        Fixture f;
+        QVERIFY(f.setup());
+        const QDir root(f.temp.path());
+        const auto b = folder(f.temp.filePath("a/b"));
+        const auto c = folder(f.temp.filePath("a/b/c"));
+        const auto d = folder(f.temp.filePath("a/b/c/d"));
+        const auto& tab = f.state.tab(left);
+        runtime::DirectoryWatch monitor(f.state, f.nav);
+
+        // Only the open folder is deleted.
+        QVERIFY(root.mkpath("a/b/c/d"));
+        f.nav.open(left, d);
+        QTRY_VERIFY(tab.location == d);
+        QVERIFY(root.rmdir("a/b/c/d"));
+        QTRY_VERIFY_WITH_TIMEOUT(tab.location == c, 6000);
+        QVERIFY(!tab.error && !tab.pending);
+
+        // Its parent is deleted too.
+        QVERIFY(root.mkpath("a/b/c/d"));
+        f.nav.open(left, d);
+        QTRY_VERIFY(tab.location == d);
+        QVERIFY(QDir(root.filePath("a/b/c")).removeRecursively());
+        QTRY_VERIFY_WITH_TIMEOUT(tab.location == b, 6000);
+        QVERIFY(!tab.error && !tab.pending);
+    }
+
+    void upFromDeletedFolder() {
+        Fixture f;
+        QVERIFY(f.setup());
+        const QDir root(f.temp.path());
+        const auto b = folder(f.temp.filePath("a/b"));
+        const auto d = folder(f.temp.filePath("a/b/c/d"));
+        const auto& tab = f.state.tab(left);
+        QVERIFY(root.mkpath("a/b/c/d"));
+        f.nav.open(left, d);
+        QTRY_VERIFY(tab.location == d);
+        QVERIFY(QDir(root.filePath("a/b/c")).removeRecursively());
+        f.nav.up(left);
+        QTRY_VERIFY(!tab.pending);
+        QVERIFY((tab.location == b) && !tab.error);
+
+        // A saved tab may name a folder that was deleted while QDC was closed.
+        app::Session session;
+        session.setStart(left, d);
+        app::Workspace restored(session);
+        app::Navigator nav(restored, f.reader, f.executor);
+        nav.selectTab(left, 0);
+        QTRY_VERIFY(!restored.tab(left).pending);
+        QVERIFY((restored.tab(left).location == b) && !restored.tab(left).error);
+    }
+
+#ifdef _WIN32
+    void unpluggedDriveClosesItsTabs() {
+        RemovableReader reader;
+
+        for (char letter = 'D'; (letter <= 'Z') && reader.drive.empty(); ++letter) {
+            const auto root = QString(letter) + ":/";
+            if (!QDir(root).exists()) {
+                reader.drive = domain::Path(root.toStdWString()).make_preferred();
+            }
+        }
+
+        if (reader.drive.empty()) {
+            QSKIP("Every drive letter is in use");
+        }
+
+        QTemporaryDir temp;
+        const auto safe = folder(temp.path());
+        const auto photos = domain::localPath(reader.drive / "photos/2025");
+        const auto music = domain::localPath(reader.drive / "music");
+        const auto home = domain::localPath(QDir::home().filesystemPath());
+        runtime::QtExecutor executor;
+        app::Workspace state;
+        app::Navigator nav(state, reader, executor);
+        ui::MainWindow window(state, nav, safe, photos);
+        window.show();
+        QTRY_VERIFY((state.tab(left).location == safe) && (state.tab(right).location == photos));
+
+        // The left pane has other tabs. The right pane has only this one.
+        nav.cloneTab(left);
+        nav.open(left, music);
+        QTRY_VERIFY(state.tab(left).location == music);
+        reader.plugged = false;
+        nav.refresh(left);
+        nav.refresh(right);
+        QTRY_COMPARE(state.pane(left).tabs.size(), std::size_t{1});
+        QTRY_VERIFY((state.tab(left).location == safe) && !state.tab(left).pending);
+        QTRY_VERIFY((state.tab(right).location == home) && !state.tab(right).error);
+
+        const auto warnings = window.findChildren<QMessageBox*>();
+        QCOMPARE(warnings.size(), 1);
+        QVERIFY(warnings.front()->isVisible());
+        QVERIFY(warnings.front()->text().contains("music") && warnings.front()->text().contains("2025"));
+        warnings.front()->accept();
+        QTRY_VERIFY(window.findChildren<QMessageBox*>().isEmpty());
+    }
+#endif
 
     void persistence() {
         Fixture f;

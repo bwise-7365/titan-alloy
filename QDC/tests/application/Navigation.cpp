@@ -7,7 +7,13 @@ using namespace qdc::app;
 
 namespace {
 struct Reader final : IDirectoryReader {
+    bool unplugged = false;
     ListResult list(const Location& location, std::stop_token) const override {
+        if (unplugged) {
+            return FileError{"Open directory", location.path,
+                             std::make_error_code(std::errc::no_such_file_or_directory)};
+        }
+
         if (location.path.filename() == "denied") {
             return FileError{"Open directory", location.path, std::make_error_code(std::errc::permission_denied)};
         }
@@ -182,6 +188,23 @@ int main() {
         const int afterClose = changes;
         late.finish();
         CHECK((state.tab(left).location == b) && (changes == afterClose));
+
+        // With the whole drive gone there is nowhere to go, so report it once.
+        int lost = 0;
+        nav.driveLost = [&](Side side, const Location& place) { lost += (side == left) && (place == b); };
+        reader.unplugged = true;
+        nav.refresh(left);
+        while (state.tab(left).pending) {
+            executor.finish();
+        }
+        CHECK((state.tab(left).location == b) && state.tab(left).error && (lost == 1));
+        CHECK(state.tab(left).failed->target == b);
+        reader.unplugged = false;
+        const auto visited = state.tab(left).history;
+        nav.retry(left);
+        executor.finish();
+        CHECK((state.tab(left).location == b) && !state.tab(left).error);
+        CHECK(state.tab(left).history == visited);
         nav.open(left, sub);
     }
     CHECK(executor.tasks.back().handle.stop_requested());
