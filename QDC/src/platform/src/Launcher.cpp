@@ -25,11 +25,14 @@ bool console(const QStringList& args, const domain::Location& folder) {
     process.setWorkingDirectory(name(folder.path));
     process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* data) {
         data->flags |= CREATE_NEW_CONSOLE;
+
+        // Let the new console supply its own input and output.
         data->startupInfo->dwFlags &= ~STARTF_USESTDHANDLES;
     });
     return process.startDetached();
 }
 
+// PowerShell takes base64 of UTF-16 here, which avoids any quoting.
 QString encodedCommand(const std::string& input) {
     auto text = QString::fromStdString(input);
     QByteArray bytes;
@@ -67,6 +70,8 @@ bool Launcher::open(const domain::Path& path) const {
     const auto parent = path.parent_path();
     const auto result = ShellExecuteW(nullptr, L"open", path.c_str(), nullptr,
                                      parent.c_str(), SW_SHOWNORMAL);
+
+    // ShellExecuteW reports errors as values up to 32.
     return reinterpret_cast<INT_PTR>(result) > 32;
 #else
     const auto launcher = QStandardPaths::findExecutable("xdg-open");

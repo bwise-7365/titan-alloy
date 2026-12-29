@@ -98,6 +98,7 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
     }
 
     if (moving) {
+        // It is not in the layout, but it still needs an owner.
         verify->setParent(&dialog);
     }
 
@@ -110,6 +111,8 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
     layout->addWidget(buttons);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        // Use the text only where it was edited. It cannot show every file name
+        // exactly.
         auto target = plan.destination;
         if (destination->text() != displayPath(target.path)) {
             target = domain::localPath(nativeText(destination->text()));

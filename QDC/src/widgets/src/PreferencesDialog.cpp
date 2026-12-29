@@ -57,6 +57,8 @@ bool validShortcuts(const std::vector<Shortcut>& shortcuts, const app::Preferenc
 
 namespace {
 using namespace app;
+
+// One step below the smallest size stands for the system's own size.
 constexpr int systemSize = fileListFontMinPoints - 1;
 
 QCheckBox* checkbox(const QString& text, const char* name) {

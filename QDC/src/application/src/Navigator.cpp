@@ -8,6 +8,7 @@ Navigator::Navigator(Workspace& workspace, const IDirectoryReader& reader, IExec
     : workspace_(workspace), reader_(reader), executor_(executor) {}
 
 Navigator::~Navigator() {
+    // Replies may still arrive. They check this before they use the navigator.
     lifetime_.reset();
     for (auto& [id, task] : tasks_) {
         task.request_stop();
@@ -218,6 +219,7 @@ void Navigator::request(Side side, Location target, Intent intent, std::size_t i
         task.mapped().request_stop();
     }
 
+    // The new generation makes a late reply to an older request recognizable.
     Request req{tab.id, ++tab.generation, std::move(target), intent, index, std::move(highlight)};
     tab.pending = req;
     tab.error.reset();
@@ -251,6 +253,8 @@ void commit(TabState& tab, const Request& req, Listing entries) {
         tab.beforeFilter.reset();
         tab.scrollAnchor.reset();
         tab.hiddenMarks = 0;
+
+        // After going up, put the cursor on the folder that we came from.
         if (tab.location) {
             if (auto key = req.target.childToward(*tab.location)) {
                 tab.selection.moveTo(*key);
@@ -259,6 +263,7 @@ void commit(TabState& tab, const Request& req, Listing entries) {
         if (req.intent == Intent::History) {
             tab.position = req.historyIndex;
         } else {
+            // Opening a folder after going back drops the old way forward.
             if (!tab.history.empty()) {
                 tab.history.resize(tab.position + 1);
             }

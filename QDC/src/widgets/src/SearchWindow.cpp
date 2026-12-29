@@ -50,6 +50,7 @@ public:
         connect(pattern_, &QLineEdit::returnPressed, this, &SearchWindow::start);
         connect(start, &QPushButton::clicked, this, &SearchWindow::start);
         connect(stop, &QPushButton::clicked, this, [this] {
+            // A reply may already be on its way. Ignore it.
             ++revision_;
             stop_.request_stop();
             status_->setText(tr("Search cancelled."));

@@ -33,6 +33,7 @@ struct Release {
 void Trash::recycle(const domain::Path& path) const {
     wchar_t volume[MAX_PATH]{};
 
+    // On other drives, Windows may delete the item for good.
     if (!GetVolumePathNameW(path.c_str(), volume, MAX_PATH) || (GetDriveTypeW(volume) != DRIVE_FIXED)) {
         throw std::runtime_error("The Recycle Bin is unavailable on this volume");
     }

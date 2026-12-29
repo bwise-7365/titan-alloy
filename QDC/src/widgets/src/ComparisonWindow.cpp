@@ -162,6 +162,7 @@ public:
 
         connect(start_, &QPushButton::clicked, this, &ComparisonWindow::start);
         connect(stopButton_, &QPushButton::clicked, this, [this] {
+            // A reply may already be on its way. Ignore it.
             ++revision_;
             stop_.request_stop();
             setRunning(false);

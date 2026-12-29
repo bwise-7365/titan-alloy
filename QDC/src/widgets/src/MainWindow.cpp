@@ -519,6 +519,8 @@ struct MainWindow::Impl : QObject {
         auto saved = window.session();
         saved.preferences = draft;
         saved.recycleByDefault = recycle;
+
+        // Save first, so that a failure leaves the settings in use unchanged.
         if (savePreferences && !savePreferences(saved)) {
             return false;
         }
@@ -541,6 +543,7 @@ struct MainWindow::Impl : QObject {
     }
 
     void applyShortcuts() {
+        // The saved file may hold shortcuts that clash. Go back to the defaults.
         if (!validShortcuts(shortcuts, preferences)) {
             preferences.shortcuts.clear();
         }

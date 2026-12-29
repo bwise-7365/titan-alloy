@@ -30,6 +30,7 @@ Location localPath(Path path) {
 }
 
 std::optional<ArchiveFormat> archiveFormat(const Path& name) {
+    // Only ASCII letters matter here, whatever the locale.
     auto lower = [](const Path& path) {
         auto text = path.native();
         std::ranges::transform(text, text.begin(), [](auto ch) {

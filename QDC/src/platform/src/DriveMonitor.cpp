@@ -45,6 +45,7 @@ DriveMonitor::~DriveMonitor() {
 }
 
 void DriveMonitor::scan() {
+    // A slow drive can hold up a scan. Do not queue another one behind it.
     if (pool_.activeThreadCount()) {
         return;
     }

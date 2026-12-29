@@ -91,6 +91,8 @@ std::shared_ptr<const ArchiveIndex> LocalDirectoryReader::archiveIndex(
         (native::required(location.path) != *location.archive->container)) {
         throw std::runtime_error("The archive changed or is unavailable. Return to its folder and reopen it.");
     }
+
+    // One index serves every folder in the archive.
     auto key = location;
     key.archive->directory.clear();
     {

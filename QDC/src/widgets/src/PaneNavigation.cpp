@@ -13,6 +13,7 @@
 namespace qdc::ui {
 namespace {
 QString caption(const domain::Location& location) {
+    // A menu takes a single & as the mark of a shortcut key.
     return displayLocation(location).replace("&", "&&");
 }
 
@@ -81,6 +82,7 @@ void PaneWidget::updateDrive() {
         return;
     }
 
+    // One volume may be mounted inside another. The longest root is the right one.
     const app::Drive* best = nullptr;
 
     for (const auto& disk : drives_) {

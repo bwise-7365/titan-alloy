@@ -67,6 +67,8 @@ Session Workspace::snapshot() const {
                 if (source.current().id == tab.id) {
                     dest.selected = dest.tabs.size();
                 }
+
+                // A session stores only folders. For an archive, save the one that holds it.
                 const auto saved = location->local() ? *location : domain::localPath(location->path.parent_path());
                 dest.tabs.push_back({saved, tab.view});
             }
@@ -102,6 +104,7 @@ std::optional<CopyPlan> Workspace::proposeCopy(bool within, bool cursorOnly) con
         }
     }
 
+    // Refuse rather than silently leave out a marked item.
     if (plan.items.size() != names.size()) {
         return {};
     }
@@ -116,6 +119,8 @@ void Workspace::acceptCopy(const CopyPlan& plan) {
             if ((tab.id != plan.sourceTab) || (tab.location != plan.source)) {
                 continue;
             }
+
+            // A rename uses the cursor, not the marks, so keep them.
             if (plan.operation == Operation::Rename) {
                 return;
             }

@@ -73,6 +73,7 @@ PaneWidget::PaneWidget(app::Side side, app::Workspace& workspace, app::Navigator
     connect(path_, &QLabel::linkActivated, this, [this](const QString& link) {
         auto index = link.toUInt();
         if (index < ancestors_.size()) {
+            // Wait, since a double click opens the hotlist instead.
             clicked_ = ancestors_[index];
             click_->start(QApplication::doubleClickInterval());
         }
@@ -390,6 +391,7 @@ bool PaneWidget::dismiss() {
 void PaneWidget::applyFilter(const QString& text) {
     auto& state = tab();
 
+    // Clearing the filter returns the cursor to where it was.
     if (state.filter.empty() && !text.isEmpty()) {
         state.beforeFilter = state.selection.cursor;
     }
@@ -402,6 +404,7 @@ void PaneWidget::applyFilter(const QString& text) {
     state.scrollAnchor.reset();
     table->rebind([&] { proxy_->setFilter(state.view.showHidden, text); });
 
+    // Go to the first match rather than stay on the parent.
     if (!text.isEmpty() && (state.selection.cursor == "..") && (proxy_->rowCount() > 1)) {
         table->setCurrentIndex(proxy_->index(1, 0));
     }

@@ -144,6 +144,7 @@ private:
         stop_.request_stop();
         stop_ = tasks_.submit(app::ReadDocument{paths_[index], preview_, create_},
             [guard = QPointer(this), revision = ++revision_](app::FileReply reply) {
+                // The user may have closed the window or chosen another file meanwhile.
                 if (!guard || (revision != guard->revision_)) {
                     return;
                 }
@@ -165,6 +166,7 @@ private:
             bytes = bytes.sliced(3);
         }
 
+        // A truncated preview may end inside a character, which is not an error.
         QStringDecoder decoder(QStringDecoder::Utf8, document_->truncated
             ? QStringConverter::Flag::Default : QStringConverter::Flag::Stateless);
         text_ = decoder.decode(bytes);
@@ -215,6 +217,7 @@ private:
 
         auto text = content_->toPlainText();
 
+        // The text box keeps only \n, so put the original line ends back.
         if (crlf_) {
             text.replace("\n", "\r\n");
         }

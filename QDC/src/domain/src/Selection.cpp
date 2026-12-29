@@ -36,11 +36,13 @@ void Selection::click(const EntryKey& key, Click mode, std::span<const EntryKey>
     }
 
     if (mode == Click::Control) {
+        // With no marks yet, the current item counts as the first one.
         if (marks.empty() && cursor && (*cursor != key)) {
             toggle(*cursor);
         }
         toggle(key);
     } else if ((mode == Click::Plain) && !marks.contains(key)) {
+        // Clicking a marked item keeps the marks, so that all of them can be dragged.
         marks.clear();
     }
 

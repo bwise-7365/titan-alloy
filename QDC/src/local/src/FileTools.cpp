@@ -88,6 +88,8 @@ Document save(const SaveDocument& request, std::stop_token stop) {
             (native::inspect(original.path) != original.stamp)) {
             throw runtime_error("The file or its folder changed on disk. Reopen it before saving.");
         }
+
+        // The new file would not have the extra streams or attributes of the old one.
         if (original.stamp) {
             native::requirePlainData(original.path);
         }
@@ -107,6 +109,8 @@ Document save(const SaveDocument& request, std::stop_token stop) {
     staged.file.close();
 #ifndef _WIN32
 
+    // The staging file is private. Give it the permissions of the file that it
+    // replaces, except for special ones such as set-user-ID.
     if (original.stamp) {
         using fs::perms;
         constexpr auto ordinary = perms::owner_all | perms::group_all | perms::others_all;
@@ -120,6 +124,7 @@ Document save(const SaveDocument& request, std::stop_token stop) {
         throw runtime_error("The temporary file changed before publishing the edit");
     }
 
+    // The file may have changed while the new one was being written.
     recheck();
     native::publish(staged.path, original.path, original.stamp.has_value());
     return {original.path, original.parent, stamp, request.bytes};
@@ -184,6 +189,8 @@ SearchResults search(const SearchFiles& request, std::stop_token stop) {
             if (matcher.match(nameOf(entry.name)).hasMatch()) {
                 result.matches.push_back(path);
             }
+
+            // A folder can be reached twice, through a mount for example. Search it once.
             if ((entry.kind == Kind::Directory) && entry.stamp &&
                 visited.emplace(entry.stamp->volume, entry.stamp->index).second) {
                 pending.push_back({{std::move(path)}, *entry.stamp});

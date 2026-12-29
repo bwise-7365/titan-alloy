@@ -178,6 +178,8 @@ FileTableView::FileTableView(EntryProxy& proxy, app::PaneState& pane, QWidget* p
     setModel(&proxy_);
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
         const auto row = rowAt(0);
+
+        // Follow the user's scrolling, not the scrolling done by rebind().
         if (!binding_ && (row >= 0) && (row < proxy_.rowCount())) {
             pane_.current().scrollAnchor = proxy_.entry(row).name;
         }
@@ -429,6 +431,7 @@ void FileTableView::findText(const QString& text, int step) {
     int row = std::max(0, currentIndex().row());
 
     for (int i = 0; i < count; ++i) {
+        // Adding count keeps the index from becoming negative.
         const int index = (row + count + step + (step < 0 ? -i : i)) % count;
         const auto& item = proxy_.entry(index);
         if (item.markable() && displayPath(item.name).contains(text, Qt::CaseInsensitive)) {
@@ -445,6 +448,7 @@ void FileTableView::openCurrent() {
 }
 
 bool FileTableView::event(QEvent* event) {
+    // Qt would use Tab to move the focus or the current cell.
     if (event->type() == QEvent::KeyPress) {
         auto* key = static_cast<QKeyEvent*>(event);
         if ((key->key() == Qt::Key_Tab) && (key->modifiers() == Qt::NoModifier)) {
@@ -467,6 +471,7 @@ void FileTableView::keyPressEvent(QKeyEvent* event) {
         }
     }
 
+    // On Windows, AltGr arrives as Ctrl+Alt, but it types ordinary characters.
     const auto modifiers = event->modifiers();
     const bool textInput = !(modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
         || (modifiers.testFlag(Qt::ControlModifier) && modifiers.testFlag(Qt::AltModifier));

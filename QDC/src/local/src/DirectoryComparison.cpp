@@ -96,6 +96,8 @@ private:
                 throw runtime_error("Folder changed while it was being listed");
             }
             auto entries = std::get<Listing>(std::move(reply));
+
+            // folders() steps through both sides together, so they need the same order.
             std::ranges::sort(entries, {}, &Entry::name);
             return entries;
         } catch (const std::exception& error) {
@@ -199,11 +201,15 @@ private:
             const auto leftPath = request_.left.path / relative;
             const auto rightPath = request_.right.path / relative;
             bool different = false;
+
+            // Equal stamps mean one and the same file, so there is nothing to read.
             if (*left.stamp != *right.stamp) {
                 const auto leftHash = digest(leftPath, *left.stamp);
                 const auto rightHash = digest(rightPath, *right.stamp);
                 different = leftHash != rightHash;
             }
+
+            // The left file may have changed while the right one was read.
             if ((native::required(leftPath) != *left.stamp) || (native::required(rightPath) != *right.stamp)) {
                 throw runtime_error("A file changed during the comparison");
             }

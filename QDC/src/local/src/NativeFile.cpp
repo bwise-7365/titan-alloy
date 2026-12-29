@@ -107,6 +107,7 @@ std::optional<FileStamp> inspect(const Path& path) {
 }
 
 File::File(const Path& path, Mode mode) {
+    // Others may read a source but not change it. They may not open a staging file.
     const bool input = mode == Mode::Read;
     handle_ = CreateFileW(path.c_str(), input ? GENERIC_READ : GENERIC_WRITE | FILE_READ_ATTRIBUTES,
                           input ? FILE_SHARE_READ : 0, nullptr, input ? OPEN_EXISTING : CREATE_NEW,
@@ -198,6 +199,8 @@ void requirePlainData(const Path& path) {
 
     if (handle == INVALID_HANDLE_VALUE) {
         const auto error = GetLastError();
+
+        // A directory may have no streams, and some file systems never do.
         if ((error == ERROR_HANDLE_EOF) || (error == ERROR_INVALID_FUNCTION) || (error == ERROR_NOT_SUPPORTED)) {
             return;
         }
@@ -245,6 +248,8 @@ bool caseAlias(const Path& source, const Path& target) {
 }
 
 void remove(const Path& path, const FileStamp& expected) {
+    // Check and delete through one handle, so that the path cannot be swapped
+    // in between.
     HANDLE handle = CreateFileW(path.c_str(), DELETE | FILE_READ_ATTRIBUTES,
         FILE_SHARE_READ, nullptr, OPEN_EXISTING,
         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
@@ -313,6 +318,8 @@ std::optional<FileStamp> inspect(const Path& path) {
 
 File::File(const Path& path, Mode mode) {
     const bool input = mode == Mode::Read;
+
+    // Without O_NONBLOCK, a pipe put in place of the file would block here.
     const int flags = input ? O_RDONLY | O_NONBLOCK : O_CREAT | O_EXCL | O_WRONLY;
     handle_ = ::open(path.c_str(), flags | O_CLOEXEC | O_NOFOLLOW, 0600);
 

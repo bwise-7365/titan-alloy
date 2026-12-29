@@ -31,6 +31,8 @@ ctest --preset debug
 
 The first Windows configure downloads pinned libarchive and zlib sources. CMake builds both statically with the selected compiler, so QDC needs no additional archive DLLs.
 
+For a single `qdc.exe` that needs no Qt DLLs, add a CLion Release profile with the CMake option `-DQDC_STATIC=ON`. See [docs/static-build.md](docs/static-build.md).
+
 ## Debian
 
 Use CMake 3.24+, Ninja, GCC 12+ with C++20, libarchive 3.6+ and Qt 6.4+ with Widgets, Test and the offscreen platform plugin. The Qt minimum allows the Qt 6.4 packages on Debian 12. This configuration still needs a native Debian test run.

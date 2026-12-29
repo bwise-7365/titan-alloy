@@ -1,4 +1,10 @@
 cmake_minimum_required(VERSION 3.24)
+
+option(QDC_STATIC "Link Qt and the compiler runtime into one stand-alone qdc.exe" OFF)
+if(QDC_STATIC)
+    include(cmake/StaticBuild.cmake)
+endif()
+
 project(QDC VERSION 0.9.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)

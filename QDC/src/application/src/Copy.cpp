@@ -143,6 +143,8 @@ struct CopyQueue::Impl {
             }
             auto job = *pending;
             job->status.phase = Phase::Planning;
+
+            // Work without the lock, so that the window can still read the progress.
             lock.unlock();
             CopyReport result;
             try {

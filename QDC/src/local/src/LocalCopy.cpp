@@ -522,6 +522,7 @@ private:
             return false;
         }
 
+        // Do not publish an archive of files that changed while it was being made.
         unchanged(sourceRoot_, native::directory(plan_.source.path));
         for (const auto& root : roots) {
             validateTree(root);
@@ -606,6 +607,7 @@ private:
     }
 
     void removeTree(const Node& node, const optional<Path>& counterpart) {
+        // Children go first, since only an empty directory can be removed.
         for (const auto& child : node.children) {
             removeTree(child, counterpart ? optional{*counterpart / child.source.filename()} : std::nullopt);
         }
@@ -614,6 +616,7 @@ private:
         control_.progress(progress_);
         check();
 
+        // A move deletes nothing unless its copy is still there and intact.
         if (counterpart) {
             native::directory(counterpart->parent_path());
             unchanged(verifiedOutputs_.at(*counterpart), native::required(*counterpart));
@@ -652,6 +655,8 @@ private:
                 unchanged(sourceRoot_, native::directory(plan_.source.path));
                 unchanged(node.stamp, native::required(node.source));
                 trash_->recycle(node.source);
+
+                // The service may not report every failure, so make sure that the item left.
                 if (auto remaining = native::inspect(node.source); remaining && remaining->sameObject(node.stamp)) {
                     throw runtime_error("The original item is still present after the trash operation");
                 }
@@ -951,6 +956,7 @@ private:
         }
 
         try {
+            // Do not delete a source that changed after it was copied.
             unchanged(sourceRoot_, native::directory(plan_.source.path));
             validateTree(node, true);
             for (const auto& [path, stamp] : verifiedOutputs_) {

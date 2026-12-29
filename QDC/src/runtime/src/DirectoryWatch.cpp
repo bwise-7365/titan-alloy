@@ -10,6 +10,8 @@ DirectoryWatch::DirectoryWatch(app::Workspace& workspace, app::Navigator& naviga
 
     for (auto side : {Side::Left, Side::Right}) {
         auto& ch = channel(side);
+
+        // One copy can cause many changes. Wait until they settle, then refresh once.
         ch.debounce.setSingleShot(true);
         ch.debounce.setInterval(180);
         ch.retry.setInterval(2500);
@@ -76,6 +78,7 @@ void DirectoryWatch::rescan(Side side) {
         return;
     }
 
+    // A refresh now would cancel the read in progress, so try again later.
     if (tab.pending) {
         ch.debounce.start();
         return;

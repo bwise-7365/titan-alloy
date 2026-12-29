@@ -19,7 +19,10 @@ if(WIN32)
     configure_file("${PROJECT_SOURCE_DIR}/resources/qdc.rc.in" "${qdc_windows_resource}" @ONLY)
     set_source_files_properties("${qdc_windows_resource}" PROPERTIES OBJECT_DEPENDS "${qdc_windows_icon}")
     target_sources(qdc PRIVATE "${qdc_windows_resource}")
+endif()
 
+# A static qdc.exe has no DLLs to place beside it.
+if(WIN32 AND NOT QDC_STATIC)
     option(QDC_DEPLOY_QT "Place the Qt runtime next to qdc.exe for local runs" ON)
     set(deploy_flavor --release)
     set(deploy_runtime --compiler-runtime)
