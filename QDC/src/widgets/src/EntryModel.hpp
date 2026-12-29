@@ -28,6 +28,13 @@ public:
     void marksChanged();
 
 private:
+    QVariant value(const domain::Entry&, int role) const;
+    QVariant text(int row, int column) const;
+    QString nameText(int row) const;
+    QVariant sizeText(const domain::Entry&) const;
+    const QIcon& iconFor(const domain::Entry&) const;
+    bool marked(const domain::Entry&) const;
+
     const app::PaneState& pane_;
     std::shared_ptr<const domain::Listing> entries_;
     QStringList names_, extensions_;

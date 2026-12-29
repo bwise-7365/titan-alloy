@@ -64,58 +64,112 @@ QVariant EntryModel::data(const QModelIndex& index, int role) const {
         return {};
     }
 
-    const int row = index.row();
-    const auto& item = entry(row);
+    const auto& item = entry(index.row());
     const int column = index.column();
 
     switch (role) {
-    case KeyRole: return QVariant::fromValue(item.name);
-    case KindRole: return static_cast<int>(item.kind);
-    case SizeRole: return item.size ? QVariant(qulonglong(*item.size)) : QVariant{};
-    case ModifiedRole: return item.modified ? QVariant(qlonglong(item.modified->time_since_epoch().count())) : QVariant{};
-    case MarkRole: return pane_.current().selection.marks.contains(item.name);
+    case Qt::DisplayRole: return text(index.row(), column);
     case Qt::ToolTipRole: return displayPath(item.name);
+    case Qt::DecorationRole:
+        if (column == Name) {
+            return iconFor(item);
+        }
+        return {};
     case Qt::TextAlignmentRole:
         if ((column == Size) || (column == Date)) {
             return int(Qt::AlignRight | Qt::AlignVCenter);
         }
-        break;
-    case Qt::DecorationRole:
-        if (column == Name) {
-            if (pane_.current().selection.marks.contains(item.name)) {
-                return marked_;
-            }
-            return item.kind == Kind::Parent ? parent_ : item.kind == Kind::Directory ? folder_ : file_;
+        return {};
+    }
+
+    return value(item, role);
+}
+
+// The entry's own data for our roles. It is the same in every column.
+QVariant EntryModel::value(const Entry& item, int role) const {
+    switch (role) {
+    case KeyRole: return QVariant::fromValue(item.name);
+    case KindRole: return static_cast<int>(item.kind);
+    case MarkRole: return marked(item);
+    case SizeRole:
+        if (item.size) {
+            return qulonglong(*item.size);
         }
         break;
-    case Qt::DisplayRole:
-        switch (column) {
-        case Name:
-            if (item.kind == Kind::Directory) {
-                return "[" + name(row) + "]";
-            }
-            return item.kind == Kind::File ? displayPath(item.name.stem()) : name(row);
-        case Extension: return extension(row);
-        case Size:
-            if (item.kind == Kind::Directory) {
-                return tr("<DIR>");
-            }
-            if (item.size) {
-                return QLocale().toString(qulonglong(*item.size));
-            }
-            break;
-        case Date:
-            if (item.modified) {
-                return QDateTime::fromMSecsSinceEpoch(item.modified->time_since_epoch().count())
-                    .toString("yyyy-MM-dd HH:mm");
-            }
-            break;
-        case Attributes: return QString::fromStdString(item.attributes);
+    case ModifiedRole:
+        if (item.modified) {
+            return qlonglong(item.modified->time_since_epoch().count());
         }
         break;
     }
 
     return {};
+}
+
+QVariant EntryModel::text(int row, int column) const {
+    const auto& item = entry(row);
+
+    switch (column) {
+    case Name: return nameText(row);
+    case Extension: return extension(row);
+    case Size: return sizeText(item);
+    case Attributes: return QString::fromStdString(item.attributes);
+    case Date:
+        if (item.modified) {
+            return QDateTime::fromMSecsSinceEpoch(item.modified->time_since_epoch().count())
+                .toString("yyyy-MM-dd HH:mm");
+        }
+        break;
+    }
+
+    return {};
+}
+
+QString EntryModel::nameText(int row) const {
+    const auto& item = entry(row);
+
+    if (item.kind == Kind::Directory) {
+        return "[" + name(row) + "]";
+    }
+
+    // A file's extension has a column of its own.
+    if (item.kind == Kind::File) {
+        return displayPath(item.name.stem());
+    }
+
+    return name(row);
+}
+
+QVariant EntryModel::sizeText(const Entry& item) const {
+    if (item.kind == Kind::Directory) {
+        return tr("<DIR>");
+    }
+
+    if (item.size) {
+        return QLocale().toString(qulonglong(*item.size));
+    }
+
+    return {};
+}
+
+const QIcon& EntryModel::iconFor(const Entry& item) const {
+    if (marked(item)) {
+        return marked_;
+    }
+
+    if (item.kind == Kind::Parent) {
+        return parent_;
+    }
+
+    if (item.kind == Kind::Directory) {
+        return folder_;
+    }
+
+    return file_;
+}
+
+bool EntryModel::marked(const Entry& item) const {
+    return pane_.current().selection.marks.contains(item.name);
 }
 
 void EntryModel::reload() {

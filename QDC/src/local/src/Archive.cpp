@@ -15,13 +15,14 @@
 
 using qdc::local::native::File;
 using std::runtime_error;
+using std::size_t;
 using std::uintmax_t;
 
 namespace qdc::local {
 using namespace domain;
 
 namespace {
-constexpr std::size_t archiveLayerLimit = 4;
+constexpr size_t archiveLayerLimit = 4;
 constexpr uintmax_t nestedByteLimit = 1024ull * 1024 * 1024;
 
 Path memberPath(archive_entry* entry) {
@@ -77,6 +78,83 @@ void addParents(ArchiveIndex& index, const Path& path) {
         throw runtime_error("An archive file is also used as a directory");
     }
 }
+
+uintmax_t expandedSize(archive_entry* header) {
+    const auto size = archive_entry_size(header);
+
+    if ((archive_entry_filetype(header) != AE_IFREG) || (size < 0)) {
+        return 0;
+    }
+
+    return static_cast<uintmax_t>(size);
+}
+
+// Links, devices and encrypted members are left out of the listing. They do not
+// make the rest of the archive unreadable.
+bool canBrowse(archive_entry* header) {
+    if (archive_entry_symlink(header) || archive_entry_hardlink(header) ||
+        (archive_entry_is_encrypted(header) > 0)) {
+        return false;
+    }
+
+    const auto type = archive_entry_filetype(header);
+    return (type == AE_IFREG) || (type == AE_IFDIR);
+}
+
+std::optional<std::chrono::sys_time<std::chrono::milliseconds>> modifiedTime(archive_entry* header) {
+    // From the start of year 1 to the end of year 9999.
+    constexpr long long earliest = -62135596800LL;
+    constexpr long long latest = 253402300799LL;
+    const auto seconds = archive_entry_mtime(header);
+
+    if (!archive_entry_mtime_is_set(header) || (seconds < earliest) || (seconds > latest)) {
+        return {};
+    }
+
+    return std::chrono::sys_seconds(std::chrono::seconds(seconds));
+}
+
+void addMember(ArchiveIndex& index, const Path& path, archive_entry* header, size_t ordinal) {
+    const bool directory = archive_entry_filetype(header) == AE_IFDIR;
+    addParents(index, path.parent_path());
+    auto [found, inserted] = index.members.try_emplace(path);
+    auto& [entry, position] = found->second;
+
+    // A directory may come after its contents, or more than once. Nothing else
+    // may share a name.
+    if (!inserted && (!directory || (entry.kind != Kind::Directory))) {
+        throw runtime_error("The archive contains duplicate or conflicting member names");
+    }
+
+    entry.name = path.filename();
+    entry.kind = directory ? Kind::Directory : Kind::File;
+    entry.hidden = entry.name.native().front() == '.';
+    position = ordinal;
+
+    if (!directory) {
+        if (!archive_entry_size_is_set(header) || (archive_entry_size(header) < 0)) {
+            throw runtime_error("An archive member has an unknown size");
+        }
+        entry.size = expandedSize(header);
+    }
+
+    if (const auto modified = modifiedTime(header)) {
+        entry.modified = modified;
+    }
+}
+
+void rejectCaseClashes([[maybe_unused]] const ArchiveIndex& index) {
+#ifdef _WIN32
+    // Such members would overwrite each other when copied out.
+    std::set<QString> folded;
+
+    for (const auto& [path, unused] : index.members) {
+        if (!folded.insert(QString::fromStdWString(path.native()).toCaseFolded()).second) {
+            throw runtime_error("The archive contains names that differ only by case");
+        }
+    }
+#endif
+}
 }
 
 struct ArchiveStream::Impl {
@@ -92,7 +170,7 @@ struct ArchiveStream::Impl {
         void operator()(archive* reader) const { archive_read_free(reader); }
     };
     std::unique_ptr<archive, Free> reader;
-    std::size_t nextOrdinal = 0;
+    size_t nextOrdinal = 0;
 
     Impl(const Location& where, ArchiveCheckpoint check)
         : location(where), checkpoint(std::move(check)) { reset(); }
@@ -268,62 +346,41 @@ ArchiveStream::~ArchiveStream() = default;
 ArchiveIndex ArchiveStream::index() {
     ArchiveIndex result;
     uintmax_t total = 0;
+
     while (auto* header = impl_->next()) {
         if (impl_->nextOrdinal > archiveMemberLimit) {
             throw runtime_error("The archive exceeds 100,000 entries");
         }
-        auto path = memberPath(header);
-        const auto type = archive_entry_filetype(header);
-        const auto size = archive_entry_size(header);
-        if ((type == AE_IFREG) && (size > 0)) {
-            if (static_cast<uintmax_t>(size) > archiveByteLimit - total) {
-                throw runtime_error("The archive exceeds 128 GiB of expanded contents");
-            }
-            total += size;
+
+        // Names and sizes are checked even for members that are left out below.
+        const auto path = memberPath(header);
+        const auto size = expandedSize(header);
+
+        if (size > archiveByteLimit - total) {
+            throw runtime_error("The archive exceeds 128 GiB of expanded contents");
         }
-        if (path.empty() || archive_entry_symlink(header) || archive_entry_hardlink(header) ||
-            ((type != AE_IFREG) && (type != AE_IFDIR)) || (archive_entry_is_encrypted(header) > 0)) {
+
+        total += size;
+
+        // The path is empty for the archive's own root, such as "./".
+        if (path.empty() || !canBrowse(header)) {
             continue;
         }
 
-        addParents(result, path.parent_path());
-        auto [found, inserted] = result.members.try_emplace(path);
-        auto& member = found->second;
-        if (!inserted && ((member.ordinal && (type != AE_IFDIR)) || (member.entry.kind != Kind::Directory) ||
-                          (type != AE_IFDIR))) {
-            throw runtime_error("The archive contains duplicate or conflicting member names");
-        }
-        member.entry.name = path.filename();
-        member.entry.kind = type == AE_IFDIR ? Kind::Directory : Kind::File;
-        member.entry.hidden = member.entry.name.native().front() == '.';
-        member.ordinal = impl_->nextOrdinal - 1;
-        if (type == AE_IFREG) {
-            if (!archive_entry_size_is_set(header) || (size < 0)) {
-                throw runtime_error("An archive member has an unknown size");
-            }
-            member.entry.size = size;
-        }
-        const auto modifiedSeconds = archive_entry_mtime(header);
-        if (archive_entry_mtime_is_set(header) && (modifiedSeconds >= -62135596800LL) &&
-            (modifiedSeconds <= 253402300799LL)) {
-            member.entry.modified = std::chrono::time_point_cast<std::chrono::milliseconds>(
-                std::chrono::sys_seconds(std::chrono::seconds(modifiedSeconds)));
-        }
+        addMember(result, path, header, impl_->nextOrdinal - 1);
+
+        // Implied parents count too, so a few deep paths can add many entries.
         if (result.members.size() > archiveMemberLimit) {
             throw runtime_error("The archive directory index is too large");
         }
     }
-#ifdef _WIN32
-    std::set<QString> folded;
-#endif
+
+    rejectCaseClashes(result);
+
     for (const auto& [path, unused] : result.members) {
-#ifdef _WIN32
-        if (!folded.insert(QString::fromStdWString(path.native()).toCaseFolded()).second) {
-            throw runtime_error("The archive contains names that differ only by case");
-        }
-#endif
         result.children[path.parent_path()].push_back(path);
     }
+
     recheck();
     return result;
 }
@@ -348,7 +405,7 @@ Listing ArchiveIndex::list(const Path& directory) const {
     return result;
 }
 
-void ArchiveStream::select(std::size_t ordinal) {
+void ArchiveStream::select(size_t ordinal) {
     if (ordinal < impl_->nextOrdinal) {
         impl_->reset();
     }
@@ -360,7 +417,7 @@ void ArchiveStream::select(std::size_t ordinal) {
     }
 }
 
-std::size_t ArchiveStream::read(std::span<char> output) {
+size_t ArchiveStream::read(std::span<char> output) {
     impl_->checkpoint();
     const auto size = archive_read_data(impl_->reader.get(), output.data(), output.size());
 
@@ -368,7 +425,7 @@ std::size_t ArchiveStream::read(std::span<char> output) {
         impl_->checkStatus(static_cast<int>(size));
     }
 
-    return static_cast<std::size_t>(size);
+    return static_cast<size_t>(size);
 }
 
 void ArchiveStream::recheck() const {
