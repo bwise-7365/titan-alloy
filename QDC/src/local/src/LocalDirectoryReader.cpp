@@ -112,29 +112,33 @@ std::shared_ptr<const ArchiveIndex> LocalDirectoryReader::archiveIndex(
     return index;
 }
 
+app::ListResult LocalDirectoryReader::listArchive(const Location& location, std::stop_token stop) const {
+    try {
+        auto index = archiveIndex(location, [stop] {
+            if (stop.stop_requested()) {
+                throw app::Cancelled{};
+            }
+        });
+        return index->list(location.archive->directory);
+    } catch (const app::Cancelled&) {
+        return app::Cancelled{};
+    } catch (const std::exception& error) {
+        // Tell a deleted archive from a damaged one, so that its tab can move up.
+        std::error_code code;
+        if (!fs::exists(location.path, code) && !code) {
+            code = std::make_error_code(std::errc::no_such_file_or_directory);
+        }
+        return app::FileError{"Read archive", location.path, code, error.what()};
+    }
+}
+
 app::ListResult LocalDirectoryReader::list(const Location& location, std::stop_token stop) const {
     if (stop.stop_requested()) {
         return app::Cancelled{};
     }
 
     if (location.archive) {
-        try {
-            auto index = archiveIndex(location, [stop] {
-                if (stop.stop_requested()) {
-                    throw app::Cancelled{};
-                }
-            });
-            return index->list(location.archive->directory);
-        } catch (const app::Cancelled&) {
-            return app::Cancelled{};
-        } catch (const std::exception& error) {
-            // Tell a deleted archive from a damaged one, so that its tab can move up.
-            std::error_code code;
-            if (!fs::exists(location.path, code) && !code) {
-                code = std::make_error_code(std::errc::no_such_file_or_directory);
-            }
-            return app::FileError{"Read archive", location.path, code, error.what()};
-        }
+        return listArchive(location, stop);
     }
 
     std::error_code ec;

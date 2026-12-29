@@ -107,14 +107,25 @@ std::optional<FileStamp> inspect(const Path& path) {
 }
 
 File::File(const Path& path, Mode mode) {
-    // Others may read a source but not change it. They may not open a staging file.
-    const bool input = mode == Mode::Read;
-    handle_ = CreateFileW(path.c_str(), input ? GENERIC_READ : GENERIC_WRITE | FILE_READ_ATTRIBUTES,
-                          input ? FILE_SHARE_READ : 0, nullptr, input ? OPEN_EXISTING : CREATE_NEW,
+    // Nobody else may open a staging file.
+    const char* action = "Create staging file";
+    DWORD access = GENERIC_WRITE | FILE_READ_ATTRIBUTES;
+    DWORD sharing = 0;
+    DWORD creation = CREATE_NEW;
+
+    if (mode == Mode::Read) {
+        // Others may read a source but not change it.
+        action = "Open source";
+        access = GENERIC_READ;
+        sharing = FILE_SHARE_READ;
+        creation = OPEN_EXISTING;
+    }
+
+    handle_ = CreateFileW(path.c_str(), access, sharing, nullptr, creation,
                           FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
 
     if (handle_ == INVALID_HANDLE_VALUE) {
-        fail(input ? "Open source" : "Create staging file");
+        fail(action);
     }
 }
 

@@ -13,6 +13,7 @@ public:
     std::shared_ptr<const ArchiveIndex> archiveIndex(const domain::Location&, const std::function<void()>&) const;
 
 private:
+    app::ListResult listArchive(const domain::Location&, std::stop_token) const;
     mutable std::mutex cacheMutex_;
     mutable domain::Location cachedArchive_;
     mutable std::shared_ptr<const ArchiveIndex> cachedIndex_;

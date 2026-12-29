@@ -308,31 +308,41 @@ void Navigator::receive(const Request& req, ListResult result) {
         if (auto entries = std::get_if<Listing>(&result)) {
             commit(*it, req, std::move(*entries));
         } else if (auto error = std::get_if<FileError>(&result)) {
-            const bool current = pane.current().id == req.tab;
-            const auto place = deletedFolder(*it, req, *error);
-            const auto parent = req.target.parent();
-            if (place && parent && current) {
-                // Go up until a folder still exists.
-                request(side, *parent, Intent::Open);
-                return;
-            }
-            it->failed = req;
-            it->error = std::move(*error);
-            if (place) {
-                it->failed->target = *place;
-                it->failed->intent = it->location ? Intent::Refresh : Intent::Open;
-                if (current && driveLost) {
-                    // This may close the tab, so the tab must not be used afterwards.
-                    notify(side);
-                    driveLost(side, *place);
-                    return;
-                }
-            }
+            readFailed(side, *it, req, std::move(*error));
+            return;
         }
         if (pane.current().id == req.tab) {
             notify(side);
         }
         return;
+    }
+}
+
+void Navigator::readFailed(Side side, TabState& tab, const Request& req, FileError error) {
+    const bool current = workspace_.tab(side).id == req.tab;
+    const auto place = deletedFolder(tab, req, error);
+    const auto parent = req.target.parent();
+
+    if (place && parent && current) {
+        // Go up until a folder still exists.
+        request(side, *parent, Intent::Open);
+        return;
+    }
+
+    tab.failed = req;
+    tab.error = std::move(error);
+
+    if (place) {
+        tab.failed->target = *place;
+        tab.failed->intent = tab.location ? Intent::Refresh : Intent::Open;
+    }
+
+    if (current) {
+        notify(side);
+        if (place && driveLost) {
+            // This may close the tab, so the tab must not be used afterwards.
+            driveLost(side, *place);
+        }
     }
 }
 } // namespace qdc::app

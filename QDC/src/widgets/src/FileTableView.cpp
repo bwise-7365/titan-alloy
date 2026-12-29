@@ -84,9 +84,12 @@ public:
         }
 
         if (columnLine) {
-            const bool rtl = cell.direction == Qt::RightToLeft;
-            painter->drawLine(rtl ? cell.rect.topLeft() : cell.rect.topRight(),
-                              rtl ? cell.rect.bottomLeft() : cell.rect.bottomRight());
+            if (cell.direction == Qt::RightToLeft) {
+                painter->drawLine(cell.rect.topLeft(), cell.rect.bottomLeft());
+            }
+            else {
+                painter->drawLine(cell.rect.topRight(), cell.rect.bottomRight());
+            }
         }
 
         painter->restore();

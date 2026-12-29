@@ -38,6 +38,7 @@ private:
     void request(Side, domain::Location, Intent, std::size_t historyIndex = 0,
                  std::optional<domain::EntryKey> highlight = {});
     void receive(const Request&, ListResult);
+    void readFailed(Side, TabState&, const Request&, FileError);
     Workspace& workspace_;
     const IDirectoryReader& reader_;
     IExecutor& executor_;

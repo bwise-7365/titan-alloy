@@ -84,18 +84,31 @@ public:
             return perform();
         } catch (const Stop&) {
             report_.cancelled = true;
-            report_.items.push_back({current_.empty() ? itemSource_ : current_,
-                                     currentTarget_.empty() ? itemTarget_ : currentTarget_, Result::Cancelled, {}});
+            reportEnd(true, Result::Cancelled, {});
         } catch (const exception& error) {
-            const bool packing = plan_.operation == Operation::CreateArchive;
-            report_.items.push_back({packing && !current_.empty() ? current_ : itemSource_,
-                packing && !currentTarget_.empty() ? currentTarget_ : itemTarget_, Result::Failed, error.what()});
+            reportEnd(plan_.operation == Operation::CreateArchive, Result::Failed, error.what());
         }
 
         return std::move(report_);
     }
 
 private:
+    // Names the file in progress, if that is wanted and known, or else the whole item.
+    void reportEnd(bool nameCurrent, Result result, std::string detail) {
+        auto source = itemSource_;
+        auto target = itemTarget_;
+
+        if (nameCurrent && !current_.empty()) {
+            source = current_;
+        }
+
+        if (nameCurrent && !currentTarget_.empty()) {
+            target = currentTarget_;
+        }
+
+        report_.items.push_back({source, target, result, std::move(detail)});
+    }
+
     const CopyPlan& plan_;
     CopyControl& control_;
     const ITrash* trash_;
