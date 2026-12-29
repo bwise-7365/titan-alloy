@@ -1,5 +1,6 @@
 #include <qdc/local/LocalCopy.hpp>
 #include <qdc/local/LocalDirectoryReader.hpp>
+#include <qdc/runtime/DirectoryWatch.hpp>
 #include <qdc/runtime/QtExecutor.hpp>
 #include <qdc/ui/MainWindow.hpp>
 #include <archive.h>
@@ -357,6 +358,75 @@ private slots:
         const app::CopyPlan plan{app::TabId{1}, root, {path(fixture.filePath("target"))}, {{"safe", "safe", {}}}};
         QCOMPARE(copier.run(plan, control).phase(), app::Phase::Failed);
         QVERIFY(QDir(fixture.filePath("target")).isEmpty());
+    }
+
+    void upFromDeletedArchive() {
+        QTemporaryDir fixture;
+        QVERIFY(fixture.isValid());
+        QVERIFY(QDir(fixture.path()).mkpath("a/b"));
+        const auto inner = fixture.filePath("inner.zip");
+        const auto outer = fixture.filePath("a/b/outer.zip");
+        const domain::Location folder{path(fixture.filePath("a/b"))};
+        QVERIFY(writeArchive(path(inner), Format::Zip, {{"tree/deep/page.txt", "text"}}));
+        QVERIFY(writeArchive(path(outer), Format::Zip, {{"docs/inner.zip", contents(inner)}}));
+        local::LocalDirectoryReader reader;
+        runtime::QtExecutor executor;
+        app::Workspace workspace;
+        app::Navigator navigator(workspace, reader, executor);
+        const auto& tab = workspace.tab(app::Side::Left);
+
+        // Start two folders deep in an archive that is itself inside an archive.
+        auto place = openArchive(reader, outer);
+        place.archive->containers.push_back(path("docs/inner.zip"));
+        place.archive->directory = path("tree/deep");
+        navigator.open(app::Side::Left, place);
+        QTRY_VERIFY(tab.location == place);
+        QVERIFY(QFile::remove(outer));
+        navigator.up(app::Side::Left);
+        QTRY_VERIFY(!tab.pending);
+        QVERIFY((tab.location == folder) && !tab.error);
+    }
+
+    void watchedArchiveIsDeleted() {
+        QTemporaryDir fixture;
+        QVERIFY(fixture.isValid());
+        const QDir root(fixture.path());
+        const auto file = fixture.filePath("a/b/books.zip");
+        const domain::Location above{path(fixture.filePath("a"))};
+        const domain::Location folder{path(fixture.filePath("a/b"))};
+        const auto makeArchive = [&] {
+            root.mkpath("a/b");
+            return writeArchive(path(file), Format::Zip, {{"tree/deep/page.txt", "text"}});
+        };
+        local::LocalDirectoryReader reader;
+        runtime::QtExecutor executor;
+        app::Workspace workspace;
+        app::Navigator navigator(workspace, reader, executor);
+        runtime::DirectoryWatch monitor(workspace, navigator);
+        const auto& tab = workspace.tab(app::Side::Left);
+
+        QVERIFY(makeArchive());
+        auto place = openArchive(reader, file).child("tree").child("deep");
+        navigator.open(app::Side::Left, place);
+        QTRY_VERIFY(tab.location == place);
+
+        // Other changes beside the archive do not read it again.
+        const auto generation = tab.generation;
+        QVERIFY(root.mkdir("a/b/other"));
+        QTest::qWait(600);
+        QCOMPARE(tab.generation, generation);
+        QVERIFY(QFile::remove(file));
+        QTRY_VERIFY_WITH_TIMEOUT(tab.location == folder, 6000);
+        QVERIFY(!tab.error && !tab.pending);
+
+        // The folder that holds the archive is deleted too.
+        QVERIFY(makeArchive());
+        place = openArchive(reader, file).child("tree").child("deep");
+        navigator.open(app::Side::Left, place);
+        QTRY_VERIFY(tab.location == place);
+        QVERIFY(QDir(fixture.filePath("a/b")).removeRecursively());
+        QTRY_VERIFY_WITH_TIMEOUT(tab.location == above, 6000);
+        QVERIFY(!tab.error && !tab.pending);
     }
 
     void nestedPaneWorkflow() {

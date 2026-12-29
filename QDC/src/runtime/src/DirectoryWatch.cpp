@@ -1,8 +1,16 @@
 #include <qdc/runtime/DirectoryWatch.hpp>
 #include <QDir>
+#include <QFileInfo>
 
 namespace qdc::runtime {
 using app::Side;
+
+namespace {
+// An archive is watched through the folder that holds it.
+QString watchedFolder(const domain::Location& place) {
+    return QDir(place.local() ? place.path : place.path.parent_path()).path();
+}
+}
 
 DirectoryWatch::DirectoryWatch(app::Workspace& workspace, app::Navigator& navigator)
     : workspace_(workspace), navigator_(navigator) {
@@ -35,7 +43,7 @@ void DirectoryWatch::sync(Side side) {
     auto& ch = channel(side);
     const auto& tab = workspace_.tab(side);
     const auto target = tab.location ? tab.location : tab.path();
-    const QString path = target && target->local() ? QDir(target->path).path() : QString{};
+    const QString path = target ? watchedFolder(*target) : QString{};
 
     if ((ch.id != tab.id) || (ch.path != path)) {
         ch.debounce.stop();
@@ -84,11 +92,21 @@ void DirectoryWatch::rescan(Side side) {
         return;
     }
 
+    const auto place = tab.failed ? std::optional{tab.failed->target} : tab.location;
+
+    if (!place || (watchedFolder(*place) != ch.path)) {
+        return;
+    }
+
+    // Reading an archive can be slow, and only its deletion matters here.
+    if (place->archive && QFileInfo(place->path).exists()) {
+        return;
+    }
+
     if (tab.failed) {
-        if (QDir(tab.failed->target.path).path() == ch.path) {
-            navigator_.retry(side);
-        }
-    } else if (tab.location && (QDir(tab.location->path).path() == ch.path)) {
+        navigator_.retry(side);
+    }
+    else {
         navigator_.refresh(side);
     }
 }

@@ -128,7 +128,12 @@ app::ListResult LocalDirectoryReader::list(const Location& location, std::stop_t
         } catch (const app::Cancelled&) {
             return app::Cancelled{};
         } catch (const std::exception& error) {
-            return app::FileError{"Read archive", location.path, {}, error.what()};
+            // Tell a deleted archive from a damaged one, so that its tab can move up.
+            std::error_code code;
+            if (!fs::exists(location.path, code) && !code) {
+                code = std::make_error_code(std::errc::no_such_file_or_directory);
+            }
+            return app::FileError{"Read archive", location.path, code, error.what()};
         }
     }
 
