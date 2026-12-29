@@ -153,7 +153,7 @@ On Windows the command line uses PowerShell. On Debian it uses `/bin/sh` through
 
 Open **Configuration → Settings**. **File Panels** controls hidden entries, horizontal and vertical grid lines, alternate row colors, and the inactive-pane background. File lists default to a subtle teal tint for the active pane and pale orange for the inactive pane, blended with the light or dark theme. **Fonts** applies a family, point size and Normal, Bold or Italic style to both file lists. **Behavior** and **Shortcuts** hold the editor, command history, Trash and keyboard settings.
 
-**Apply** saves the settings and updates the panes immediately. **OK** also closes the dialog. **Cancel** discards edits since the last Apply, and **Restore tab defaults** resets the current tab in the dialog. Changing the hidden-files setting updates the open tabs and sets the default for fresh tabs. **Ctrl+.** still toggles hidden entries in the current tab.
+**Apply** saves the current tab and updates QDC immediately. **Cancel** restores and saves that tab's settings from when the dialog opened. **Default** restores and saves that tab's defaults. **Dismiss** closes the dialog and discards any unsaved edits. Changing the hidden-files setting updates the open tabs and sets the default for fresh tabs. **Ctrl+.** still toggles hidden entries in the current tab.
 
 ## Build a local package
 

@@ -1,0 +1,5 @@
+# SyncTeX output
+*.synctex
+*.synctex.gz
+*.synctex(busy)
+*.synctex.gz(busy)

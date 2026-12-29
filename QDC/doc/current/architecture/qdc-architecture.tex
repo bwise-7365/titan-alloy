@@ -189,13 +189,11 @@ The commands to view, edit, move and delete are disabled.}
 \label{fig:archive}
 \end{figure}
 
-\subsection{Comparing folders, and settings}
+\subsection{Comparing folders}
 
 \key{Shift+F2} compares the two folder trees and lists the differences, as in
 Figure~\ref{fig:comparison}. The quick comparison uses sizes and modification times. The other
-comparison reads the files and compares their SHA-256 values. The settings, shown in
-Figure~\ref{fig:settings}, control the appearance of the lists, the font, the external editor and the
-keyboard shortcuts.
+comparison reads the files and compares their SHA-256 values.
 
 \begin{figure}[htbp]
 \centering
@@ -205,13 +203,43 @@ the cursor of a pane to the selected entry.}
 \label{fig:comparison}
 \end{figure}
 
+\subsection{Settings}
+
+The Settings dialog (Figure~\ref{fig:settings}) has four tabs for file panels, fonts, behavior and
+shortcuts. File Panels sets the active and inactive pane backgrounds separately. Fonts sets the font
+family, size, style and file-list text color. All three color controls open the same Qt color chooser
+(Figure~\ref{fig:settings-color-chooser}).
+\textsf{Use automatic} returns an individual color to its automatic value. Alternating rows
+use a gray blend of the pane background, and QDC uses black or white text when the chosen
+color has too little contrast.
+
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.5\textwidth]{settings}
-\caption[The settings]{The settings. Each tab has its own defaults, and \textsf{Apply} saves the
-changes and shows their effect at once.}
+\includegraphics[width=0.76\textwidth]{settings}
+\caption[The Settings dialog]{The File Panels tab with custom pane colors. \textsf{Default} is
+on the left. The group on the right contains \textsf{Cancel}, \textsf{Apply} and \textsf{Dismiss}.}
 \label{fig:settings}
 \end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{settings-color-chooser}
+\caption[The color chooser]{The color chooser for the active pane background. Accepting a color
+places it in the current tab as a pending edit.}
+\label{fig:settings-color-chooser}
+\end{figure}
+
+\begin{samepage}
+\begin{description}
+\setlength{\itemsep}{0pt}
+\setlength{\parsep}{0pt}
+\item[\textsf{Default}] Restores, saves and applies the current tab's built-in defaults.
+\item[\textsf{Cancel}] Restores and saves the current tab's settings from when the dialog opened,
+  even after applying changes.
+\item[\textsf{Apply}] Saves and applies the current tab's edits. Other tabs' edits stay pending.
+\item[\textsf{Dismiss}] Closes Settings and discards pending edits. Saved changes stay in effect.
+\end{description}
+\end{samepage}
 
 % =====================================================================
 \section{Layers}
@@ -723,8 +751,11 @@ written when the user applies new settings. Both are written to a temporary file
 file that is damaged or too large is ignored, and the defaults apply. For an open archive, the folder that
 holds it is saved.
 
-When the user applies new settings, they are saved before they take effect. If they cannot be saved, the dialog
-reports the error, and the settings in use remain unchanged.
+The Settings dialog keeps a copy of the preferences from when it opened and a copy of the preferences
+currently in use. The controls hold the pending edits. \textsf{Apply}, \textsf{Cancel} and \textsf{Default}
+all use the same save path. Each starts with the preferences in use and replaces only the settings for the
+current tab. QDC saves the result before putting it into effect. If saving fails, the dialog reports the
+error and keeps the pending edits available.
 
 \subsection{Build}
 

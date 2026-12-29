@@ -8,7 +8,6 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QFile>
 #include <QFontComboBox>
 #include <QFontDatabase>
@@ -17,7 +16,9 @@
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeySequenceEdit>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPainter>
 #include <QPushButton>
 #include <QScopeGuard>
@@ -228,8 +229,9 @@ private slots:
             QVERIFY(dialog);
             const auto close = qScopeGuard([&] { if (dialog->isVisible()) { dialog->reject(); } });
             auto* tabs = dialog->findChild<QTabWidget*>("settingsTabs");
-            auto* buttons = dialog->findChild<QDialogButtonBox*>("settingsButtons");
-            QVERIFY(tabs && buttons);
+            auto* apply = dialog->findChild<QPushButton*>("settingsApply");
+            auto* dismiss = dialog->findChild<QPushButton*>("settingsDismiss");
+            QVERIFY(tabs && apply && dismiss);
             const auto choose = [&](const char* name, const QColor& color) {
                 auto* button = dialog->findChild<QPushButton*>(name);
                 QVERIFY(button);
@@ -246,16 +248,13 @@ private slots:
             choose("inactivePaneColor", inactive);
             tabs->setCurrentIndex(1);
             choose("fileListTextColor", text);
-            buttons->button(QDialogButtonBox::Apply)->click();
-
-            // Restoring a tab changes its draft. Cancel keeps the applied colors.
-            for (auto [tab, name] : {std::pair{0, "activePaneColor"}, std::pair{1, "fileListTextColor"}}) {
-                tabs->setCurrentIndex(tab);
-                buttons->button(QDialogButtonBox::RestoreDefaults)->click();
-                QCOMPARE(dialog->findChild<QPushButton*>(name)->text(), QString("Automatic"));
-            }
-            buttons->button(QDialogButtonBox::Cancel)->click();
-            saved = true;
+            apply->click();
+            QVERIFY(!store.load().preferences.filePanels.activeColor);
+            QVERIFY(store.load().preferences.fileListFont.textColor == (text.rgb() & 0x00ffffffu));
+            tabs->setCurrentIndex(0);
+            apply->click();
+            dismiss->click();
+            saved = !dialog->isVisible();
         });
         settings->trigger();
         QVERIFY(saved);
@@ -341,20 +340,20 @@ private slots:
             QVERIFY(dialog);
             const auto close = qScopeGuard([&] { if (dialog->isVisible()) { dialog->reject(); } });
             auto* tabs = dialog->findChild<QTabWidget*>("settingsTabs");
-            auto* buttons = dialog->findChild<QDialogButtonBox*>("settingsButtons");
-            QVERIFY(tabs && buttons);
+            auto* apply = dialog->findChild<QPushButton*>("settingsApply");
+            auto* dismiss = dialog->findChild<QPushButton*>("settingsDismiss");
+            QVERIFY(tabs && apply && dismiss);
             QCOMPARE(tabs->count(), 4);
             QCOMPARE(tabs->tabText(0), QString("File Panels"));
             QCOMPARE(tabs->tabText(1), QString("Fonts"));
             QCOMPARE(tabs->tabText(2), QString("Behavior"));
             QCOMPARE(tabs->tabText(3), QString("Shortcuts"));
-            auto* apply = buttons->button(QDialogButtonBox::Apply);
             auto* rows = dialog->findChild<QCheckBox*>("horizontalLines");
             auto* columns = dialog->findChild<QCheckBox*>("verticalLines");
             auto* hidden = dialog->findChild<QCheckBox*>("showHiddenByDefault");
             auto* stripe = dialog->findChild<QCheckBox*>("alternatingRows");
             auto* inactive = dialog->findChild<QComboBox*>("inactiveBackground");
-            QVERIFY(apply && rows && columns && hidden && stripe && inactive);
+            QVERIFY(rows && columns && hidden && stripe && inactive);
             QCOMPARE(inactive->currentData().toInt(), static_cast<int>(InactiveBackground::PaleOrange));
 
             rows->setChecked(true);
@@ -430,12 +429,10 @@ private slots:
             style->setCurrentIndex(style->findData(static_cast<int>(FileListFontStyle::Italic)));
             apply->click();
             QVERIFY(left->font().italic() && !left->font().bold());
-            buttons->button(QDialogButtonBox::RestoreDefaults)->click();
-            QVERIFY(system->isChecked());
-            QCOMPARE(style->currentData().toInt(), static_cast<int>(FileListFontStyle::Normal));
-            QVERIFY(rows->isChecked() && columns->isChecked() && hidden->isChecked());
-            buttons->button(QDialogButtonBox::Cancel)->click();
-            finished = true;
+            size->setValue(26);
+            rows->setChecked(false);
+            dismiss->click();
+            finished = !dialog->isVisible();
         });
         action->trigger();
         QVERIFY(finished);
@@ -479,22 +476,82 @@ private slots:
         QTRY_COMPARE(workspace.pane(Side::Right).tabs.size(), std::size_t{2});
         QVERIFY(!workspace.tab(Side::Right).view.showHidden);
 
-        bool accepted = false;
+        bool dismissed = false;
         QTimer::singleShot(0, &window, [&] {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dialog);
             const auto close = qScopeGuard([&] { if (dialog->isVisible()) { dialog->reject(); } });
             auto* tabs = dialog->findChild<QTabWidget*>("settingsTabs");
-            auto* buttons = dialog->findChild<QDialogButtonBox*>("settingsButtons");
-            tabs->setCurrentIndex(1);
-            buttons->button(QDialogButtonBox::RestoreDefaults)->click();
+            auto* editor = dialog->findChild<QLineEdit*>("externalEditor");
+            auto* recycle = dialog->findChild<QCheckBox*>("recycleByDefault");
+            auto* stripe = dialog->findChild<QCheckBox*>("alternatingRows");
+            auto* status = dialog->findChild<QLabel*>("settingsStatus");
+            QVERIFY(tabs && editor && recycle && stripe && status);
+            auto* defaults = dialog->findChild<QPushButton*>("settingsDefault");
+            auto* cancel = dialog->findChild<QPushButton*>("settingsCancel");
+            auto* apply = dialog->findChild<QPushButton*>("settingsApply");
+            auto* dismiss = dialog->findChild<QPushButton*>("settingsDismiss");
+            QVERIFY(defaults && cancel && apply && dismiss);
+            QVERIFY(defaults->x() < cancel->x() && cancel->x() < apply->x() && apply->x() < dismiss->x());
+
             tabs->setCurrentIndex(2);
-            dialog->findChild<QCheckBox*>("recycleByDefault")->setChecked(false);
-            buttons->button(QDialogButtonBox::Ok)->click();
-            accepted = dialog->result() == QDialog::Accepted;
+            editor->setText("relative-editor");
+            recycle->setChecked(false);
+            tabs->setCurrentIndex(1);
+            defaults->click();
+            QVERIFY(dialog->isVisible());
+            QVERIFY(store.load().preferences.fileListFont == FileListFont{});
+            QVERIFY(store.load().recycleByDefault);
+            QCOMPARE(editor->text(), QString("relative-editor"));
+
+            tabs->setCurrentIndex(2);
+            apply->click();
+            QVERIFY(status->text().contains("absolute path"));
+            QVERIFY(store.load().recycleByDefault);
+            editor->clear();
+            apply->click();
+            QVERIFY(!store.load().recycleByDefault);
+
+            tabs->setCurrentIndex(3);
+            const auto keys = dialog->findChildren<QKeySequenceEdit*>();
+            const auto viewKey = std::ranges::find(keys, QKeySequence(Qt::Key_F11), &QKeySequenceEdit::keySequence);
+            QVERIFY(viewKey != keys.end());
+            auto* view = window.findChild<QAction*>("View");
+            QVERIFY(view);
+            (*viewKey)->setKeySequence(QKeySequence(Qt::Key_F12));
+            apply->click();
+            QCOMPARE(view->shortcut(), QKeySequence(Qt::Key_F12));
+            defaults->click();
+            QCOMPARE(view->shortcut(), QKeySequence(Qt::Key_F3));
+            QVERIFY(store.load().preferences.shortcuts.empty());
+            cancel->click();
+            QCOMPARE((*viewKey)->keySequence(), QKeySequence(Qt::Key_F11));
+            QCOMPARE(view->shortcut(), QKeySequence(Qt::Key_F11));
+            QCOMPARE(store.load().preferences.shortcuts.at("View"), std::string("F11"));
+            QVERIFY(!store.load().recycleByDefault);
+
+            tabs->setCurrentIndex(0);
+            stripe->setChecked(false);
+            apply->click();
+            QVERIFY(!left->alternatingRowColors());
+            rejectSave = true;
+            cancel->click();
+            QVERIFY(status->text().contains("Could not save"));
+            QVERIFY(!stripe->isChecked() && !left->alternatingRowColors());
+            QVERIFY(!store.load().preferences.filePanels.alternatingRows);
+            rejectSave = false;
+            cancel->click();
+            QVERIFY(dialog->isVisible());
+            QVERIFY(stripe->isChecked() && left->alternatingRowColors());
+            QCOMPARE(contents(config + "/session.json"), oldSession);
+
+            tabs->setCurrentIndex(2);
+            recycle->setChecked(true);
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            dismissed = !dialog->isVisible();
         });
         action->trigger();
-        QVERIFY(accepted);
+        QVERIFY(dismissed);
         QVERIFY(!left->font().bold() && !left->font().italic());
         QVERIFY(left->alternatingRowColors());
         QVERIFY(!workspace.tab(Side::Right).view.showHidden);

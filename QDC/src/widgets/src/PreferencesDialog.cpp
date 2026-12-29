@@ -5,7 +5,6 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QFile>
 #include <QFileDialog>
 #include <QFontComboBox>
@@ -109,7 +108,7 @@ public:
 
 private:
     QPushButton* choose_ = new QPushButton;
-    QPushButton* reset_ = new QPushButton(tr("Default"));
+    QPushButton* reset_ = new QPushButton(tr("Use automatic"));
     std::optional<std::uint32_t> value_;
 };
 
@@ -118,8 +117,8 @@ public:
     using Apply = std::function<bool(const Preferences&, bool)>;
     SettingsDialog(QWidget* owner, const Preferences& settings, bool recycleByDefault,
                    const std::vector<Shortcut>& shortcuts, Apply apply)
-        : QDialog(owner), settings_(settings), shortcuts_(shortcuts), apply_(std::move(apply)),
-          editedShortcuts_(settings.shortcuts) {
+        : QDialog(owner), initial_{settings, recycleByDefault}, applied_(initial_),
+          shortcuts_(shortcuts), apply_(std::move(apply)) {
         setObjectName("preferences");
         setWindowTitle(tr("Settings"));
         const int em = fontMetrics().height();
@@ -132,35 +131,52 @@ public:
         addFontsTab();
         addBehaviorTab();
         addShortcutsTab();
-        loadPanels(settings.filePanels);
-        loadFont(settings.fileListFont);
-        loadBehavior(settings, recycleByDefault);
+        for (const auto tab : {FilePanels, Fonts, Behavior, Shortcuts}) {
+            loadTab(tab, initial_);
+        }
 
         status_ = new QLabel;
         status_->setObjectName("settingsStatus");
         status_->setTextFormat(Qt::PlainText);
         status_->setWordWrap(true);
         layout->addWidget(status_);
-        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply |
-                                              QDialogButtonBox::Cancel | QDialogButtonBox::RestoreDefaults);
-        buttons->setObjectName("settingsButtons");
-        layout->addWidget(buttons);
-        auto* defaults = buttons->button(QDialogButtonBox::RestoreDefaults);
-        defaults->setText(tr("Restore tab defaults"));
-        connect(defaults, &QPushButton::clicked, this, &SettingsDialog::restoreTabDefaults);
-        connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-        connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this] { commit(); });
-        connect(buttons, &QDialogButtonBox::accepted, this, [this] {
-            if (commit()) {
-                accept();
-            }
+        auto* buttons = new QHBoxLayout;
+        layout->addLayout(buttons);
+        const auto addButton = [buttons](const QString& label, const char* name) {
+            auto* button = new QPushButton(label);
+            button->setObjectName(name);
+            buttons->addWidget(button);
+            return button;
+        };
+        auto* defaults = addButton(tr("Default"), "settingsDefault");
+        buttons->addStretch(1);
+        auto* cancel = addButton(tr("Cancel"), "settingsCancel");
+        auto* applyButton = addButton(tr("Apply"), "settingsApply");
+        auto* dismiss = addButton(tr("Dismiss"), "settingsDismiss");
+        applyButton->setDefault(true);
+        cancel->setToolTip(tr("Restore and save this tab's settings from when the dialog opened."));
+        defaults->setToolTip(tr("Restore and save this tab's default settings."));
+        dismiss->setToolTip(tr("Close Settings without saving any pending edits."));
+        connect(applyButton, &QPushButton::clicked, this, [this] { commitTab(); });
+        connect(cancel, &QPushButton::clicked, this, [this] { commitTab(&initial_); });
+        connect(defaults, &QPushButton::clicked, this, [this] {
+            const Values defaults;
+            commitTab(&defaults);
         });
+        connect(dismiss, &QPushButton::clicked, this, &QDialog::reject);
+        connect(tabs_, &QTabWidget::currentChanged, status_, &QLabel::clear);
     }
 
 private:
     enum Tab { FilePanels, Fonts, Behavior, Shortcuts };
 
-    Preferences settings_;
+    struct Values {
+        Preferences preferences;
+        bool recycleByDefault = Session{}.recycleByDefault;
+    };
+
+    const Values initial_;
+    Values applied_;
     const std::vector<Shortcut>& shortcuts_;
     Apply apply_;
     std::map<std::string, std::string> editedShortcuts_;
@@ -280,7 +296,7 @@ private:
             auto* label = new QTableWidgetItem(shortcut.title);
             label->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
             keys_->setItem(row, 0, label);
-            auto* key = new QKeySequenceEdit(keysFor(shortcut, settings_).value(0));
+            auto* key = new QKeySequenceEdit;
             key->setClearButtonEnabled(true);
             keys_->setCellWidget(row, 1, key);
             connect(key, &QKeySequenceEdit::keySequenceChanged, this, [this, name = shortcut.name.toStdString()](const auto& value) {
@@ -321,58 +337,82 @@ private:
         recycle_->setChecked(recycleByDefault);
     }
 
-    void restoreTabDefaults() {
-        switch (tabs_->currentIndex()) {
-        case FilePanels: loadPanels({}); break;
-        case Fonts: loadFont({}); break;
-        case Behavior: loadBehavior({}, true); break;
+    void loadTab(Tab tab, const Values& values) {
+        const auto& prefs = values.preferences;
+        switch (tab) {
+        case FilePanels: loadPanels(prefs.filePanels); break;
+        case Fonts: loadFont(prefs.fileListFont); break;
+        case Behavior: loadBehavior(prefs, values.recycleByDefault); break;
         case Shortcuts:
             for (int row = 0; row < keys_->rowCount(); ++row) {
                 auto* key = qobject_cast<QKeySequenceEdit*>(keys_->cellWidget(row, 1));
                 QSignalBlocker block(key);
-                key->setKeySequence(shortcuts_[row].defaults.value(0));
+                key->setKeySequence(keysFor(shortcuts_[row], prefs).value(0));
             }
-            editedShortcuts_.clear();
+            editedShortcuts_ = prefs.shortcuts;
+            break;
+        }
+    }
+
+    FilePanelPreferences panelEdits() const {
+        return {hidden_->isChecked(), rows_->isChecked(), columns_->isChecked(), striping_->isChecked(),
+                static_cast<InactiveBackground>(inactive_->currentData().toInt()),
+                activeColor_->value(), inactiveColor_->value()};
+    }
+
+    FileListFont fontEdits() const {
+        return {systemFamily_->isChecked() ? std::string{} : family_->currentFont().family().toStdString(),
+                size_->value() == systemSize ? std::optional<int>{} : std::optional{size_->value()},
+                static_cast<FileListFontStyle>(style_->currentData().toInt()), textColor_->value()};
+    }
+
+    void commitTab(const Values* restore = nullptr) {
+        const auto tab = static_cast<Tab>(tabs_->currentIndex());
+        auto draft = applied_;
+        auto& prefs = draft.preferences;
+        switch (tab) {
+        case FilePanels:
+            prefs.filePanels = restore ? restore->preferences.filePanels : panelEdits();
+            break;
+        case Fonts:
+            prefs.fileListFont = restore ? restore->preferences.fileListFont : fontEdits();
+            break;
+        case Behavior:
+            if (restore) {
+                prefs.externalEditor = restore->preferences.externalEditor;
+                prefs.preferExternalEditor = restore->preferences.preferExternalEditor;
+                prefs.rememberCommands = restore->preferences.rememberCommands;
+                draft.recycleByDefault = restore->recycleByDefault;
+            } else {
+                prefs.externalEditor = editor_->text().isEmpty() ? domain::Path{} : QFile(editor_->text()).filesystemFileName();
+                prefs.preferExternalEditor = preferEditor_->isChecked();
+                prefs.rememberCommands = remember_->isChecked();
+                draft.recycleByDefault = recycle_->isChecked();
+                if ((!prefs.externalEditor.empty() || prefs.preferExternalEditor) && !prefs.externalEditor.is_absolute()) {
+                    status_->setText(tr("Choose the absolute path of an editor executable."));
+                    return;
+                }
+            }
+            break;
+        case Shortcuts:
+            prefs.shortcuts = restore ? restore->preferences.shortcuts : editedShortcuts_;
+            if (!restore && !validShortcuts(shortcuts_, prefs)) {
+                status_->setText(tr("Use distinct shortcuts with one key combination each."));
+                return;
+            }
             break;
         }
 
-        status_->clear();
-    }
-
-    bool commit() {
-        auto draft = settings_;
-        draft.filePanels = {hidden_->isChecked(), rows_->isChecked(), columns_->isChecked(), striping_->isChecked(),
-                            static_cast<InactiveBackground>(inactive_->currentData().toInt()),
-                            activeColor_->value(), inactiveColor_->value()};
-        draft.fileListFont.family = systemFamily_->isChecked() ? std::string{} : family_->currentFont().family().toStdString();
-        draft.fileListFont.pointSize = size_->value() == systemSize ? std::optional<int>{} : std::optional{size_->value()};
-        draft.fileListFont.style = static_cast<FileListFontStyle>(style_->currentData().toInt());
-        draft.fileListFont.textColor = textColor_->value();
-        draft.externalEditor = editor_->text().isEmpty() ? domain::Path{} : QFile(editor_->text()).filesystemFileName();
-        draft.preferExternalEditor = preferEditor_->isChecked();
-        draft.rememberCommands = remember_->isChecked();
-        draft.shortcuts = editedShortcuts_;
-
-        if ((!draft.externalEditor.empty() || draft.preferExternalEditor) && !draft.externalEditor.is_absolute()) {
-            tabs_->setCurrentIndex(Behavior);
-            status_->setText(tr("Choose the absolute path of an editor executable."));
-            return false;
-        }
-
-        if (!validShortcuts(shortcuts_, draft)) {
-            tabs_->setCurrentIndex(Shortcuts);
-            status_->setText(tr("Use distinct shortcuts with one key combination each."));
-            return false;
-        }
-
-        if (!apply_(draft, recycle_->isChecked())) {
+        if (!apply_(prefs, draft.recycleByDefault)) {
             status_->setText(tr("Could not save preferences. Check that the QDC configuration folder is writable."));
-            return false;
+            return;
         }
 
-        settings_ = std::move(draft);
+        applied_ = std::move(draft);
+        if (restore) {
+            loadTab(tab, applied_);
+        }
         status_->setText(tr("Settings saved."));
-        return true;
     }
 };
 }

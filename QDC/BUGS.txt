@@ -22,23 +22,10 @@ Alternate rows blend from each pane background toward gray. Text uses a high-con
 Verified on Windows with light and dark palettes, including the color chooser, focus changes, and saved preferences.
 
 -----------------------------------------------------------
---- 004 2026-12-29 Apply vs Cancel
-In choosing configurations, there are various toggles and choices.
-If they are chosen (but not applied), then Cancel wipes out the choices and does nothing but close the window.
-If they are Applied, then Cancel closes the window but does not actually cancel the choices.
-
-A solution is to change the buttons to the following set:
-Dismiss: close the window with no further action
-Apply: as currently, make the changes specified by this tab
-Cancel: reset the controls of this tab to the state when the window was opened, and Apply that (restoring initial condition)
-Default:  reset the controls of this tab to their default state, and Apply that (restoring default condition)
-
-One potential approach would be to link each control with a tuple of
-(default, initial, current) values.
-Thus, Apply uses the current value in the application.
-Cancel resets current to initial, and calls Apply.
-Default resets current to default, and calls Apply.
-Dismiss closes the window.
+*** 004 2026-12-29 Apply vs Cancel
+Apply saves the current tab. Cancel restores and saves its settings from when the dialog opened.
+Default restores and saves that tab's defaults. Dismiss closes the dialog and discards pending edits.
+Verified with native Windows Settings tests for tab isolation, rollback after Apply, defaults, dismissal, and a failed save.
 
 -----------------------------------------------------------
 
