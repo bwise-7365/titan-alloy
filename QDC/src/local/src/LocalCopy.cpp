@@ -51,6 +51,28 @@ bool contains(const FileStamp& directory, const Path& path) {
     return false;
 }
 
+ArchiveFormat supportedFormat(const Path& name) {
+    const auto format = archiveFormat(name);
+
+    if (!format) {
+        throw runtime_error("Use .zip, .tar, .tgz or .tar.gz for the archive name");
+    }
+
+    return *format;
+}
+
+Collision collisionType(Kind source, Kind existing) {
+    if (source != existing) {
+        return Collision::DifferentKind;
+    }
+
+    if (existing == Kind::Directory) {
+        return Collision::Directory;
+    }
+
+    return Collision::File;
+}
+
 class Transfer {
 public:
     Transfer(const CopyPlan& input, CopyControl& control, const ITrash* trash, const LocalDirectoryReader* reader)
@@ -266,11 +288,7 @@ private:
         const auto size = member.entry.size.value_or(0);
         Node result{path, {member.entry.kind, 0, 0, size, 0}, {}, size, member.ordinal};
 
-        if (size > std::numeric_limits<uintmax_t>::max() - progress_.total) {
-            throw runtime_error("Copy size exceeds the supported range");
-        }
-
-        progress_.total += size;
+        addToTotal(size);
 
         if (const auto children = index.children.find(path); children != index.children.end()) {
             for (const auto& child : children->second) {
@@ -353,76 +371,121 @@ private:
         return {{{{}, target, Result::Created, {}}}, false};
     }
 
+    struct ArchiveTarget {
+        Path path;
+        ArchiveFormat format;
+        optional<FileStamp> existing;
+    };
+
     CopyReport createArchive() {
         if (plan_.external || plan_.items.empty()) {
             throw runtime_error("Select local files or directories to archive");
         }
-        auto name = plan_.archiveName;
+
+        // Reject a bad archive name before the scan, which may take a while.
         current_ = plan_.source.path;
-        currentTarget_ = plan_.destination.path / name;
-        native::validateName(name);
-        if (!archiveFormat(name)) {
-            throw runtime_error("Use .zip, .tar, .tgz or .tar.gz for the archive name");
+        currentTarget_ = plan_.destination.path / plan_.archiveName;
+        native::validateName(plan_.archiveName);
+        supportedFormat(plan_.archiveName);
+
+        const auto roots = scanArchiveItems();
+        const auto target = chooseArchive();
+
+        if (!target) {
+            return {{{plan_.source.path, currentTarget_, Result::Skipped, {}}}, false};
         }
 
+        writeArchive(roots, *target);
+        return {{{plan_.source.path, target->path, Result::Created, {}}}, false};
+    }
+
+    // Unlike a copy, an archive is all or nothing. One bad item stops the job.
+    vector<Node> scanArchiveItems() {
         vector<Node> roots;
         std::set<Path> selected;
+
         for (const auto& item : plan_.items) {
             native::validateName(item.name);
+
             if (!item.expected || !selected.insert(item.name).second) {
                 throw runtime_error("An entry is repeated or its identity cannot be verified");
             }
+
             if ((item.expected->kind == Kind::Directory) && contains(*item.expected, plan_.destination.path)) {
                 throw runtime_error("Choose a destination outside the folders being archived");
             }
+
             unchanged(sourceRoot_, native::directory(plan_.source.path));
             roots.push_back(scan(plan_.source.path / item.name, 0, &*item.expected));
         }
 
+        return roots;
+    }
+
+    // Ask until the name is free or may be replaced. Empty means skip, and
+    // leaves the refused path in currentTarget_.
+    optional<ArchiveTarget> chooseArchive() {
+        auto name = plan_.archiveName;
+
         for (;;) {
             check();
-            const auto format = archiveFormat(name);
-            if (!format) {
-                throw runtime_error("Use .zip, .tar, .tgz or .tar.gz for the archive name");
-            }
-            const auto target = plan_.destination.path / name;
-            currentTarget_ = target;
-            unchanged(destinationRoot_, native::directory(target.parent_path()));
-            const auto existing = native::inspect(target);
-            if (existing) {
-                const bool file = existing->kind == Kind::File;
-                const bool allowReplace = file && !sources_.contains(key(*existing));
-                const auto answer = control_.decide({plan_.source.path, target,
-                    file ? Collision::File : Collision::DifferentKind, allowReplace});
-                switch (answer.choice) {
-                case Choice::Cancel: throw Stop{};
-                case Choice::Skip: return {{{plan_.source.path, target, Result::Skipped, {}}}, false};
-                case Choice::Rename:
-                    native::validateName(answer.newName);
-                    name = answer.newName;
-                    continue;
-                case Choice::Overwrite:
-                    if (!allowReplace) {
-                        throw runtime_error("Cannot replace a source entry or a directory with the archive");
-                    }
-                    break;
-                }
+            const auto format = supportedFormat(name);
+            const auto path = plan_.destination.path / name;
+            currentTarget_ = path;
+            unchanged(destinationRoot_, native::directory(path.parent_path()));
+            const auto existing = native::inspect(path);
+
+            if (!existing) {
+                return ArchiveTarget{path, format, {}};
             }
 
-            progress_.planning = false;
-            for (unsigned retry = 0; retry <= copyRetryLimit; ++retry) {
-                progress_.transferred = 0;
-                progress_.verification.reset();
-                progress_.retry = retry;
-                progress_.current = target;
-                control_.progress(progress_);
-                if (packAttempt(roots, target, *format, existing)) {
-                    return {{{plan_.source.path, target, Result::Created, {}}}, false};
-                }
+            const auto answer = askAboutArchive(path, *existing);
+
+            switch (answer.choice) {
+            case Choice::Cancel: throw Stop{};
+            case Choice::Skip: return {};
+            case Choice::Overwrite: return ArchiveTarget{path, format, existing};
+            case Choice::Rename:
+                // The new name may be taken too, so go around again.
+                native::validateName(answer.newName);
+                name = answer.newName;
+                break;
             }
-            throw runtime_error("Archive SHA-256 verification failed after " +
-                                     std::to_string(copyRetryLimit + 1) + " attempts");
         }
+    }
+
+    Answer askAboutArchive(const Path& path, const FileStamp& existing) {
+        const bool file = existing.kind == Kind::File;
+        const auto type = file ? Collision::File : Collision::DifferentKind;
+
+        // The old archive may itself be among the files being packed.
+        const bool allowReplace = file && !sources_.contains(key(existing));
+        const auto answer = control_.decide({plan_.source.path, path, type, allowReplace});
+
+        if ((answer.choice == Choice::Overwrite) && !allowReplace) {
+            throw runtime_error("Cannot replace a source entry or a directory with the archive");
+        }
+
+        return answer;
+    }
+
+    void writeArchive(const vector<Node>& roots, const ArchiveTarget& target) {
+        progress_.planning = false;
+
+        for (unsigned retry = 0; retry <= copyRetryLimit; ++retry) {
+            progress_.transferred = 0;
+            progress_.verification.reset();
+            progress_.retry = retry;
+            progress_.current = target.path;
+            control_.progress(progress_);
+
+            if (packAttempt(roots, target.path, target.format, target.existing)) {
+                return;
+            }
+        }
+
+        throw runtime_error("Archive SHA-256 verification failed after " +
+                                 std::to_string(copyRetryLimit + 1) + " attempts");
     }
 
     bool packAttempt(const vector<Node>& roots, const Path& target, ArchiveFormat format,
@@ -604,16 +667,7 @@ private:
     Node scan(const Path& source, unsigned depth, const FileStamp* expected = nullptr) {
         current_ = source;
         check();
-
-        if (depth > 256) {
-            throw runtime_error("Directory tree is too deep");
-        }
-
-        if ((plan_.operation == Operation::CreateArchive) &&
-            ((++packingCount_ > archiveMemberLimit) || (depth >= archivePathDepthLimit))) {
-            throw runtime_error("The selection exceeds the archive entry or folder depth limit");
-        }
-
+        checkLimits(depth);
         progress_.current = source;
         control_.progress(progress_);
         Node node{source, native::required(source), {}};
@@ -630,36 +684,60 @@ private:
         const bool first = sources_.insert(key(stamp)).second;
 
         if (stamp.kind == Kind::File) {
-            if (stamp.size > std::numeric_limits<uintmax_t>::max() - progress_.total) {
-                throw runtime_error("Copy size exceeds the supported range");
-            }
-            progress_.total += stamp.size;
-            if ((plan_.operation == Operation::CreateArchive) && (progress_.total > archiveByteLimit)) {
-                throw runtime_error("The selection exceeds 128 GiB of expanded contents");
-            }
+            addToTotal(stamp.size);
             node.bytes = stamp.size;
-        } else {
-            if (!first || (!deleting() && stamp.sameObject(destinationRoot_))) {
-                throw runtime_error("Recursive or repeated directory");
-            }
-            unchanged(stamp, native::directory(source));
-            for (const auto& child : fs::directory_iterator(source)) {
-                current_ = child.path();
-                native::validateName(child.path().filename());
-                node.children.push_back(scan(child.path(), depth + 1));
-                node.bytes += node.children.back().bytes;
-                current_ = source;
-            }
+            return node;
         }
 
+        // Files may repeat, as hard links do. A repeated directory is a loop.
+        if (!first || (!deleting() && stamp.sameObject(destinationRoot_))) {
+            throw runtime_error("Recursive or repeated directory");
+        }
+
+        scanChildren(node, depth);
         return node;
     }
 
+    void scanChildren(Node& node, unsigned depth) {
+        unchanged(node.stamp, native::directory(node.source));
+
+        for (const auto& child : fs::directory_iterator(node.source)) {
+            // An error should name the child, or this directory between children.
+            current_ = child.path();
+            native::validateName(child.path().filename());
+            node.children.push_back(scan(child.path(), depth + 1));
+            node.bytes += node.children.back().bytes;
+            current_ = node.source;
+        }
+    }
+
+    // Called once for each entry, since it also counts them for an archive.
+    void checkLimits(unsigned depth) {
+        if (depth > 256) {
+            throw runtime_error("Directory tree is too deep");
+        }
+
+        if ((plan_.operation == Operation::CreateArchive) &&
+            ((++packingCount_ > archiveMemberLimit) || (depth >= archivePathDepthLimit))) {
+            throw runtime_error("The selection exceeds the archive entry or folder depth limit");
+        }
+    }
+
+    void addToTotal(uintmax_t size) {
+        if (size > std::numeric_limits<uintmax_t>::max() - progress_.total) {
+            throw runtime_error("Copy size exceeds the supported range");
+        }
+
+        progress_.total += size;
+
+        if ((plan_.operation == Operation::CreateArchive) && (progress_.total > archiveByteLimit)) {
+            throw runtime_error("The selection exceeds 128 GiB of expanded contents");
+        }
+    }
+
     Answer resolve(const Node& node, const Path& target, const FileStamp& existing, bool moving) {
-        const auto type = node.stamp.kind != existing.kind ? Collision::DifferentKind :
-            existing.kind == Kind::Directory ? Collision::Directory : Collision::File;
-        const bool allowOverwrite = (type != Collision::DifferentKind) &&
-                                    (!moving || ((type == Collision::File) && (plan_.operation != Operation::Rename)));
+        const auto type = collisionType(node.stamp.kind, existing.kind);
+        const bool allowOverwrite = mayOverwrite(type, moving);
         auto& rule = rules_[static_cast<std::size_t>(type)];
 
         if (rule && ((*rule != Choice::Overwrite) || allowOverwrite)) {
@@ -667,17 +745,32 @@ private:
         }
 
         auto response = control_.decide({shownSource(node), target, type, allowOverwrite});
+        const bool overwrite = response.choice == Choice::Overwrite;
 
-        if ((response.choice == Choice::Overwrite) && !allowOverwrite) {
+        if (overwrite && !allowOverwrite) {
             throw runtime_error("This operation cannot replace the existing item");
         }
 
-        if (response.applyAll && ((response.choice == Choice::Skip) ||
-            ((response.choice == Choice::Overwrite) && (type != Collision::DifferentKind)))) {
+        // A new name suits only one item, so it never becomes a rule.
+        if (response.applyAll && (overwrite || (response.choice == Choice::Skip))) {
             rule = response.choice;
         }
 
         return response;
+    }
+
+    // A copy can merge directories. A move replaces only files, and a rename
+    // replaces nothing.
+    bool mayOverwrite(Collision type, bool moving) const {
+        if (type == Collision::DifferentKind) {
+            return false;
+        }
+
+        if (!moving) {
+            return true;
+        }
+
+        return (type == Collision::File) && (plan_.operation != Operation::Rename);
     }
 
     // Where an item goes, once any conflict there is settled.
