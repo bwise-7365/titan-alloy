@@ -27,7 +27,9 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <array>
 #include <map>
+#include <span>
 
 using qdc::app::Operation;
 
@@ -41,9 +43,27 @@ enum class Command {
     FindFiles, CompareDirectories, Settings, Open, ViewCursor, CreateText, EditExternal, CommandHistory, FocusCommand, InsertName, InsertPath,
     Invert, MarkMask, UnmarkMask, Insert, Space, All, Clear, View, Edit, Copy, CopyAs, CreateArchive, Jobs, Move, Rename, NewFolder, Delete, DeleteAlternate, ClipboardCopy, Paste, RecycleDefault, Terminal, Exit
 };
+constexpr auto commandCount = static_cast<std::size_t>(Command::Exit) + 1; // Exit stays last.
 }
 
 struct MainWindow::Impl : QObject {
+    // Pane commands take their shortcuts only while a file list has the focus.
+    enum class Kind { Pane, Toggle, Window };
+
+    // Everything that sets one command apart. The rows are in commandTable().
+    struct CommandSpec {
+        Command id;
+        const char* title; // Also the object name, which saved shortcuts refer to.
+        std::array<const char*, 2> keys;
+        bool (Impl::*available)() const;
+        void (*run)(Impl&);
+        std::optional<Glyph> glyph{};
+        Kind kind = Kind::Pane;
+    };
+
+    static std::span<const CommandSpec> commandTable();
+    static constexpr bool listsEachCommandOnce(std::span<const CommandSpec> table);
+
     MainWindow& window;
     app::Workspace& workspace;
     app::Navigator& navigator;
@@ -63,6 +83,7 @@ struct MainWindow::Impl : QObject {
 
     PaneWidget* pane(Side side) const { return side == Side::Left ? left : right; }
     PaneWidget* active() const { return pane(workspace.active()); }
+    const app::TabState& tab() const { return workspace.tab(workspace.active()); }
 
     Impl(MainWindow& owner, app::Workspace& state, app::Navigator& nav, app::CopyQueue* queue,
          app::IFileTasks* tasks, app::ILauncher* launch, app::Preferences settings, MainWindow::PreferencesSaver save)
@@ -164,43 +185,13 @@ struct MainWindow::Impl : QObject {
     }
 
     void updateActions() {
-        const auto& tab = workspace.tab(workspace.active());
-
-        for (auto id : {Command::View, Command::ViewCursor, Command::Edit, Command::CreateText, Command::FindFiles}) {
-            actions.at(id)->setEnabled(files && readyLocal(tab));
+        for (const auto& spec : commandTable()) {
+            actions.at(spec.id)->setEnabled((this->*spec.available)());
         }
 
-        actions.at(Command::CompareDirectories)->setEnabled(files && readyLocal(workspace.tab(Side::Left)) &&
-                                                            readyLocal(workspace.tab(Side::Right)));
-        actions.at(Command::Open)->setEnabled(launcher && readyLocal(tab));
-        actions.at(Command::Terminal)->setEnabled(launcher && readyLocal(tab));
-        actions.at(Command::EditExternal)->setEnabled(launcher && !preferences.externalEditor.empty() && readyLocal(tab));
-        actions.at(Command::InsertName)->setEnabled(launcher && readyLocal(tab));
-        actions.at(Command::InsertPath)->setEnabled(launcher && readyLocal(tab));
-        actions.at(Command::FocusCommand)->setEnabled(launcher && readyLocal(tab));
-        commandInput->setEnabled(launcher && readyLocal(tab));
-
-        for (auto id : {Command::CopyAs, Command::CreateArchive, Command::Rename, Command::NewFolder, Command::Delete,
-                        Command::DeleteAlternate, Command::ClipboardCopy, Command::Paste}) {
-            actions.at(id)->setEnabled(copies && readyLocal(tab));
-        }
-
-        actions.at(Command::Copy)->setEnabled(copies && ready(tab) &&
-                                             readyLocal(workspace.tab(app::opposite(workspace.active()))));
-        actions.at(Command::Move)->setEnabled(readyLocal(tab) && actions.at(Command::Copy)->isEnabled());
-        actions.at(Command::Up)->setEnabled(tab.location && tab.location->parent());
-        actions.at(Command::Back)->setEnabled(tab.canBack());
-        actions.at(Command::Forward)->setEnabled(tab.canForward());
-        actions.at(Command::Refresh)->setEnabled(tab.location.has_value() || tab.failed.has_value());
-        actions.at(Command::Hidden)->setChecked(tab.view.showHidden);
-        const bool multiple = workspace.pane(workspace.active()).tabs.size() > 1;
-
-        for (auto id : {Command::CloseTab, Command::NextTab, Command::PrevTab}) {
-            actions.at(id)->setEnabled(multiple);
-        }
-
-        actions.at(Command::Equalize)->setEnabled(tab.location.has_value());
-        const auto text = tab.location ? displayLocation(*tab.location) + "  >" : QString{};
+        actions.at(Command::Hidden)->setChecked(tab().view.showHidden);
+        commandInput->setEnabled(canLaunch());
+        const auto text = tab().location ? displayLocation(*tab().location) + "  >" : QString{};
 
         if (text != prompt->text()) {
             prompt->setText(text);
@@ -208,150 +199,138 @@ struct MainWindow::Impl : QObject {
         }
     }
 
-    void dispatch(Command command) {
-        const auto side = workspace.active();
-        auto& tab = workspace.tab(side);
-        auto* table = active()->table;
+    // When a command is available. A disabled action cannot be triggered, so
+    // these rules also keep handlers away from services that are missing.
+    bool always() const { return true; }
+    bool hasQueue() const { return copies != nullptr; }
+    bool hasLauncher() const { return launcher != nullptr; }
+    bool hasLocation() const { return tab().location.has_value(); }
+    bool hasParent() const { return tab().location && tab().location->parent(); }
+    bool hasSeveralTabs() const { return workspace.pane(workspace.active()).tabs.size() > 1; }
+    bool canBack() const { return tab().canBack(); }
+    bool canForward() const { return tab().canForward(); }
+    bool canRefresh() const { return tab().location || tab().failed; }
+    bool canUseFiles() const { return files && readyLocal(tab()); }
+    bool canLaunch() const { return launcher && readyLocal(tab()); }
+    bool canEditExternally() const { return canLaunch() && !preferences.externalEditor.empty(); }
+    bool canChange() const { return copies && readyLocal(tab()); }
 
-        switch (command) {
-        case Command::Up: navigator.up(side); break;
-        case Command::Back: navigator.back(side); break;
-        case Command::Forward: navigator.forward(side); break;
-        case Command::Home: navigator.open(side, domain::localPath(QDir::home().filesystemPath())); break;
-        case Command::Refresh:
-            if (tab.failed) {
-                navigator.retry(side);
-            }
-            else {
-                navigator.refresh(side);
-            }
-            break;
-        case Command::EditPath: active()->editPath(); break;
-        case Command::Hidden: active()->toggleHidden(); break;
-        case Command::Switch:
-            activate(app::opposite(side));
-            active()->table->setFocus();
-            break;
-        case Command::NewTab: navigator.cloneTab(side); break;
-        case Command::CloseTab: navigator.closeTab(side); break;
-        case Command::NextTab: active()->cycle(1); break;
-        case Command::PrevTab: active()->cycle(-1); break;
-        case Command::History: active()->showHistory(); break;
-        case Command::Hotlist: active()->showHotlist(); break;
-        case Command::LeftDrive: left->showDrives(); break;
-        case Command::RightDrive: right->showDrives(); break;
-        case Command::Exchange: navigator.exchange(); break;
-        case Command::Equalize: navigator.equalize(app::opposite(side)); break;
-        case Command::Stack:
-            splitter->setOrientation(actions.at(command)->isChecked() ? Qt::Vertical : Qt::Horizontal);
-            break;
-        case Command::Search: active()->search(); break;
-        case Command::Filter: active()->filter(); break;
-        case Command::SortName: active()->sort(EntryModel::Name); break;
-        case Command::SortExt: active()->sort(EntryModel::Extension); break;
-        case Command::SortDate: active()->sort(EntryModel::Date); break;
-        case Command::SortSize: active()->sort(EntryModel::Size); break;
-        case Command::Invert: table->invert(); break;
-        case Command::MarkMask:
-        case Command::UnmarkMask: {
-            const auto mask = QInputDialog::getText(&window, actions.at(command)->text(),
-                tr("Filename patterns separated by ;   (e.g. *.cpp;*.hpp)"), QLineEdit::Normal, "*");
-            if (!mask.isEmpty()) {
-                table->markMask(mask, command == Command::MarkMask);
-            }
-            break;
+    // The source may be an archive, but the destination has to be on disk.
+    bool canCopy() const {
+        return copies && ready(tab()) && readyLocal(workspace.tab(app::opposite(workspace.active())));
+    }
+
+    bool canMove() const { return canCopy() && readyLocal(tab()); }
+
+    bool canCompare() const {
+        return files && readyLocal(workspace.tab(Side::Left)) && readyLocal(workspace.tab(Side::Right));
+    }
+
+    void refresh() {
+        if (tab().failed) {
+            navigator.retry(workspace.active());
         }
-        case Command::Insert: table->toggle(true); break;
-        case Command::Space: table->toggle(false); break;
-        case Command::All: table->markAll(true); break;
-        case Command::Clear: table->markAll(false); break;
-        case Command::Copy:
-        case Command::CopyAs: copies->begin(Operation::Copy, command == Command::CopyAs); break;
-        case Command::CreateArchive: copies->begin(Operation::CreateArchive); break;
-        case Command::Move: copies->begin(Operation::Move); break;
-        case Command::Rename: copies->begin(Operation::Rename); break;
-        case Command::NewFolder: copies->begin(Operation::MakeDirectory); break;
-        case Command::Delete:
-        case Command::DeleteAlternate: {
-            const bool recycle = actions.at(Command::RecycleDefault)->isChecked() ^
-                                 (command == Command::DeleteAlternate);
-            copies->begin(recycle ? Operation::Recycle : Operation::Delete);
-            break;
+        else {
+            navigator.refresh(workspace.active());
         }
-        case Command::ClipboardCopy: {
-            auto urls = copies->fileUrls();
-            if (!urls.empty()) {
-                auto* data = new QMimeData;
-                data->setUrls(urls);
-                QApplication::clipboard()->setMimeData(data);
-            }
-            break;
+    }
+
+    void switchPane() {
+        activate(app::opposite(workspace.active()));
+        active()->table->setFocus();
+    }
+
+    void orientPanes() {
+        const bool stacked = actions.at(Command::Stack)->isChecked();
+        splitter->setOrientation(stacked ? Qt::Vertical : Qt::Horizontal);
+    }
+
+    void markByMask(bool marked) {
+        const auto title = actions.at(marked ? Command::MarkMask : Command::UnmarkMask)->text();
+        const auto mask = QInputDialog::getText(&window, title,
+            tr("Filename patterns separated by ;   (e.g. *.cpp;*.hpp)"), QLineEdit::Normal, "*");
+
+        if (!mask.isEmpty()) {
+            active()->table->markMask(mask, marked);
         }
-        case Command::Paste:
-            if (auto* data = QApplication::clipboard()->mimeData()) {
-                copies->importFiles(data->urls(), side);
-            }
-            break;
-        case Command::RecycleDefault: break;
-        case Command::Jobs: copies->showJobs(); break;
-        case Command::View: showPreview(false); break;
-        case Command::ViewCursor: showPreview(true); break;
-        case Command::Edit: showEditor(false, preferences.preferExternalEditor); break;
-        case Command::CreateText: showEditor(true, false); break;
-        case Command::EditExternal: showEditor(false, true); break;
-        case Command::Open:
-            if (tab.listing && tab.selection.cursor) {
-                const auto entry = std::ranges::find(*tab.listing, *tab.selection.cursor, &domain::Entry::name);
-                if ((entry != tab.listing->end()) && (entry->kind == domain::Kind::File)) {
-                    openLocalEntry(side, entry->name);
-                    break;
-                }
-            }
-            table->openCurrent();
-            break;
-        case Command::FindFiles:
-            if (readyLocal(tab)) {
-                searchFiles(&window, *files, *tab.location, tab.view.showHidden,
-                            [this, side](domain::Path path) {
-                    activate(side);
-                    pane(side)->table->setFocus();
-                    navigator.open(side, domain::localPath(path.parent_path()), path.filename());
-                });
-            }
-            break;
-        case Command::CompareDirectories: {
-            const auto& leftTab = workspace.tab(Side::Left);
-            const auto& rightTab = workspace.tab(Side::Right);
-            if (files && readyLocal(leftTab) && readyLocal(rightTab)) {
-                showComparison(&window, *files, {*leftTab.location, *rightTab.location},
-                               [this](Side destination, const domain::Path& path, bool hidden) {
-                    window.raise();
-                    window.activateWindow();
-                    activate(destination);
-                    pane(destination)->revealItem(path, hidden);
-                });
-            }
-            break;
+    }
+
+    // The alternate shortcut does the opposite of the "Use Trash by default" setting.
+    void remove(bool alternate) {
+        const bool recycle = actions.at(Command::RecycleDefault)->isChecked() != alternate;
+        copies->begin(recycle ? Operation::Recycle : Operation::Delete);
+    }
+
+    void copyToClipboard() {
+        const auto urls = copies->fileUrls();
+
+        if (!urls.empty()) {
+            auto* data = new QMimeData;
+            data->setUrls(urls);
+            QApplication::clipboard()->setMimeData(data);
         }
-        case Command::Settings:
-            editPreferences(&window, preferences, actions.at(Command::RecycleDefault)->isChecked(), shortcuts,
-                            [this](const auto& draft, bool recycle) { return applyPreferences(draft, recycle); });
-            break;
-        case Command::Terminal:
-            if (!launcher->terminal(*tab.location)) {
-                launchError(tr("Could not start a terminal in the active directory."));
+    }
+
+    void paste() {
+        if (auto* data = QApplication::clipboard()->mimeData()) {
+            copies->importFiles(data->urls(), workspace.active());
+        }
+    }
+
+    // A file goes to its system association. Anything else opens in the pane.
+    void openCurrent() {
+        const auto& current = tab();
+
+        if (current.listing && current.selection.cursor) {
+            const auto entry = std::ranges::find(*current.listing, *current.selection.cursor, &domain::Entry::name);
+            if ((entry != current.listing->end()) && (entry->kind == domain::Kind::File)) {
+                openLocalEntry(workspace.active(), entry->name);
+                return;
             }
-            break;
-        case Command::CommandHistory: showCommands(); break;
-        case Command::FocusCommand: commandInput->setFocus(); break;
-        case Command::InsertName:
-            if (tab.selection.cursor && (*tab.selection.cursor != "..")) {
-                insertCommandText(displayPath(*tab.selection.cursor));
-            }
-            break;
-        case Command::InsertPath: insertCommandText(displayPath(tab.location->path)); break;
-        case Command::Exit: window.close(); break;
-        default: break; // Unavailable commands never reach a file or process service.
+        }
+
+        active()->table->openCurrent();
+    }
+
+    void findFiles() {
+        const auto side = workspace.active();
+
+        searchFiles(&window, *files, *tab().location, tab().view.showHidden, [this, side](domain::Path path) {
+            activate(side);
+            pane(side)->table->setFocus();
+            navigator.open(side, domain::localPath(path.parent_path()), path.filename());
+        });
+    }
+
+    void compareDirectories() {
+        const auto& leftTab = workspace.tab(Side::Left);
+        const auto& rightTab = workspace.tab(Side::Right);
+
+        showComparison(&window, *files, {*leftTab.location, *rightTab.location},
+                       [this](Side destination, const domain::Path& path, bool hidden) {
+            window.raise();
+            window.activateWindow();
+            activate(destination);
+            pane(destination)->revealItem(path, hidden);
+        });
+    }
+
+    void editSettings() {
+        editPreferences(&window, preferences, actions.at(Command::RecycleDefault)->isChecked(), shortcuts,
+                        [this](const auto& draft, bool recycle) { return applyPreferences(draft, recycle); });
+    }
+
+    void openTerminal() {
+        if (!launcher->terminal(*tab().location)) {
+            launchError(tr("Could not start a terminal in the active directory."));
+        }
+    }
+
+    void insertName() {
+        const auto& cursor = tab().selection.cursor;
+
+        if (cursor && (*cursor != "..")) {
+            insertCommandText(displayPath(*cursor));
         }
     }
 
@@ -555,102 +534,45 @@ struct MainWindow::Impl : QObject {
     }
 
     void createActions() {
-        auto add = [this](Command id, const char* title, const char* binding,
-                          std::optional<Glyph> glyph = {}, bool enabled = true) {
-            auto* action = new QAction(tr(title), &window);
-            actions.emplace(id, action);
-            action->setObjectName(title);
-            action->setEnabled(enabled);
-            if (glyph) {
-                action->setIcon(icon(*glyph));
+        for (const auto& spec : commandTable()) {
+            auto* action = new QAction(tr(spec.title), &window);
+            actions.emplace(spec.id, action);
+            action->setObjectName(spec.title);
+            action->setCheckable(spec.kind == Kind::Toggle);
+
+            if (spec.glyph) {
+                action->setIcon(icon(*spec.glyph));
             }
-            if ((id == Command::Hidden) || (id == Command::Stack) || (id == Command::RecycleDefault)) {
-                action->setCheckable(true);
+
+            QList<QKeySequence> keys;
+            for (const auto* key : spec.keys) {
+                if (key) {
+                    keys.append(QKeySequence(key));
+                }
             }
-            action->setShortcut(QKeySequence(binding));
-            if (id == Command::Up) {
-                action->setShortcuts({QKeySequence(Qt::Key_Backspace), QKeySequence("Ctrl+PgUp")});
-            }
-            if (id == Command::Rename) {
-                action->setShortcuts({QKeySequence(Qt::Key_F2), QKeySequence("Shift+F6")});
-            }
-            if (id == Command::Delete) {
-                action->setShortcuts({QKeySequence(Qt::Key_F8), QKeySequence(Qt::Key_Delete)});
-            }
-            if (id == Command::DeleteAlternate) {
-                action->setShortcuts({QKeySequence("Shift+F8"), QKeySequence("Shift+Delete")});
-            }
-            if ((id == Command::Exit) || (id == Command::Jobs) || (id == Command::CommandHistory)) {
+            action->setShortcuts(keys);
+
+            if (spec.kind == Kind::Window) {
                 window.addAction(action);
-            } else {
+            }
+            else {
                 action->setShortcutContext(Qt::WidgetShortcut);
                 left->table->addAction(action);
                 right->table->addAction(action);
             }
-            if ((id != Command::Switch) && !action->shortcuts().empty()) {
-                shortcuts.push_back({action->objectName(), action->text(), action->shortcuts()});
+
+            // Tab always switches panes, so Settings does not offer it.
+            if ((spec.id != Command::Switch) && !keys.empty()) {
+                shortcuts.push_back({action->objectName(), action->text(), keys});
             }
-            connect(action, &QAction::triggered, this, [this, id] { dispatch(id); });
-        };
-        add(Command::Back, "Back", "Alt+Left", Glyph::Back);
-        add(Command::Forward, "Forward", "Alt+Right", Glyph::Forward);
-        add(Command::Up, "Up", "Backspace", Glyph::Up);
-        add(Command::Home, "Home", "Alt+Home", Glyph::Home);
-        add(Command::Refresh, "Refresh", "Ctrl+R", Glyph::Refresh);
-        add(Command::Hidden, "Hidden files", "Ctrl+.", Glyph::Eye);
-        add(Command::EditPath, "Edit path", "Ctrl+L", Glyph::Edit);
-        add(Command::Switch, "Switch pane", "Tab", Glyph::SwapFocus);
-        add(Command::Insert, "Toggle and advance", "Ins");
-        add(Command::Space, "Toggle mark", "Space");
-        add(Command::All, "Mark all", "Ctrl+A");
-        add(Command::Clear, "Clear marks", "Ctrl+Num+-");
-        add(Command::NewTab, "New tab", "Ctrl+T");
-        add(Command::CloseTab, "Close tab", "Ctrl+W");
-        add(Command::NextTab, "Next tab", "Ctrl+Tab");
-        add(Command::PrevTab, "Previous tab", "Ctrl+Shift+Tab");
-        add(Command::History, "Directory history", "Ctrl+H");
-        add(Command::Hotlist, "Directory hotlist", "Ctrl+D");
-        add(Command::LeftDrive, "Left drive", "Alt+F1");
-        add(Command::RightDrive, "Right drive", "Alt+F2");
-        add(Command::Exchange, "Exchange", "Ctrl+U");
-        add(Command::Equalize, "Match inactive pane", "Alt+Z");
-        add(Command::Stack, "Stack panes", "");
-        add(Command::Search, "Quick search", "Ctrl+S");
-        add(Command::Filter, "Quick filter", "Ctrl+F");
-        add(Command::SortName, "Sort by name", "Ctrl+F3");
-        add(Command::SortExt, "Sort by extension", "Ctrl+F4");
-        add(Command::SortDate, "Sort by date", "Ctrl+F5");
-        add(Command::SortSize, "Sort by size", "Ctrl+F6");
-        add(Command::Invert, "Invert marks", "Num+*");
-        add(Command::MarkMask, "Mark by mask", "Num++");
-        add(Command::UnmarkMask, "Unmark by mask", "Num+-");
-        add(Command::View, "View", "F3", {}, files != nullptr);
-        add(Command::ViewCursor, "View current file", "Shift+F3", {}, files != nullptr);
-        add(Command::Edit, "Edit", "F4", {}, files != nullptr);
-        add(Command::CreateText, "New text file", "Shift+F4", {}, files != nullptr);
-        add(Command::EditExternal, "Edit in external program", "", {}, launcher != nullptr);
-        add(Command::Open, "Open with default application", "", {}, launcher != nullptr);
-        add(Command::FindFiles, "Find files", "Alt+F7", {}, files != nullptr);
-        add(Command::CompareDirectories, "Compare directories", "Shift+F2", {}, files != nullptr);
-        add(Command::Settings, "Settings", "");
-        add(Command::CommandHistory, "Command history", "Alt+F8", {}, launcher != nullptr);
-        add(Command::FocusCommand, "Focus command line", "Ctrl+Shift+P", {}, launcher != nullptr);
-        add(Command::InsertName, "Insert filename in command", "Ctrl+Return", {}, launcher != nullptr);
-        add(Command::InsertPath, "Insert path in command", "Ctrl+P", {}, launcher != nullptr);
-        add(Command::Copy, "Copy", "F5", {}, copies != nullptr);
-        add(Command::CopyAs, "Copy here as…", "Shift+F5", {}, copies != nullptr);
-        add(Command::CreateArchive, "Create archive…", "Alt+F5", {}, copies != nullptr);
-        add(Command::Jobs, "File operations", "Alt+V", {}, copies != nullptr);
-        add(Command::Move, "Move/Rename", "F6", {}, copies != nullptr);
-        add(Command::Rename, "Rename in place", "F2", {}, copies != nullptr);
-        add(Command::NewFolder, "Directory", "F7", {}, copies != nullptr);
-        add(Command::Delete, "Delete", "F8", {}, copies != nullptr);
-        add(Command::DeleteAlternate, "Delete using alternate mode", "Shift+F8", {}, copies != nullptr);
-        add(Command::ClipboardCopy, "Copy files to clipboard", "Ctrl+C", {}, copies != nullptr);
-        add(Command::Paste, "Paste files", "Ctrl+V", {}, copies != nullptr);
-        add(Command::RecycleDefault, "Use Trash by default", "", {}, copies != nullptr);
-        add(Command::Terminal, "Terminal", "F9", {}, launcher != nullptr);
-        add(Command::Exit, "Exit", "Alt+X");
+
+            // Ask again here, in case the state changed since updateActions().
+            connect(action, &QAction::triggered, this, [this, &spec] {
+                if ((this->*spec.available)()) {
+                    spec.run(*this);
+                }
+            });
+        }
     }
 
     void createBars(QVBoxLayout* layout, int em) {
@@ -736,6 +658,150 @@ struct MainWindow::Impl : QObject {
         layout->addLayout(strip);
     }
 };
+
+constexpr bool MainWindow::Impl::listsEachCommandOnce(std::span<const CommandSpec> table) {
+    std::array<bool, commandCount> seen{};
+
+    for (const auto& spec : table) {
+        auto& listed = seen[static_cast<std::size_t>(spec.id)];
+        if (listed) {
+            return false;
+        }
+        listed = true;
+    }
+
+    return table.size() == commandCount;
+}
+
+// One row for each command: title, shortcuts, when it is available, what it
+// does, then an icon and a kind where they differ from the usual. To add a
+// command, add its name to Command and a row here. Settings lists the
+// shortcuts in this order.
+std::span<const MainWindow::Impl::CommandSpec> MainWindow::Impl::commandTable() {
+    static constexpr CommandSpec table[] = {
+        {Command::Back, "Back", {"Alt+Left"}, &Impl::canBack,
+         [](Impl& m) { m.navigator.back(m.workspace.active()); }, Glyph::Back},
+        {Command::Forward, "Forward", {"Alt+Right"}, &Impl::canForward,
+         [](Impl& m) { m.navigator.forward(m.workspace.active()); }, Glyph::Forward},
+        {Command::Up, "Up", {"Backspace", "Ctrl+PgUp"}, &Impl::hasParent,
+         [](Impl& m) { m.navigator.up(m.workspace.active()); }, Glyph::Up},
+        {Command::Home, "Home", {"Alt+Home"}, &Impl::always,
+         [](Impl& m) { m.navigator.open(m.workspace.active(), domain::localPath(QDir::home().filesystemPath())); }, Glyph::Home},
+        {Command::Refresh, "Refresh", {"Ctrl+R"}, &Impl::canRefresh,
+         [](Impl& m) { m.refresh(); }, Glyph::Refresh},
+        {Command::Hidden, "Hidden files", {"Ctrl+."}, &Impl::always,
+         [](Impl& m) { m.active()->toggleHidden(); }, Glyph::Eye, Kind::Toggle},
+        {Command::EditPath, "Edit path", {"Ctrl+L"}, &Impl::always,
+         [](Impl& m) { m.active()->editPath(); }, Glyph::Edit},
+        {Command::Switch, "Switch pane", {"Tab"}, &Impl::always,
+         [](Impl& m) { m.switchPane(); }, Glyph::SwapFocus},
+        {Command::Insert, "Toggle and advance", {"Ins"}, &Impl::always,
+         [](Impl& m) { m.active()->table->toggle(true); }},
+        {Command::Space, "Toggle mark", {"Space"}, &Impl::always,
+         [](Impl& m) { m.active()->table->toggle(false); }},
+        {Command::All, "Mark all", {"Ctrl+A"}, &Impl::always,
+         [](Impl& m) { m.active()->table->markAll(true); }},
+        {Command::Clear, "Clear marks", {"Ctrl+Num+-"}, &Impl::always,
+         [](Impl& m) { m.active()->table->markAll(false); }},
+        {Command::NewTab, "New tab", {"Ctrl+T"}, &Impl::always,
+         [](Impl& m) { m.navigator.cloneTab(m.workspace.active()); }},
+        {Command::CloseTab, "Close tab", {"Ctrl+W"}, &Impl::hasSeveralTabs,
+         [](Impl& m) { m.navigator.closeTab(m.workspace.active()); }},
+        {Command::NextTab, "Next tab", {"Ctrl+Tab"}, &Impl::hasSeveralTabs,
+         [](Impl& m) { m.active()->cycle(1); }},
+        {Command::PrevTab, "Previous tab", {"Ctrl+Shift+Tab"}, &Impl::hasSeveralTabs,
+         [](Impl& m) { m.active()->cycle(-1); }},
+        {Command::History, "Directory history", {"Ctrl+H"}, &Impl::always,
+         [](Impl& m) { m.active()->showHistory(); }},
+        {Command::Hotlist, "Directory hotlist", {"Ctrl+D"}, &Impl::always,
+         [](Impl& m) { m.active()->showHotlist(); }},
+        {Command::LeftDrive, "Left drive", {"Alt+F1"}, &Impl::always,
+         [](Impl& m) { m.left->showDrives(); }},
+        {Command::RightDrive, "Right drive", {"Alt+F2"}, &Impl::always,
+         [](Impl& m) { m.right->showDrives(); }},
+        {Command::Exchange, "Exchange", {"Ctrl+U"}, &Impl::always,
+         [](Impl& m) { m.navigator.exchange(); }},
+        {Command::Equalize, "Match inactive pane", {"Alt+Z"}, &Impl::hasLocation,
+         [](Impl& m) { m.navigator.equalize(app::opposite(m.workspace.active())); }},
+        {Command::Stack, "Stack panes", {}, &Impl::always,
+         [](Impl& m) { m.orientPanes(); }, {}, Kind::Toggle},
+        {Command::Search, "Quick search", {"Ctrl+S"}, &Impl::always,
+         [](Impl& m) { m.active()->search(); }},
+        {Command::Filter, "Quick filter", {"Ctrl+F"}, &Impl::always,
+         [](Impl& m) { m.active()->filter(); }},
+        {Command::SortName, "Sort by name", {"Ctrl+F3"}, &Impl::always,
+         [](Impl& m) { m.active()->sort(EntryModel::Name); }},
+        {Command::SortExt, "Sort by extension", {"Ctrl+F4"}, &Impl::always,
+         [](Impl& m) { m.active()->sort(EntryModel::Extension); }},
+        {Command::SortDate, "Sort by date", {"Ctrl+F5"}, &Impl::always,
+         [](Impl& m) { m.active()->sort(EntryModel::Date); }},
+        {Command::SortSize, "Sort by size", {"Ctrl+F6"}, &Impl::always,
+         [](Impl& m) { m.active()->sort(EntryModel::Size); }},
+        {Command::Invert, "Invert marks", {"Num+*"}, &Impl::always,
+         [](Impl& m) { m.active()->table->invert(); }},
+        {Command::MarkMask, "Mark by mask", {"Num++"}, &Impl::always,
+         [](Impl& m) { m.markByMask(true); }},
+        {Command::UnmarkMask, "Unmark by mask", {"Num+-"}, &Impl::always,
+         [](Impl& m) { m.markByMask(false); }},
+        {Command::View, "View", {"F3"}, &Impl::canUseFiles,
+         [](Impl& m) { m.showPreview(false); }},
+        {Command::ViewCursor, "View current file", {"Shift+F3"}, &Impl::canUseFiles,
+         [](Impl& m) { m.showPreview(true); }},
+        {Command::Edit, "Edit", {"F4"}, &Impl::canUseFiles,
+         [](Impl& m) { m.showEditor(false, m.preferences.preferExternalEditor); }},
+        {Command::CreateText, "New text file", {"Shift+F4"}, &Impl::canUseFiles,
+         [](Impl& m) { m.showEditor(true, false); }},
+        {Command::EditExternal, "Edit in external program", {}, &Impl::canEditExternally,
+         [](Impl& m) { m.showEditor(false, true); }},
+        {Command::Open, "Open with default application", {}, &Impl::canLaunch,
+         [](Impl& m) { m.openCurrent(); }},
+        {Command::FindFiles, "Find files", {"Alt+F7"}, &Impl::canUseFiles,
+         [](Impl& m) { m.findFiles(); }},
+        {Command::CompareDirectories, "Compare directories", {"Shift+F2"}, &Impl::canCompare,
+         [](Impl& m) { m.compareDirectories(); }},
+        {Command::Settings, "Settings", {}, &Impl::always,
+         [](Impl& m) { m.editSettings(); }},
+        {Command::CommandHistory, "Command history", {"Alt+F8"}, &Impl::hasLauncher,
+         [](Impl& m) { m.showCommands(); }, {}, Kind::Window},
+        {Command::FocusCommand, "Focus command line", {"Ctrl+Shift+P"}, &Impl::canLaunch,
+         [](Impl& m) { m.commandInput->setFocus(); }},
+        {Command::InsertName, "Insert filename in command", {"Ctrl+Return"}, &Impl::canLaunch,
+         [](Impl& m) { m.insertName(); }},
+        {Command::InsertPath, "Insert path in command", {"Ctrl+P"}, &Impl::canLaunch,
+         [](Impl& m) { m.insertCommandText(displayPath(m.tab().location->path)); }},
+        {Command::Copy, "Copy", {"F5"}, &Impl::canCopy,
+         [](Impl& m) { m.copies->begin(Operation::Copy); }},
+        {Command::CopyAs, "Copy here as…", {"Shift+F5"}, &Impl::canChange,
+         [](Impl& m) { m.copies->begin(Operation::Copy, true); }},
+        {Command::CreateArchive, "Create archive…", {"Alt+F5"}, &Impl::canChange,
+         [](Impl& m) { m.copies->begin(Operation::CreateArchive); }},
+        {Command::Jobs, "File operations", {"Alt+V"}, &Impl::hasQueue,
+         [](Impl& m) { m.copies->showJobs(); }, {}, Kind::Window},
+        {Command::Move, "Move/Rename", {"F6"}, &Impl::canMove,
+         [](Impl& m) { m.copies->begin(Operation::Move); }},
+        {Command::Rename, "Rename in place", {"F2", "Shift+F6"}, &Impl::canChange,
+         [](Impl& m) { m.copies->begin(Operation::Rename); }},
+        {Command::NewFolder, "Directory", {"F7"}, &Impl::canChange,
+         [](Impl& m) { m.copies->begin(Operation::MakeDirectory); }},
+        {Command::Delete, "Delete", {"F8", "Delete"}, &Impl::canChange,
+         [](Impl& m) { m.remove(false); }},
+        {Command::DeleteAlternate, "Delete using alternate mode", {"Shift+F8", "Shift+Delete"}, &Impl::canChange,
+         [](Impl& m) { m.remove(true); }},
+        {Command::ClipboardCopy, "Copy files to clipboard", {"Ctrl+C"}, &Impl::canChange,
+         [](Impl& m) { m.copyToClipboard(); }},
+        {Command::Paste, "Paste files", {"Ctrl+V"}, &Impl::canChange,
+         [](Impl& m) { m.paste(); }},
+        // Only its check mark matters. remove() and session() read it.
+        {Command::RecycleDefault, "Use Trash by default", {}, &Impl::hasQueue,
+         [](Impl&) {}, {}, Kind::Toggle},
+        {Command::Terminal, "Terminal", {"F9"}, &Impl::canLaunch,
+         [](Impl& m) { m.openTerminal(); }},
+        {Command::Exit, "Exit", {"Alt+X"}, &Impl::always,
+         [](Impl& m) { m.window.close(); }, {}, Kind::Window},
+    };
+    static_assert(listsEachCommandOnce(table), "Every command needs exactly one row");
+    return table;
+}
 
 MainWindow::MainWindow(app::Workspace& workspace, app::Navigator& navigator,
                        domain::Location left, domain::Location right)
