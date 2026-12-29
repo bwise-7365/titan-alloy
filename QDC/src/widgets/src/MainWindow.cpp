@@ -373,46 +373,72 @@ struct MainWindow::Impl : QObject {
         previewFiles(&window, *files, paths);
     }
 
-    void showEditor(bool create, bool external) {
-        const auto& tab = workspace.tab(workspace.active());
-        domain::Path path;
+    void createTextFile() {
+        const auto requested = QInputDialog::getText(&window, tr("New text file"), tr("File name"));
 
-        if (create) {
-            const auto requested = QInputDialog::getText(&window, tr("New text file"), tr("File name"));
-            if (requested.isEmpty()) {
-                return;
-            }
-            const auto name = QFile(requested).filesystemFileName();
-            if (name.has_parent_path() || (name == ".") || (name == "..")) {
-                QMessageBox::warning(&window, tr("New text file"), tr("Enter a name in the current directory."));
-                return;
-            }
-            path = tab.location->path / name;
-        } else if (auto plan = workspace.proposeCopy(true, true);
-                   plan && plan->items.front().expected && (plan->items.front().expected->kind == domain::Kind::File)) {
-            path = plan->source.path / plan->items.front().name;
+        if (requested.isEmpty()) {
+            return;
         }
 
-        if (path.empty()) {
+        const auto name = QFile(requested).filesystemFileName();
+
+        if (name.has_parent_path() || (name == ".") || (name == "..")) {
+            QMessageBox::warning(&window, tr("New text file"), tr("Enter a name in the current directory."));
+            return;
+        }
+
+        // The editor writes the file only when it is saved.
+        openEditor(tab().location->path / name, true);
+    }
+
+    void editCurrentFile(bool external) {
+        const auto path = currentFile();
+
+        if (!path) {
             QMessageBox::information(&window, tr("Edit file"), tr("Select an ordinary file."));
-            return;
+        }
+        else if (external) {
+            openExternalEditor(*path);
+        }
+        else {
+            openEditor(*path, false);
+        }
+    }
+
+    // The file under the cursor, whatever is marked.
+    std::optional<domain::Path> currentFile() const {
+        const auto plan = workspace.proposeCopy(true, true);
+
+        if (!plan) {
+            return {};
         }
 
-        if (external) {
-            if (!launcher || !launcher->editor(preferences.externalEditor, path)) {
-                launchError(tr("Could not start the external editor. Check Settings."));
-            }
-            return;
+        const auto& item = plan->items.front();
+
+        if (!item.expected || (item.expected->kind != domain::Kind::File)) {
+            return {};
         }
 
-        editFile(&window, *files, path, create, [this](const auto& saved) {
-            for (auto side : {Side::Left, Side::Right}) {
-                const auto& visible = workspace.tab(side);
-                if (readyLocal(visible) && (visible.location->path == saved.parent_path())) {
-                    navigator.refresh(side);
-                }
+        return plan->source.path / item.name;
+    }
+
+    void openExternalEditor(const domain::Path& path) {
+        if (!launcher || !launcher->editor(preferences.externalEditor, path)) {
+            launchError(tr("Could not start the external editor. Check Settings."));
+        }
+    }
+
+    void openEditor(const domain::Path& path, bool create) {
+        editFile(&window, *files, path, create, [this](const auto& saved) { refreshFolder(saved.parent_path()); });
+    }
+
+    void refreshFolder(const domain::Path& folder) {
+        for (auto side : {Side::Left, Side::Right}) {
+            const auto& visible = workspace.tab(side);
+            if (readyLocal(visible) && (visible.location->path == folder)) {
+                navigator.refresh(side);
             }
-        });
+        }
     }
 
     void runCommand() {
@@ -748,11 +774,11 @@ std::span<const MainWindow::Impl::CommandSpec> MainWindow::Impl::commandTable() 
         {Command::ViewCursor, "View current file", {"Shift+F3"}, &Impl::canUseFiles,
          [](Impl& m) { m.showPreview(true); }},
         {Command::Edit, "Edit", {"F4"}, &Impl::canUseFiles,
-         [](Impl& m) { m.showEditor(false, m.preferences.preferExternalEditor); }},
+         [](Impl& m) { m.editCurrentFile(m.preferences.preferExternalEditor); }},
         {Command::CreateText, "New text file", {"Shift+F4"}, &Impl::canUseFiles,
-         [](Impl& m) { m.showEditor(true, false); }},
+         [](Impl& m) { m.createTextFile(); }},
         {Command::EditExternal, "Edit in external program", {}, &Impl::canEditExternally,
-         [](Impl& m) { m.showEditor(false, true); }},
+         [](Impl& m) { m.editCurrentFile(true); }},
         {Command::Open, "Open with default application", {}, &Impl::canLaunch,
          [](Impl& m) { m.openCurrent(); }},
         {Command::FindFiles, "Find files", {"Alt+F7"}, &Impl::canUseFiles,

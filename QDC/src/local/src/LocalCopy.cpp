@@ -54,101 +54,22 @@ bool contains(const FileStamp& directory, const Path& path) {
 class Transfer {
 public:
     Transfer(const CopyPlan& input, CopyControl& control, const ITrash* trash, const LocalDirectoryReader* reader)
-        : plan_(input), control_(control), trash_(trash), reader_(reader) {}
+        : plan_(input), control_(control), trash_(trash), reader_(reader),
+          itemSource_(input.source.path), itemTarget_(input.destination.path) {}
 
     CopyReport run() {
-        Path source = plan_.source.path;
-        Path target = plan_.destination.path;
         try {
-            check();
-            if (!plan_.destination.local()) {
-                throw runtime_error("Archives are read-only destinations");
-            }
-            destinationRoot_ = native::directory(target);
-            if (plan_.source.archive) {
-                return copyOut();
-            }
-            sourceRoot_ = native::directory(source);
-            sourceMount_ = native::mountId(source);
-            if (plan_.operation == Operation::MakeDirectory) {
-                return makeDirectory();
-            }
-            if (plan_.operation == Operation::CreateArchive) {
-                return createArchive();
-            }
-            if (plan_.external && (plan_.operation != Operation::Copy)) {
-                throw runtime_error("External file URLs can only be copied");
-            }
-            if ((plan_.operation == Operation::Rename) && ((source != target) || (plan_.items.size() != 1))) {
-                throw runtime_error("Rename requires one item in the same directory");
-            }
-            if (plan_.items.empty()) {
-                throw runtime_error("No entries selected");
-            }
-
-            std::set<Path> requested;
-            for (const auto& item : plan_.items) {
-                check();
-                native::validateName(item.name);
-                native::validateName(item.target);
-                if (!requested.insert(item.target).second) {
-                    throw runtime_error("Duplicate destination names in this job");
-                }
-                if (!deleting() && item.expected && (item.expected->kind == Kind::Directory) &&
-                    contains(*item.expected, target)) {
-                    throw runtime_error("Cannot copy a directory into itself or a descendant");
-                }
-            }
-
-            // Discover the complete tree and protect source identities before
-            // creating anything. One inaccessible operand need not block siblings.
-            vector<std::pair<Node, Path>> roots;
-            for (const auto& item : plan_.items) {
-                source = plan_.source.path / item.name;
-                current_ = source;
-                target = plan_.destination.path / item.target;
-                currentTarget_ = target;
-                const auto before = progress_.total;
-                try {
-                    check();
-                    if (!item.expected && !plan_.external) {
-                        throw runtime_error("Cannot verify identity, or unsupported link or special file");
-                    }
-                    unchanged(sourceRoot_, native::directory(plan_.source.path));
-                    auto node = scan(source, 0, item.expected ? &*item.expected : nullptr);
-                    if (!deleting() && (node.stamp.kind == Kind::Directory) && contains(node.stamp, target.parent_path())) {
-                        throw runtime_error("Cannot copy or move a directory into itself or a descendant");
-                    }
-                    roots.emplace_back(std::move(node), target);
-                } catch (const exception& error) {
-                    progress_.total = before;
-                    const auto relative = current_.lexically_relative(source);
-                    const auto failedTarget = current_ == source ? target : target / relative;
-                    report_.items.push_back({current_, failedTarget, Result::Failed, error.what()});
-                }
-            }
-            progress_.planning = false;
-            control_.progress(progress_);
-            for (const auto& root : roots) {
-                source = root.first.source;
-                target = root.second;
-                if (deleting()) {
-                    erase(root.first);
-                }
-                else {
-                    copy(root.first, target, destinationRoot_,
-                         (plan_.operation == Operation::Move) || (plan_.operation == Operation::Rename));
-                }
-            }
+            return perform();
         } catch (const Stop&) {
             report_.cancelled = true;
-            report_.items.push_back({current_.empty() ? source : current_,
-                                     currentTarget_.empty() ? target : currentTarget_, Result::Cancelled, {}});
+            report_.items.push_back({current_.empty() ? itemSource_ : current_,
+                                     currentTarget_.empty() ? itemTarget_ : currentTarget_, Result::Cancelled, {}});
         } catch (const exception& error) {
             const bool packing = plan_.operation == Operation::CreateArchive;
-            report_.items.push_back({packing && !current_.empty() ? current_ : source,
-                packing && !currentTarget_.empty() ? currentTarget_ : target, Result::Failed, error.what()});
+            report_.items.push_back({packing && !current_.empty() ? current_ : itemSource_,
+                packing && !currentTarget_.empty() ? currentTarget_ : itemTarget_, Result::Failed, error.what()});
         }
+
         return std::move(report_);
     }
 
@@ -168,6 +89,11 @@ private:
     CopyReport report_;
     Progress progress_;
     Path current_, currentTarget_;
+
+    // The selected item being handled, or the two folders before the first one.
+    // Reports fall back on these when current_ or currentTarget_ is empty, as
+    // currentTarget_ is during a deletion.
+    Path itemSource_, itemTarget_;
     FileStamp sourceRoot_{}, destinationRoot_{};
     optional<std::uint64_t> sourceMount_;
     std::set<Identity> sources_, outputs_;
@@ -179,6 +105,138 @@ private:
     void check() {
         if (!control_.checkpoint()) {
             throw Stop{};
+        }
+    }
+
+    CopyReport perform() {
+        check();
+
+        if (!plan_.destination.local()) {
+            throw runtime_error("Archives are read-only destinations");
+        }
+
+        destinationRoot_ = native::directory(plan_.destination.path);
+
+        if (plan_.source.archive) {
+            return copyOut();
+        }
+
+        sourceRoot_ = native::directory(plan_.source.path);
+        sourceMount_ = native::mountId(plan_.source.path);
+
+        if (plan_.operation == Operation::MakeDirectory) {
+            return makeDirectory();
+        }
+
+        if (plan_.operation == Operation::CreateArchive) {
+            return createArchive();
+        }
+
+        validateRequest();
+        validateItems();
+
+        // Discover the complete tree and protect source identities before
+        // changing anything on disk.
+        const auto roots = scanItems();
+        progress_.planning = false;
+        control_.progress(progress_);
+        transferItems(roots);
+        return std::move(report_);
+    }
+
+    void validateRequest() const {
+        if (plan_.external && (plan_.operation != Operation::Copy)) {
+            throw runtime_error("External file URLs can only be copied");
+        }
+
+        if ((plan_.operation == Operation::Rename) &&
+            ((plan_.source.path != plan_.destination.path) || (plan_.items.size() != 1))) {
+            throw runtime_error("Rename requires one item in the same directory");
+        }
+
+        if (plan_.items.empty()) {
+            throw runtime_error("No entries selected");
+        }
+    }
+
+    // One bad name or target rejects the whole job, before anything is scanned.
+    void validateItems() {
+        std::set<Path> requested;
+
+        for (const auto& item : plan_.items) {
+            check();
+            native::validateName(item.name);
+            native::validateName(item.target);
+
+            if (!requested.insert(item.target).second) {
+                throw runtime_error("Duplicate destination names in this job");
+            }
+
+            if (!deleting() && item.expected && (item.expected->kind == Kind::Directory) &&
+                contains(*item.expected, plan_.destination.path)) {
+                throw runtime_error("Cannot copy a directory into itself or a descendant");
+            }
+        }
+    }
+
+    // An item that cannot be read is reported and left out. It need not block
+    // the others.
+    vector<std::pair<Node, Path>> scanItems() {
+        vector<std::pair<Node, Path>> roots;
+
+        for (const auto& item : plan_.items) {
+            itemSource_ = plan_.source.path / item.name;
+            itemTarget_ = plan_.destination.path / item.target;
+            current_ = itemSource_;
+            currentTarget_ = itemTarget_;
+            const auto before = progress_.total;
+
+            try {
+                roots.emplace_back(scanItem(item), itemTarget_);
+            } catch (const exception& error) {
+                // Scanning may have failed further down the tree. Name that entry.
+                progress_.total = before;
+                const auto relative = current_.lexically_relative(itemSource_);
+                const auto failedTarget = current_ == itemSource_ ? itemTarget_ : itemTarget_ / relative;
+                report_.items.push_back({current_, failedTarget, Result::Failed, error.what()});
+            }
+        }
+
+        return roots;
+    }
+
+    Node scanItem(const CopyItem& item) {
+        check();
+
+        if (!item.expected && !plan_.external) {
+            throw runtime_error("Cannot verify identity, or unsupported link or special file");
+        }
+
+        unchanged(sourceRoot_, native::directory(plan_.source.path));
+        auto node = scan(itemSource_, 0, item.expected ? &*item.expected : nullptr);
+
+        // External items arrive without an identity, so validateItems() could
+        // not make this test for them.
+        if (!deleting() && (node.stamp.kind == Kind::Directory) && contains(node.stamp, itemTarget_.parent_path())) {
+            throw runtime_error("Cannot copy or move a directory into itself or a descendant");
+        }
+
+        return node;
+    }
+
+    void transferItems(const vector<std::pair<Node, Path>>& roots) {
+        const bool moving = (plan_.operation == Operation::Move) || (plan_.operation == Operation::Rename);
+
+        for (const auto& [node, target] : roots) {
+            itemSource_ = node.source;
+            itemTarget_ = target;
+
+            if (deleting()) {
+                erase(node);
+            }
+            else {
+                copy(node, target, destinationRoot_, moving);
+            }
         }
     }
 
