@@ -6,6 +6,9 @@
 #include <QSaveFile>
 #include <algorithm>
 
+using std::string;
+using std::vector;
+
 namespace qdc::runtime {
 namespace {
 constexpr int version = 1;
@@ -100,6 +103,133 @@ app::FileListFont readFileListFont(const QJsonObject& value) {
     return font;
 }
 
+vector<string> readCommands(const QJsonArray& values) {
+    vector<string> commands;
+
+    for (const auto& value : values) {
+        const auto command = value.toString();
+
+        if (!command.isEmpty() && (command.size() <= 8192) && (commands.size() < 50)) {
+            commands.push_back(command.toStdString());
+        }
+    }
+
+    return commands;
+}
+
+std::map<string, string> readShortcuts(const QJsonObject& values) {
+    std::map<string, string> shortcuts;
+
+    for (auto it = values.begin(); (it != values.end()) && (shortcuts.size() < 128); ++it) {
+        const auto keys = it->toString();
+
+        // An empty string is kept, since it means no shortcut. Other types are not.
+        if (it->isString() && (it.key().size() <= 128) && (keys.size() <= 128)) {
+            shortcuts.emplace(it.key().toStdString(), keys.toStdString());
+        }
+    }
+
+    return shortcuts;
+}
+
+app::Preferences readOptions(const QJsonObject& value) {
+    app::Preferences options;
+    options.filePanels = readFilePanels(value["filePanels"].toObject());
+    options.fileListFont = readFileListFont(value["fileListFont"].toObject());
+    options.preferExternalEditor = value["preferExternalEditor"].toBool();
+    options.rememberCommands = value["rememberCommands"].toBool();
+    options.shortcuts = readShortcuts(value["shortcuts"].toObject());
+
+    if (const auto editor = location(value["externalEditor"])) {
+        options.externalEditor = editor->path;
+    }
+
+    // Someone who turned this off should not see old commands come back.
+    if (options.rememberCommands) {
+        options.commandHistory = readCommands(value["commandHistory"].toArray());
+    }
+
+    return options;
+}
+
+vector<domain::Location> readHotlist(const QJsonArray& values) {
+    vector<domain::Location> hotlist;
+
+    for (const auto& value : values) {
+        if (auto target = location(value)) {
+            hotlist.push_back(std::move(*target));
+        }
+    }
+
+    return hotlist;
+}
+
+double readSplit(const QJsonValue& value) {
+    constexpr double even = 0.5;
+    const auto split = value.toDouble(even);
+
+    // At 0 or 1, one of the panes would have no room.
+    if ((split > 0) && (split < 1)) {
+        return split;
+    }
+
+    return even;
+}
+
+string readGeometry(const QJsonValue& value) {
+    const auto text = value.toString().toLatin1();
+
+    if (text.size() > 4096) {
+        return {};
+    }
+
+    return QByteArray::fromBase64(text, QByteArray::AbortOnBase64DecodingErrors).toStdString();
+}
+
+app::ViewOptions readView(const QJsonObject& value, bool showHidden) {
+    int column = value["column"].toInt();
+
+    if ((column < 0) || (column >= 5)) {
+        column = 0;
+    }
+
+    return {column, value["descending"].toBool(), value["hidden"].toBool(showHidden)};
+}
+
+app::SavedPane readPane(const QJsonObject& value, bool showHidden) {
+    app::SavedPane pane;
+    const auto tabs = value["tabs"].toArray();
+    const int selected = value["selected"].toInt();
+
+    for (int i = 0; i < tabs.size(); ++i) {
+        const auto tab = tabs[i].toObject();
+        const auto target = location(tab["path"]);
+
+        if (!target) {
+            continue;
+        }
+
+        // Tabs with a bad path are dropped, which moves the later ones down.
+        if (i == selected) {
+            pane.selected = pane.tabs.size();
+        }
+
+        pane.tabs.push_back({*target, readView(tab, showHidden)});
+    }
+
+    const auto widths = value["widths"].toArray();
+
+    for (int i = 0; i < static_cast<int>(pane.widths.size()); ++i) {
+        const int width = widths.at(i).toInt();
+
+        if ((width >= 16) && (width <= 4096)) {
+            pane.widths[i] = width;
+        }
+    }
+
+    return pane;
+}
+
 QJsonObject filePanelsJson(const app::FilePanelPreferences& panels) {
     using app::InactiveBackground;
     QString background = "paleOrange";
@@ -135,74 +265,28 @@ QJsonObject fileListFontJson(const app::FileListFont& font) {
 constexpr auto sides = std::array{"left", "right"};
 }
 
+// The files may be missing, damaged or edited by hand. Each bad value falls back
+// to its default, so that one mistake does not lose the rest.
 app::Session SessionStore::load() const {
     app::Session session;
     const auto preferences = read(directory_.filePath("preferences.json"));
-    auto& options = session.preferences;
-    options.filePanels = readFilePanels(preferences["filePanels"].toObject());
-    options.fileListFont = readFileListFont(preferences["fileListFont"].toObject());
+    session.preferences = readOptions(preferences);
+    session.recycleByDefault = preferences["recycleByDefault"].toBool(true);
+    session.hotlist = readHotlist(preferences["hotlist"].toArray());
+
     const auto saved = read(directory_.filePath("session.json"));
     session.active = saved["active"].toString() == "right" ? app::Side::Right : app::Side::Left;
     session.stacked = saved["stacked"].toBool();
-    const auto split = saved["split"].toDouble(0.5);
-    if ((split > 0) && (split < 1)) {
-        session.split = split;
-    }
-    const auto geometry = saved["geometry"].toString().toLatin1();
-    if (geometry.size() <= 4096) {
-        session.geometry = QByteArray::fromBase64(geometry, QByteArray::AbortOnBase64DecodingErrors).toStdString();
-    }
+    session.split = readSplit(saved["split"]);
+    session.geometry = readGeometry(saved["geometry"]);
+
+    // Tabs that did not save their own setting follow the preference.
+    const bool showHidden = session.preferences.filePanels.showHiddenByDefault;
 
     for (std::size_t i = 0; i < sides.size(); ++i) {
-        auto& pane = session.panes[i];
-        const auto source = saved[sides[i]].toObject();
-        const auto tabs = source["tabs"].toArray();
-        const int selected = source["selected"].toInt();
-        for (int j = 0; j < tabs.size(); ++j) {
-            const auto tab = tabs[j].toObject();
-            if (auto target = location(tab["path"])) {
-                if (j == selected) {
-                    pane.selected = pane.tabs.size();
-                }
-                const int column = tab["column"].toInt();
-                pane.tabs.push_back({*target, {(column >= 0) && (column < 5) ? column : 0,
-                                               tab["descending"].toBool(),
-                                               tab["hidden"].toBool(options.filePanels.showHiddenByDefault)}});
-            }
-        }
-        const auto widths = source["widths"].toArray();
-        for (int j = 0; j < static_cast<int>(pane.widths.size()); ++j) {
-            const int width = widths.at(j).toInt();
-            if ((width >= 16) && (width <= 4096)) {
-                pane.widths[j] = width;
-            }
-        }
+        session.panes[i] = readPane(saved[sides[i]].toObject(), showHidden);
     }
-    session.recycleByDefault = preferences["recycleByDefault"].toBool(true);
-    if (const auto configured = location(preferences["externalEditor"])) {
-        options.externalEditor = configured->path;
-    }
-    options.preferExternalEditor = preferences["preferExternalEditor"].toBool();
-    options.rememberCommands = preferences["rememberCommands"].toBool();
-    if (options.rememberCommands) {
-        for (const auto& item : preferences["commandHistory"].toArray()) {
-            auto command = item.toString();
-            if (!command.isEmpty() && (command.size() <= 8192) && (options.commandHistory.size() < 50)) {
-                options.commandHistory.push_back(command.toStdString());
-            }
-        }
-    }
-    const auto shortcuts = preferences["shortcuts"].toObject();
-    for (auto it = shortcuts.begin(); (it != shortcuts.end()) && (options.shortcuts.size() < 128); ++it) {
-        if ((it.key().size() <= 128) && it->isString() && (it->toString().size() <= 128)) {
-            options.shortcuts.emplace(it.key().toStdString(), it->toString().toStdString());
-        }
-    }
-    for (const auto& value : preferences["hotlist"].toArray()) {
-        if (auto target = location(value)) {
-            session.hotlist.push_back(*target);
-        }
-    }
+
     return session;
 }
 
