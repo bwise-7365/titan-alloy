@@ -168,7 +168,7 @@ private slots:
         const auto original = contents(file);
         app::CopyPlan plan{app::TabId{1}, root, {path(fixture.filePath("target"))},
                            {{"tree", "renamed tree", {}}, {"top.txt", "top.txt", {}}}};
-        plan.verify = false;
+        plan.action = app::CopyAction{.verify = false};
         Control control;
         local::LocalCopy copier(nullptr, &reader);
         const auto report = copier.run(plan, control);
@@ -220,8 +220,7 @@ private slots:
         local::LocalDirectoryReader reader;
         const domain::Location source{path(input)};
         app::CopyPlan plan{app::TabId{1}, source, {path(target)}, {}};
-        plan.operation = app::Operation::CreateArchive;
-        plan.archiveName = path("bundle" + suffix);
+        plan.action = app::CreateArchiveAction{path("bundle" + suffix)};
         auto listing = reader.list(source, {});
         for (const auto& item : std::get<domain::Listing>(listing)) {
             plan.items.push_back({item.name, item.name, item.stamp});

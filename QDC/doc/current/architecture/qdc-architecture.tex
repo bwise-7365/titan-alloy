@@ -574,6 +574,10 @@ When the user presses \key{F5}, \code{Workspace::proposeCopy} makes a \code{Copy
 location, the destination, and the name and stamp of every chosen entry. The dialog may change the destination
 folder and the new names. After that the plan is constant.
 
+The plan also holds an \code{Action}, a variant with one type for each operation. Each type has only the options
+that apply to it: whether to verify belongs to \code{CopyAction}, and the archive name to
+\code{CreateArchiveAction}. A plan with options that contradict its operation cannot be written.
+
 The plan is a copy of the facts and not a reference to the tab. The user can therefore change to another
 folder, exchange the panes or close the tab without any effect on the job. The stamps have a second
 purpose: if a file is replaced or changed between the listing that the user saw and the start of the copy, its
@@ -665,7 +669,10 @@ different paths lead to the same file.
 
 \subsection{Moving, renaming and deleting}
 
-The other operations use the same plan, queue and report.
+The other operations use the same queue and report. \code{LocalCopy} only starts the operation, and the larger
+operations have source files of their own. They share \code{TransferJob} (the request, its progress and its report),
+\code{SourceTree} (the scan and the later checks) and \code{FileCopier} (one file through its staging file).
+\code{TreeCopy} merges folders and settles conflicts. Moving and extracting are variations of it.
 
 \begin{description}
 \item[Move within a volume.] The operating system renames the entry. No data is copied.
@@ -747,9 +754,13 @@ the structure described above.
 \code{SessionStore} keeps two JSON files in the configuration folder of the user. The file
 \code{session.json} holds the tabs, the window layout and the sort orders, and it is written when the program
 ends. The file \code{preferences.json} holds the settings, the shortcuts and the list of favorite folders, and it is also
-written when the user applies new settings. Both are written to a temporary file first and then renamed. A
-file that is damaged or too large is ignored, and the defaults apply. For an open archive, the folder that
-holds it is saved.
+written when the user applies new settings. Both are written to a temporary file first and then renamed. For
+an open archive, the folder that holds it is saved.
+
+A file that cannot be read, is damaged or too large, or has another version number is never overwritten. QDC
+renames it, for example to \code{preferences.bad.json}, uses the defaults and tells the user where the file is.
+If it cannot be renamed, QDC leaves it in place and does not save that file until the next start. In a file
+that can be used, a single bad value is replaced by its default.
 
 The Settings dialog keeps a copy of the preferences from when it opened and a copy of the preferences
 currently in use. The controls hold the pending edits. \textsf{Apply}, \textsf{Cancel} and \textsf{Default}

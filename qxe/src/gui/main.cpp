@@ -20,6 +20,7 @@ int main(int argc, char** argv) {
     qxe::gui::Settings settings;
     qxe::gui::MainWindow window(dialogs, settings);
     window.show();
+    window.recover();
 
     for (const auto& name : QApplication::arguments().mid(1)) {
         window.openFile(qxe::gui::toPath(name));

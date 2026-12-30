@@ -90,14 +90,16 @@ ReviewPanel::ReviewPanel(Dialogs& dialogs, Settings& settings, QWidget* parent)
     layout->addWidget(style, 0, 2);
     layout->addWidget(dictionary_, 0, 3);
     layout->addWidget(spelling, 0, 4);
-    layout->addWidget(status_, 1, 0, 1, 5);
-    layout->addWidget(list_, 2, 0, 5, 4);
-    layout->addWidget(replacement_, 2, 4);
-    layout->addWidget(replace_, 3, 4);
-    layout->addWidget(ignore_, 4, 4);
-    layout->addWidget(addWord_, 5, 4);
+    // In one row, so that the panel can be low.
+    auto* actions = new QHBoxLayout;
+    actions->addWidget(status_, 1);
+    actions->addWidget(replacement_);
+    actions->addWidget(replace_);
+    actions->addWidget(ignore_);
+    actions->addWidget(addWord_);
+    layout->addLayout(actions, 1, 0, 1, 5);
+    layout->addWidget(list_, 2, 0, 1, 5);
     layout->setColumnStretch(0, 1);
-    layout->setRowStretch(6, 1);
 
     connect(browse, &QPushButton::clicked, this, [this] {
         if (const auto path = dialogs_.rules(this, toPath(rules_->text())); !path.empty()) {

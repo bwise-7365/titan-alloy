@@ -1,5 +1,6 @@
 #include <qdc/app/Workspace.hpp>
 #include <algorithm>
+#include <stdexcept>
 
 namespace qdc::app {
 void Session::setStart(Side side, domain::Location home, std::optional<domain::Location> overridePath) {
@@ -78,6 +79,24 @@ Session Workspace::snapshot() const {
     return result;
 }
 
+Action defaultAction(Operation operation) {
+    switch (operation) {
+    case Operation::Copy: return CopyAction{};
+    case Operation::Move: return MoveAction{};
+    case Operation::Rename: return RenameAction{};
+    case Operation::MakeDirectory: return MakeDirectoryAction{};
+    case Operation::Recycle: return RecycleAction{};
+    case Operation::Delete: return DeleteAction{};
+    case Operation::CreateArchive: return CreateArchiveAction{};
+    }
+
+    throw std::invalid_argument("Unknown file operation");
+}
+
+Operation CopyPlan::operation() const {
+    return std::visit([](const auto& chosen) { return chosen.operation; }, action);
+}
+
 std::optional<CopyPlan> Workspace::proposeCopy(bool within, bool cursorOnly) const {
     const auto& from = tab(active_);
     const auto& to = within ? from : tab(opposite(active_));
@@ -121,7 +140,7 @@ void Workspace::acceptCopy(const CopyPlan& plan) {
             }
 
             // A rename uses the cursor, not the marks, so keep them.
-            if (plan.operation == Operation::Rename) {
+            if (plan.operation() == Operation::Rename) {
                 return;
             }
             for (const auto& item : plan.items) {

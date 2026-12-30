@@ -42,6 +42,8 @@ function(qxe_fetch_dependencies)
     # --- Xerces-C: XML Schema only. Built without any network code. -----------
     set(network OFF)
     set(message-loader inmemory)
+    # Otherwise it would use ICU where that happens to be installed.
+    set(CMAKE_DISABLE_FIND_PACKAGE_ICU ON)
     qxe_declare(xerces
         https://archive.apache.org/dist/xerces/c/3/sources/xerces-c-3.3.0.tar.gz
         9555f1d06f82987fbb4658862705515740414fd34b4db6ad2ed76a2dc08d3bde
@@ -82,7 +84,8 @@ function(qxe_fetch_dependencies)
     # Source lists follow src/qscintilla.pro.
     qxe_declare(qscintilla
         https://www.riverbankcomputing.com/static/Downloads/QScintilla/2.14.1/QScintilla_src-2.14.1.tar.gz
-        dfe13c6acc9d85dfcba76ccc8061e71a223957a6c02f3c343b30a9d43a4cdd4d)
+        dfe13c6acc9d85dfcba76ccc8061e71a223957a6c02f3c343b30a9d43a4cdd4d
+        PATCH_COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/PatchQScintilla.cmake")
     FetchContent_MakeAvailable(qscintilla)
     set(qsci "${qscintilla_SOURCE_DIR}/src")
     set(scintilla "${qscintilla_SOURCE_DIR}/scintilla")

@@ -67,6 +67,95 @@ class Settings : public QObject {
     Q_OBJECT
 
 private slots:
+    void keepsAndReportsBadFiles_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QByteArray>("bad");
+        QTest::addColumn<runtime::SettingsFault>("fault");
+        using runtime::SettingsFault;
+
+        for (const QString name : {"preferences", "session"}) {
+            const auto row = [&](const char* title, const QByteArray& bad, SettingsFault fault) {
+                QTest::addRow("%s, %s", qPrintable(name), title) << name << bad << fault;
+            };
+            row("missing brace", R"({"version":1,"hotlist":["C:/Windows"])", SettingsFault::Damaged);
+            row("empty", "", SettingsFault::Damaged);
+            row("not an object", "[1]", SettingsFault::Damaged);
+            row("newer version", R"({"version":2,"hotlist":["C:/Windows"]})", SettingsFault::OtherVersion);
+            row("no version", R"({"hotlist":["C:/Windows"]})", SettingsFault::OtherVersion);
+            row("too large", QByteArray(4 * 1024 * 1024 + 1, ' '), SettingsFault::TooLarge);
+        }
+    }
+
+    void keepsAndReportsBadFiles() {
+        QFETCH(QString, name);
+        QFETCH(QByteArray, bad);
+        QFETCH(runtime::SettingsFault, fault);
+        QTemporaryDir fixture;
+        QVERIFY(fixture.isValid());
+        const auto file = fixture.filePath(name + ".json");
+        const auto firstKept = fixture.filePath(name + ".bad.json");
+        const auto secondKept = fixture.filePath(name + ".bad-2.json");
+        runtime::SessionStore store{QDir(fixture.path())};
+
+        QVERIFY(put(file, bad));
+        const auto loaded = store.load();
+        QCOMPARE(loaded.problems.size(), std::size_t{1});
+        QCOMPARE(loaded.problems[0].file, file);
+        QCOMPARE(loaded.problems[0].kept, firstKept);
+        QVERIFY(loaded.problems[0].fault == fault);
+        QVERIFY(runtime::describe(loaded.problems).contains(QDir::toNativeSeparators(firstKept)));
+
+        // Saving starts a new file and leaves the bad one alone.
+        QVERIFY(store.save(loaded.session));
+        QVERIFY(contents(firstKept) == bad);
+        QVERIFY(store.load().problems.empty());
+
+        // A second bad file must not replace the first.
+        QVERIFY(put(file, "{again"));
+        const auto again = store.load();
+        QCOMPARE(again.problems.size(), std::size_t{1});
+        QCOMPARE(again.problems[0].kept, secondKept);
+        QVERIFY(contents(firstKept) == bad);
+        QCOMPARE(contents(secondKept), QByteArray("{again"));
+    }
+
+    void reportsNothingWithoutFiles() {
+        QTemporaryDir fixture;
+        QVERIFY(fixture.isValid());
+        runtime::SessionStore store{QDir(fixture.path())};
+        QVERIFY(store.load().problems.empty());
+        QVERIFY(runtime::describe({}).isEmpty());
+    }
+
+    void neverOverwritesBadFileThatCannotBeRenamed() {
+#ifndef Q_OS_WIN
+        QSKIP("An open file can be renamed on this system");
+#endif
+        const QByteArray bad = R"({"version":1,"tabs":)";
+        QTemporaryDir fixture;
+        QVERIFY(fixture.isValid());
+        const auto file = fixture.filePath("session.json");
+        QVERIFY(put(file, bad));
+        runtime::SessionStore store{QDir(fixture.path())};
+
+        QFile open(file); // Windows does not rename a file that is open.
+        QVERIFY(open.open(QIODevice::ReadOnly));
+        auto loaded = store.load();
+        QCOMPARE(loaded.problems.size(), std::size_t{1});
+        QVERIFY(loaded.problems[0].kept.isEmpty());
+        QVERIFY(runtime::describe(loaded.problems).contains("could not be renamed"));
+        open.close();
+
+        // The other file is saved all the same.
+        loaded.session.hotlist = {{path(fixture.path())}};
+        QVERIFY(!store.save(loaded.session));
+        QCOMPARE(contents(file), bad);
+        const auto next = store.load();
+        QVERIFY(next.session.hotlist == loaded.session.hotlist);
+        QCOMPARE(next.problems.size(), std::size_t{1});
+        QCOMPARE(contents(next.problems[0].kept), bad);
+    }
+
     void storesDisplayOptionsAndReadsOlderProfiles() {
         QTemporaryDir fixture;
         QVERIFY(fixture.isValid());
@@ -85,7 +174,7 @@ private slots:
         session.setStart(Side::Left, {path(fixture.path())});
         session.panes[0].tabs[0].view.showHidden = false;
         QVERIFY(store.save(session));
-        const auto restored = store.load();
+        const auto restored = store.load().session;
         QVERIFY(restored.preferences.filePanels == session.preferences.filePanels);
         QVERIFY(restored.preferences.fileListFont == session.preferences.fileListFont);
         QVERIFY(!restored.panes[0].tabs[0].view.showHidden);
@@ -106,7 +195,7 @@ private slots:
         json.remove("filePanels");
         json.remove("fileListFont");
         QVERIFY(put(config, QJsonDocument(json).toJson()));
-        auto legacy = store.load();
+        auto legacy = store.load().session;
         QVERIFY(legacy.preferences.filePanels == FilePanelPreferences{});
         QVERIFY(legacy.preferences.fileListFont == FileListFont{});
         QCOMPARE(legacy.preferences.externalEditor, session.preferences.externalEditor);
@@ -119,7 +208,7 @@ private slots:
         json["fileListFont"] = QJsonObject{{"family", 123}, {"pointSize", 9999}, {"style", "invalid"},
                                           {"textColor", "#12345678"}};
         QVERIFY(put(config, QJsonDocument(json).toJson()));
-        const auto validated = store.load().preferences;
+        const auto validated = store.load().session.preferences;
         QVERIFY(validated.filePanels.horizontalLines);
         QVERIFY(!validated.filePanels.verticalLines);
         QCOMPARE(validated.filePanels.inactiveBackground, InactiveBackground::PaleOrange);
@@ -128,14 +217,14 @@ private slots:
 
         json["filePanels"] = QJsonObject{{"inactiveBackground", "theme"}};
         QVERIFY(put(config, QJsonDocument(json).toJson()));
-        auto oldDefault = store.load();
+        auto oldDefault = store.load().session;
         QCOMPARE(oldDefault.preferences.filePanels.inactiveBackground, InactiveBackground::PaleOrange);
         QVERIFY(store.savePreferences(oldDefault));
         auto saved = QJsonDocument::fromJson(contents(config)).object();
         QCOMPARE(saved["filePanels"].toObject()["inactiveBackground"].toString(), QString("paleOrange"));
         oldDefault.preferences.filePanels.inactiveBackground = InactiveBackground::MatchActive;
         QVERIFY(store.savePreferences(oldDefault));
-        QCOMPARE(store.load().preferences.filePanels.inactiveBackground, InactiveBackground::MatchActive);
+        QCOMPARE(store.load().session.preferences.filePanels.inactiveBackground, InactiveBackground::MatchActive);
 
         Session defaults;
         defaults.preferences.filePanels.showHiddenByDefault = true;
@@ -249,8 +338,8 @@ private slots:
             tabs->setCurrentIndex(1);
             choose("fileListTextColor", text);
             apply->click();
-            QVERIFY(!store.load().preferences.filePanels.activeColor);
-            QVERIFY(store.load().preferences.fileListFont.textColor == (text.rgb() & 0x00ffffffu));
+            QVERIFY(!store.load().session.preferences.filePanels.activeColor);
+            QVERIFY(store.load().session.preferences.fileListFont.textColor == (text.rgb() & 0x00ffffffu));
             tabs->setCurrentIndex(0);
             apply->click();
             dismiss->click();
@@ -279,7 +368,7 @@ private slots:
         QTRY_VERIFY(workspace.active() == Side::Left);
         verifyColors(left, right);
 
-        const auto persisted = store.load().preferences;
+        const auto persisted = store.load().session.preferences;
         QVERIFY(persisted.filePanels.activeColor == (active.rgb() & 0x00ffffffu));
         QVERIFY(persisted.filePanels.inactiveColor == (inactive.rgb() & 0x00ffffffu));
         QVERIFY(persisted.fileListFont.textColor == (text.rgb() & 0x00ffffffu));
@@ -361,7 +450,7 @@ private slots:
             apply->click();
             QCOMPARE(drawCell(*left), plain);
             QVERIFY(dialog->findChild<QLabel*>("settingsStatus")->text().contains("Could not save"));
-            QVERIFY(!store.load().preferences.filePanels.horizontalLines);
+            QVERIFY(!store.load().session.preferences.filePanels.horizontalLines);
             QVERIFY(rows->isChecked());
             rejectSave = false;
             apply->click();
@@ -437,7 +526,7 @@ private slots:
         action->trigger();
         QVERIFY(finished);
 
-        const auto applied = store.load().preferences;
+        const auto applied = store.load().session.preferences;
         QCOMPARE(applied.fileListFont.family, chosenFamily.toStdString());
         QVERIFY(applied.fileListFont.pointSize == 22);
         QCOMPARE(applied.fileListFont.style, FileListFontStyle::Italic);
@@ -500,17 +589,17 @@ private slots:
             tabs->setCurrentIndex(1);
             defaults->click();
             QVERIFY(dialog->isVisible());
-            QVERIFY(store.load().preferences.fileListFont == FileListFont{});
-            QVERIFY(store.load().recycleByDefault);
+            QVERIFY(store.load().session.preferences.fileListFont == FileListFont{});
+            QVERIFY(store.load().session.recycleByDefault);
             QCOMPARE(editor->text(), QString("relative-editor"));
 
             tabs->setCurrentIndex(2);
             apply->click();
             QVERIFY(status->text().contains("absolute path"));
-            QVERIFY(store.load().recycleByDefault);
+            QVERIFY(store.load().session.recycleByDefault);
             editor->clear();
             apply->click();
-            QVERIFY(!store.load().recycleByDefault);
+            QVERIFY(!store.load().session.recycleByDefault);
 
             tabs->setCurrentIndex(3);
             const auto keys = dialog->findChildren<QKeySequenceEdit*>();
@@ -523,12 +612,12 @@ private slots:
             QCOMPARE(view->shortcut(), QKeySequence(Qt::Key_F12));
             defaults->click();
             QCOMPARE(view->shortcut(), QKeySequence(Qt::Key_F3));
-            QVERIFY(store.load().preferences.shortcuts.empty());
+            QVERIFY(store.load().session.preferences.shortcuts.empty());
             cancel->click();
             QCOMPARE((*viewKey)->keySequence(), QKeySequence(Qt::Key_F11));
             QCOMPARE(view->shortcut(), QKeySequence(Qt::Key_F11));
-            QCOMPARE(store.load().preferences.shortcuts.at("View"), std::string("F11"));
-            QVERIFY(!store.load().recycleByDefault);
+            QCOMPARE(store.load().session.preferences.shortcuts.at("View"), std::string("F11"));
+            QVERIFY(!store.load().session.recycleByDefault);
 
             tabs->setCurrentIndex(0);
             stripe->setChecked(false);
@@ -538,7 +627,7 @@ private slots:
             cancel->click();
             QVERIFY(status->text().contains("Could not save"));
             QVERIFY(!stripe->isChecked() && !left->alternatingRowColors());
-            QVERIFY(!store.load().preferences.filePanels.alternatingRows);
+            QVERIFY(!store.load().session.preferences.filePanels.alternatingRows);
             rejectSave = false;
             cancel->click();
             QVERIFY(dialog->isVisible());
@@ -555,12 +644,12 @@ private slots:
         QVERIFY(!left->font().bold() && !left->font().italic());
         QVERIFY(left->alternatingRowColors());
         QVERIFY(!workspace.tab(Side::Right).view.showHidden);
-        const auto final = store.load();
+        const auto final = store.load().session;
         QVERIFY(final.preferences.fileListFont == FileListFont{});
         QVERIFY(!final.recycleByDefault);
         QVERIFY(final.preferences.filePanels == applied.filePanels);
         QVERIFY(store.save(window.session()));
-        QVERIFY(!store.load().panes[1].tabs[1].view.showHidden);
+        QVERIFY(!store.load().session.panes[1].tabs[1].view.showHidden);
     }
 };
 

@@ -50,7 +50,8 @@ QString copyTitle(bool moving, bool within) {
 bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
     QDialog dialog(parent);
     dialog.setObjectName("copyConfirmation");
-    const bool moving = plan.operation == app::Operation::Move;
+    auto* copying = std::get_if<app::CopyAction>(&plan.action);
+    const bool moving = !copying;
     dialog.setWindowTitle(copyTitle(moving, within));
     const auto em = dialog.fontMetrics().height();
     dialog.setMinimumWidth(33 * em);
@@ -85,7 +86,7 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
     layout->addWidget(items);
     auto* verify = new QCheckBox(QObject::tr("Verify copied files with SHA-256"));
     verify->setObjectName("verifyCopy");
-    verify->setChecked(plan.verify || !plan.source.local());
+    verify->setChecked(moving || copying->verify || !plan.source.local());
     verify->setEnabled(plan.source.local());
     verify->setToolTip(QObject::tr("Read back each staged file before publishing. Retry a digest mismatch up to %1 times.")
                            .arg(app::copyRetryLimit));
@@ -134,7 +135,9 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
             }
         }
         plan.destination = target;
-        plan.verify = verify->isChecked();
+        if (copying) {
+            copying->verify = verify->isChecked();
+        }
         dialog.accept();
     });
 
@@ -178,7 +181,7 @@ bool confirmArchive(QWidget* parent, app::CopyPlan& plan) {
             return;
         }
         plan.destination = domain::localPath(path.parent_path());
-        plan.archiveName = path.filename();
+        plan.action = app::CreateArchiveAction{path.filename()};
         dialog.accept();
     });
     destination->setFocus();

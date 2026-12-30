@@ -461,11 +461,11 @@ private slots:
             QVERIFY(store.save(window.session()));
         }
 
-        auto saved = store.load();
+        auto saved = store.load().session;
         QVERIFY(saved.recycleByDefault);
         saved.recycleByDefault = false;
         QVERIFY(store.save(saved));
-        QVERIFY(!store.load().recycleByDefault);
+        QVERIFY(!store.load().session.recycleByDefault);
         QCOMPARE(saved.panes[0].selected, std::size_t{1});
         QCOMPARE(saved.panes[0].tabs.size(), std::size_t{2});
         QVERIFY(saved.stacked && !saved.geometry.empty() && (saved.split < 0.49));
@@ -489,18 +489,18 @@ private slots:
         QCOMPARE(table->columnWidth(2), 123);
         QVERIFY(put(f.temp.filePath("settings/session.json"),
                     R"({"version":1,"left":{"widths":[40,123,160,60]}})"));
-        const auto legacy = store.load();
+        const auto legacy = store.load().session;
         QCOMPARE(legacy.panes[0].widths[1], 123);
         QCOMPARE(legacy.panes[0].widths.back(), 0);
 
         QVERIFY(put(f.temp.filePath("settings/session.json"), "{broken"));
-        auto clean = store.load();
+        auto clean = store.load().session;
         QVERIFY(clean.panes[0].tabs.empty() && (clean.hotlist.size() == 1));
         clean.setStart(left, f.b);
         QVERIFY(clean.panes[0].tabs[0].location == f.b);
         QVERIFY(put(f.temp.filePath("settings/session.json"),
                     R"({"version":1,"left":{"selected":10,"tabs":[{"path":"relative"}]}})"));
-        QVERIFY(store.load().panes[0].tabs.empty());
+        QVERIFY(store.load().session.panes[0].tabs.empty());
     }
 };
 

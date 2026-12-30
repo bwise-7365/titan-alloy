@@ -8,14 +8,16 @@
 \node[cls, text width=46mm] (main) at (6.2,0) {\textbf{MainWindow}\nodepart{two}\op{openFile, save, format}\\ \op{showPage()}\\ \op{showSuggestions()}};
 \node[iface] (dialogs) at (0,0) {\textbf{Dialogs}\nodepart{two}\op{filesToOpen, unsaved}\\ \op{confirm, error}};
 \node[cls] (settings) at (12.4,0) {\textbf{Settings}\nodepart{two}\op{preferences()}\\ \op{recentFiles()}};
+\node[cls] (recovery) at (12.4,2.9) {\textbf{Recovery}\nodepart{two}\op{write, finish}\\ \op{leftovers, adopt}};
 \node[cls, text width=46mm] (page) at (6.2,-3.9) {\textbf{DocumentPage}\nodepart{two}\op{check()}, \op{showResult()}\\ \op{whenTyped, complete}\\ \op{load, save, source}};
-\node[box, text width=42mm] (panels) at (0,-3.9) {\op{XPathPanel}\\ \op{XsltPanel}};
+\node[box, text width=42mm] (panels) at (0,-3.9) {\op{XPathPanel}\\ \op{XsltPanel}\\ \op{ReviewPanel}\\ \op{OutlinePanel}};
 \node[box, text width=42mm] (problems) at (12.4,-3.9) {\op{ProblemsModel}\\ \op{InsertPanel} \remark{(three)}};
-\node[cls, text width=46mm] (editor) at (6.2,-7.8) {\textbf{EditorWidget}\nodepart{two}\op{text()}, \op{apply(edit)}\\ \op{showProblems, showMatches}\\ \op{offer(words)}};
+\node[cls, text width=46mm] (editor) at (6.2,-7.8) {\textbf{EditorWidget}\nodepart{two}\op{text()}, \op{apply(edit)}\\ \op{setLocked(locked)}\\ \op{showProblems, showMatches}\\ \op{offer(words)}};
 \node[cls] (find) at (0,-7.8) {\textbf{FindBar}\nodepart{two}\op{next, previous}\\ \op{replace, replaceAll}\\ \remark{owned by} \op{MainWindow}};
 \node[muted, text width=42mm] (sci) at (12.4,-7.8) {\op{QsciScintilla}};
 \draw[uses] (main) -- (dialogs);
 \draw[uses] (main) -- (settings);
+\draw[owns] (main.north east) -- (recovery.west);
 \draw[owns] (main) -- node[lab, right=1pt, fill=none]{one for each tab} (page);
 \draw[owns] (main.south west) -- (panels.north);
 \draw[owns] (main.south east) -- (problems.north);

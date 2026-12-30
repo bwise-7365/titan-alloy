@@ -3,7 +3,9 @@
 #include <qxe/gui/SettingsDialog.hpp>
 #include <QCoreApplication>
 #include <QFileDialog>
+#include <QGuiApplication>
 #include <QMessageBox>
+#include <QPrintDialog>
 #include <QPushButton>
 
 namespace qxe::gui {
@@ -60,12 +62,46 @@ Dialogs::Unsaved Dialogs::unsaved(QWidget* parent, const QString& name) {
                                               : Unsaved::Cancel;
 }
 
+Dialogs::Unfinished Dialogs::unfinished(QWidget* parent, const QStringList& names) {
+    constexpr qsizetype most = 15;
+    auto list = names.mid(0, most).join(QLatin1Char('\n'));
+
+    if (names.size() > most) {
+        list += tr("\nand %1 more").arg(names.size() - most);
+    }
+
+    QMessageBox box(QMessageBox::Question, tr("QXE"),
+                    tr("QXE did not close properly. It has kept unsaved changes to:\n\n%1").arg(list),
+                    QMessageBox::NoButton, parent);
+    box.setTextFormat(Qt::PlainText);
+    const auto* restore = box.addButton(tr("Restore"), QMessageBox::AcceptRole);
+    const auto* discard = box.addButton(tr("Discard"), QMessageBox::DestructiveRole);
+    // Also for Escape. Nothing is lost by accident.
+    box.setEscapeButton(box.addButton(tr("Ask Later"), QMessageBox::RejectRole));
+    box.exec();
+    return (box.clickedButton() == restore)   ? Unfinished::Restore
+           : (box.clickedButton() == discard) ? Unfinished::Discard
+                                              : Unfinished::Later;
+}
+
 bool Dialogs::confirm(QWidget* parent, const QString& question, const QString& action) {
     QMessageBox box(QMessageBox::Question, tr("QXE"), question, QMessageBox::Cancel, parent);
     const auto* accept = box.addButton(action, QMessageBox::AcceptRole);
     box.setDefaultButton(QMessageBox::Cancel);
     box.exec();
     return box.clickedButton() == accept;
+}
+
+std::unique_ptr<QPrinter> Dialogs::printer(QWidget* parent) {
+    // This asks the default printer about itself, which may take a while.
+    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+    auto printer = std::make_unique<QPrinter>(QPrinter::HighResolution);
+    QGuiApplication::restoreOverrideCursor();
+    return (QPrintDialog(printer.get(), parent).exec() == QDialog::Accepted) ? std::move(printer) : nullptr;
+}
+
+base::Path Dialogs::pdf(QWidget* parent, const base::Path& suggested) {
+    return toPath(QFileDialog::getSaveFileName(parent, tr("Export as PDF"), toQt(suggested), tr("PDF files (*.pdf)")));
 }
 
 std::optional<Preferences> Dialogs::preferences(QWidget* parent, const Preferences& current) {

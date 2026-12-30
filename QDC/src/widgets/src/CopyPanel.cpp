@@ -154,7 +154,7 @@ std::optional<CopyPlan> CopyPanel::planDirectory() {
         return {};
     }
 
-    plan.operation = Operation::MakeDirectory;
+    plan.action = MakeDirectoryAction{};
     plan.items.push_back({{}, inputPath(name), {}});
     return plan;
 }
@@ -167,7 +167,7 @@ std::optional<CopyPlan> CopyPanel::planItems(Operation operation, bool within) {
         return {};
     }
 
-    plan->operation = operation;
+    plan->action = defaultAction(operation);
 
     if (!confirm(*plan, within)) {
         return {};
@@ -199,7 +199,7 @@ void CopyPanel::explainRefusal(Operation operation) {
 }
 
 bool CopyPanel::confirm(CopyPlan& plan, bool within) {
-    switch (plan.operation) {
+    switch (plan.operation()) {
     case Operation::Rename: return askNewName(plan);
     case Operation::Recycle:
     case Operation::Delete: return confirmRemoval(plan);
@@ -228,7 +228,7 @@ bool CopyPanel::askNewName(CopyPlan& plan) {
 bool CopyPanel::confirmRemoval(const CopyPlan& plan) {
     auto message = tr("Permanently delete %1 item(s) from %2, including the contents of selected directories?");
 
-    if (plan.operation == Operation::Recycle) {
+    if (plan.operation() == Operation::Recycle) {
         message = tr("Move %1 item(s) from %2 to the Trash?");
     }
 
@@ -238,7 +238,7 @@ bool CopyPanel::confirmRemoval(const CopyPlan& plan) {
         names.append(displayPath(item.name));
     }
 
-    QMessageBox question(QMessageBox::Question, operationText(plan.operation),
+    QMessageBox question(QMessageBox::Question, operationText(plan.operation()),
         message.arg(plan.items.size()).arg(displayPath(plan.source.path)),
         QMessageBox::Yes | QMessageBox::Cancel, window());
     question.setTextFormat(Qt::PlainText);
@@ -289,7 +289,7 @@ void CopyPanel::importFiles(const QList<QUrl>& urls, Side side,
 
     for (const auto& [parent, names] : sources) {
         CopyPlan plan{TabId{}, {parent}, destination, {}};
-        plan.external = true;
+        plan.action = CopyAction{.external = true};
         for (const auto& name : names) {
             plan.items.push_back({name, name, {}});
         }
@@ -307,7 +307,7 @@ void CopyPanel::importFiles(const QList<QUrl>& urls, Side side,
 void CopyPanel::submit(const CopyPlan& plan) {
     queue_.submit(plan);
 
-    if (plan.operation != Operation::MakeDirectory) {
+    if (plan.operation() != Operation::MakeDirectory) {
         workspace_.acceptCopy(plan);
     }
 

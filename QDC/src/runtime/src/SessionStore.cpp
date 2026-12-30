@@ -1,11 +1,14 @@
 #include <qdc/runtime/SessionStore.hpp>
+#include <QCoreApplication>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
 #include <algorithm>
 #include <charconv>
+#include <variant>
 
 using std::string;
 using std::vector;
@@ -15,23 +18,72 @@ namespace {
 constexpr int version = 1;
 constexpr int maxBytes = 4 * 1024 * 1024;
 
-QJsonObject read(const QString& path) {
+std::variant<QJsonObject, SettingsFault> read(const QString& path) {
     QFile file(path);
 
-    if (!file.open(QIODevice::ReadOnly) || (file.size() > maxBytes)) {
+    // There is no file before the first save. That is not a fault.
+    if (!file.exists()) {
+        return QJsonObject{};
+    }
+
+    if (!file.open(QIODevice::ReadOnly)) {
+        return SettingsFault::Unreadable;
+    }
+
+    if (file.size() > maxBytes) {
+        return SettingsFault::TooLarge;
+    }
+
+    const auto data = file.readAll();
+
+    if (file.error() != QFileDevice::NoError) {
+        return SettingsFault::Unreadable;
+    }
+
+    const auto document = QJsonDocument::fromJson(data);
+
+    if (!document.isObject()) {
+        return SettingsFault::Damaged;
+    }
+
+    if (document["version"].toInt() != version) {
+        return SettingsFault::OtherVersion;
+    }
+
+    return document.object();
+}
+
+// Rename a bad file, without replacing one that was set aside earlier. The
+// result is the new path, or empty if the file could not be renamed.
+QString setAside(const QString& path) {
+    const QFileInfo info(path);
+    const auto stem = info.dir().filePath(info.completeBaseName() + ".bad");
+    auto kept = stem + ".json";
+
+    for (int number = 2; QFileInfo::exists(kept); ++number) {
+        kept = QStringLiteral("%1-%2.json").arg(stem).arg(number);
+    }
+
+    if (!QFile::rename(path, kept)) {
         return {};
     }
 
-    auto object = QJsonDocument::fromJson(file.read(maxBytes)).object();
-    return object["version"].toInt() == version ? object : QJsonObject{};
+    return kept;
 }
 
-bool write(const QString& path, QJsonObject object) {
-    object["version"] = version;
-    const auto data = QJsonDocument(object).toJson(QJsonDocument::Indented);
-    QSaveFile file(path);
-    return (data.size() <= maxBytes) && file.open(QIODevice::WriteOnly)
-        && (file.write(data) == data.size()) && file.commit();
+QString translated(const char* source) {
+    return QCoreApplication::translate("SessionStore", source);
+}
+
+QString faultText(SettingsFault fault) {
+    switch (fault) {
+    case SettingsFault::Unreadable: return translated("The file could not be read.");
+    case SettingsFault::TooLarge: return translated("The file is too large.");
+    case SettingsFault::Damaged: return translated("The file is damaged.");
+    case SettingsFault::OtherVersion: return translated("The file is not from this version of QDC.");
+    }
+
+    return {};
 }
 
 std::optional<domain::Location> location(const QJsonValue& value) {
@@ -293,16 +345,70 @@ QJsonObject fileListFontJson(const app::FileListFont& font) {
 constexpr auto sides = std::array{"left", "right"};
 }
 
-// The files may be missing, damaged or edited by hand. Each bad value falls back
-// to its default, so that one mistake does not lose the rest.
-app::Session SessionStore::load() const {
-    app::Session session;
-    const auto preferences = read(directory_.filePath("preferences.json"));
+QString describe(const vector<SettingsProblem>& problems) {
+    QStringList parts;
+
+    for (const auto& problem : problems) {
+        auto part = QDir::toNativeSeparators(problem.file) + "\n" + faultText(problem.fault) + "\n";
+
+        if (problem.kept.isEmpty()) {
+            part += translated("It could not be renamed, so it was left as it is. "
+                               "QDC will not save these settings until it is restarted.");
+        }
+        else {
+            part += translated("Defaults are used instead. The file was kept as %1.")
+                .arg(QDir::toNativeSeparators(problem.kept));
+        }
+
+        parts.append(part);
+    }
+
+    return parts.join("\n\n");
+}
+
+QJsonObject SessionStore::readOrSetAside(const QString& name, vector<SettingsProblem>& problems) {
+    const auto path = directory_.filePath(name);
+    const auto result = read(path);
+
+    if (const auto* object = std::get_if<QJsonObject>(&result)) {
+        return *object;
+    }
+
+    const auto kept = setAside(path);
+
+    if (kept.isEmpty()) {
+        protected_.insert(name);
+    }
+
+    problems.push_back({path, kept, std::get<SettingsFault>(result)});
+    return {};
+}
+
+bool SessionStore::write(const QString& name, QJsonObject object) const {
+    if (protected_.contains(name) || !directory_.mkpath(".")) {
+        return false;
+    }
+
+    object["version"] = version;
+    const auto data = QJsonDocument(object).toJson(QJsonDocument::Indented);
+    QSaveFile file(directory_.filePath(name));
+    return (data.size() <= maxBytes) && file.open(QIODevice::WriteOnly)
+        && (file.write(data) == data.size()) && file.commit();
+}
+
+// The files may be edited by hand. In a file that can be used, each bad value
+// falls back to its default, so that one mistake does not lose the rest.
+LoadedSession SessionStore::load() {
+    LoadedSession loaded;
+    auto& session = loaded.session;
+    protected_.clear();
+
+    const auto preferences = readOrSetAside("preferences.json", loaded.problems);
     session.preferences = readOptions(preferences);
     session.recycleByDefault = preferences["recycleByDefault"].toBool(true);
     session.hotlist = readHotlist(preferences["hotlist"].toArray());
 
-    const auto saved = read(directory_.filePath("session.json"));
+    const auto saved = readOrSetAside("session.json", loaded.problems);
     session.active = saved["active"].toString() == "right" ? app::Side::Right : app::Side::Left;
     session.stacked = saved["stacked"].toBool();
     session.split = readSplit(saved["split"]);
@@ -315,14 +421,10 @@ app::Session SessionStore::load() const {
         session.panes[i] = readPane(saved[sides[i]].toObject(), showHidden);
     }
 
-    return session;
+    return loaded;
 }
 
 bool SessionStore::save(const app::Session& session) const {
-    if (!directory_.mkpath(".")) {
-        return false;
-    }
-
     QJsonObject saved;
     saved["active"] = session.active == app::Side::Right ? "right" : "left";
     saved["geometry"] = QString::fromLatin1(QByteArray::fromStdString(session.geometry).toBase64());
@@ -342,14 +444,13 @@ bool SessionStore::save(const app::Session& session) const {
         saved[sides[i]] = QJsonObject{{"selected", int(pane.selected)}, {"tabs", tabs}, {"widths", widths}};
     }
 
-    return write(directory_.filePath("session.json"), saved) && savePreferences(session);
+    // Try both, so that a problem with one file does not lose the other.
+    const bool sessionSaved = write("session.json", saved);
+    const bool preferencesSaved = savePreferences(session);
+    return sessionSaved && preferencesSaved;
 }
 
 bool SessionStore::savePreferences(const app::Session& session) const {
-    if (!directory_.mkpath(".")) {
-        return false;
-    }
-
     QJsonArray hotlist;
 
     for (const auto& item : session.hotlist) {
@@ -382,6 +483,6 @@ bool SessionStore::savePreferences(const app::Session& session) const {
         preferences["externalEditor"] = QDir(options.externalEditor).path();
     }
 
-    return write(directory_.filePath("preferences.json"), preferences);
+    return write("preferences.json", preferences);
 }
 } // namespace qdc::runtime

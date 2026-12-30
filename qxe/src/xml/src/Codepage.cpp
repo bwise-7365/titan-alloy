@@ -1,5 +1,7 @@
 #include "Codepage.hpp"
+#include <algorithm>
 #include <limits>
+#include <map>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -7,30 +9,49 @@
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <algorithm>
-#include <map>
 #else
 #include <iconv.h>
 #include <cerrno>
 #endif
 
 namespace qxe::xml::system {
-#ifdef _WIN32
 namespace {
-UINT codePage(std::string name) {
-    static const std::map<std::string, UINT, std::less<>> pages{
-        {"WINDOWS-1250", 1250}, {"WINDOWS-1251", 1251}, {"WINDOWS-1252", 1252}, {"WINDOWS-1253", 1253},
-        {"WINDOWS-1254", 1254}, {"WINDOWS-1255", 1255}, {"WINDOWS-1256", 1256}, {"WINDOWS-1257", 1257},
-        {"WINDOWS-1258", 1258}, {"WINDOWS-874", 874},   {"WINDOWS-31J", 932},   {"SHIFT_JIS", 932},
-        {"SHIFT-JIS", 932},     {"GBK", 936},           {"GB2312", 936},        {"GB18030", 54936},
-        {"BIG5", 950},          {"EUC-JP", 20932},      {"EUC-KR", 949},        {"KS_C_5601-1987", 949},
-        {"KOI8-R", 20866},      {"KOI8-U", 21866},      {"IBM437", 437},        {"IBM850", 850},
-        {"IBM852", 852},        {"IBM866", 866},        {"MACINTOSH", 10000},
+struct Known {
+    unsigned int page;
+    const char* iconv;
+};
+
+// The same names on every system. iconv alone would also take names such as
+// "X//IGNORE", which drops characters, and reads some of these differently.
+const Known* find(std::string name) {
+    static const std::map<std::string, Known, std::less<>> all{
+        {"WINDOWS-1250", {1250, "CP1250"}}, {"WINDOWS-1251", {1251, "CP1251"}},
+        {"WINDOWS-1252", {1252, "CP1252"}}, {"WINDOWS-1253", {1253, "CP1253"}},
+        {"WINDOWS-1254", {1254, "CP1254"}}, {"WINDOWS-1255", {1255, "CP1255"}},
+        {"WINDOWS-1256", {1256, "CP1256"}}, {"WINDOWS-1257", {1257, "CP1257"}},
+        {"WINDOWS-1258", {1258, "CP1258"}}, {"WINDOWS-874", {874, "CP874"}},
+        {"WINDOWS-31J", {932, "CP932"}},    {"SHIFT_JIS", {932, "CP932"}},
+        {"SHIFT-JIS", {932, "CP932"}},      {"GBK", {936, "GBK"}},
+        {"GB2312", {936, "GBK"}},           {"GB18030", {54936, "GB18030"}},
+        {"BIG5", {950, "BIG5"}},            {"EUC-JP", {20932, "EUC-JP"}},
+        {"EUC-KR", {949, "CP949"}},         {"KS_C_5601-1987", {949, "CP949"}},
+        {"KOI8-R", {20866, "KOI8-R"}},      {"KOI8-U", {21866, "KOI8-U"}},
+        {"IBM437", {437, "CP437"}},         {"IBM850", {850, "CP850"}},
+        {"IBM852", {852, "CP852"}},         {"IBM866", {866, "CP866"}},
+        {"MACINTOSH", {10000, "MACINTOSH"}},
     };
     std::ranges::transform(name, name.begin(),
                            [](char ch) { return ((ch >= 'a') && (ch <= 'z')) ? char(ch - 'a' + 'A') : ch; });
-    const auto found = pages.find(name);
-    return ((found != pages.end()) && IsValidCodePage(found->second)) ? found->second : 0;
+    const auto found = all.find(name);
+    return (found != all.end()) ? &found->second : nullptr;
+}
+}
+
+#ifdef _WIN32
+namespace {
+UINT codePage(const std::string& name) {
+    const auto* found = find(name);
+    return (found && IsValidCodePage(found->page)) ? found->page : 0;
 }
 
 constexpr auto longest = std::size_t(std::numeric_limits<int>::max() / 4);
@@ -138,15 +159,17 @@ std::optional<std::string> convert(std::string_view bytes, const char* from, con
 }
 
 bool supports(const std::string& name) {
-    return convert("", name.c_str(), "UTF-8").has_value();
+    return toUtf8("", name).has_value();
 }
 
 std::optional<std::string> toUtf8(std::string_view bytes, const std::string& name) {
-    return convert(bytes, name.c_str(), "UTF-8");
+    const auto* found = find(name);
+    return found ? convert(bytes, found->iconv, "UTF-8") : std::nullopt;
 }
 
 std::optional<std::string> fromUtf8(std::string_view text, const std::string& name) {
-    return convert(text, "UTF-8", name.c_str());
+    const auto* found = find(name);
+    return found ? convert(text, "UTF-8", found->iconv) : std::nullopt;
 }
 #endif
 } // namespace qxe::xml::system

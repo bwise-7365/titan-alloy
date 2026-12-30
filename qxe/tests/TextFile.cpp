@@ -1,5 +1,6 @@
 #include "TempDir.hpp"
 #include <qxe/app/Check.hpp>
+#include <qxe/app/Draft.hpp>
 #include <qxe/app/TextFile.hpp>
 #include <qxe/xml/Validate.hpp>
 
@@ -40,7 +41,7 @@ TEST(TextFile, RoundTripsEveryKindOfEncoding) {
              Case{"windows-1252", "\x80", "\xe2\x82\xac"},
              Case{"windows-1251", "\xcf", "\xd0\x9f"},
              Case{"KOI8-R", "\xf0", "\xd0\x9f"},
-             Case{"Shift_JIS", "\x93\xfa", "\xe6\x97\xa5"},
+             Case{"Shift_JIS", "\x93\xfa\\~", "\xe6\x97\xa5\\~"},
              Case{"GB18030", "\xc8\xd5", "\xe6\x97\xa5"},
          }) {
         const auto start = declaration(each.encoding) + "\r\n<a>";
@@ -150,4 +151,27 @@ TEST(Check, StopsBetweenSteps) {
     app::CheckOptions options;
     options.grammars = {"missing.xsd"};
     EXPECT_TRUE(app::check({"<a/>", {}}, options, stop.get_token()).empty());
+}
+
+TEST(Draft, KeepsEverything) {
+    const TempDir dir;
+    const auto draft = dir.path() / "1.draft";
+    app::TextFile file{base::pathFromUtf8("C:/a b\n\xc3\xa9.xml"), "<a>\r\n\xc3\xa9</a>\n", {"UTF-16", true, true}, {}};
+    file.time = std::filesystem::last_write_time(dir.write("x", ""));
+    ASSERT_FALSE(app::writeDraft(draft, file));
+    const auto read = app::readDraft(draft);
+    ASSERT_TRUE(read) << read.error();
+    EXPECT_EQ(read->path, file.path);
+    EXPECT_EQ(read->text, file.text);
+    EXPECT_EQ(read->encoding, file.encoding);
+    EXPECT_EQ(read->time, file.time);
+
+    const auto bytes = *base::readFile(draft);
+
+    for (std::size_t size = 0; size < bytes.size(); ++size) {
+        EXPECT_FALSE(app::readDraft(dir.write("cut", bytes.substr(0, size)))) << size;
+    }
+
+    EXPECT_FALSE(app::readDraft(dir.write("cut", "QXE-draft-1 0 0 0 -1 9 9\nabc")));
+    EXPECT_FALSE(app::readDraft(dir.path() / "none"));
 }

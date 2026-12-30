@@ -111,13 +111,13 @@ private slots:
         session.preferences.commandHistory = {"sample command"};
         session.preferences.shortcuts["View"] = "F11";
         QVERIFY(store.save(session));
-        auto options = store.load().preferences;
+        auto options = store.load().session.preferences;
         QVERIFY(options.preferExternalEditor && (options.externalEditor == session.preferences.externalEditor));
         QCOMPARE(options.shortcuts.at("View"), string("F11"));
         QVERIFY(options.commandHistory.empty());
         session.preferences.rememberCommands = true;
         QVERIFY(store.save(session));
-        options = store.load().preferences;
+        options = store.load().session.preferences;
         QVERIFY(options.rememberCommands);
         QCOMPARE(options.commandHistory.front(), string("sample command"));
     }

@@ -30,6 +30,8 @@ public:
     [[nodiscard]] QString name() const;
     // The text as it is now.
     [[nodiscard]] xml::Source source() const;
+    // The same, with all that is known about its file.
+    [[nodiscard]] app::TextFile snapshot() const;
     [[nodiscard]] bool isModified() const;
     // Never saved, and nothing in it to lose.
     [[nodiscard]] bool isBlank() const;
@@ -37,6 +39,8 @@ public:
 
     void setPreferences(const Preferences& preferences, bool dark);
     void load(app::TextFile file);
+    // The file has unsaved changes. The other text is what is on disk.
+    void restore(app::TextFile file, const std::string& saved);
     // Keeps the document as it was if saving fails.
     std::optional<base::Error> save(const base::Path& path);
     std::optional<base::Error> format();

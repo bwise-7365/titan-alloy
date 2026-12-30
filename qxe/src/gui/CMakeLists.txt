@@ -5,7 +5,9 @@ add_library(qxe_gui STATIC
     src/FindBar.cpp include/qxe/gui/FindBar.hpp
     src/InsertPanel.cpp include/qxe/gui/InsertPanel.hpp
     src/MainWindow.cpp include/qxe/gui/MainWindow.hpp
+    src/OutlinePanel.cpp include/qxe/gui/OutlinePanel.hpp
     src/ProblemsModel.cpp include/qxe/gui/ProblemsModel.hpp
+    src/Recovery.cpp include/qxe/gui/Recovery.hpp
     src/ReviewPanel.cpp include/qxe/gui/ReviewPanel.hpp
     src/Settings.cpp include/qxe/gui/Settings.hpp
     src/SettingsDialog.cpp include/qxe/gui/SettingsDialog.hpp
@@ -14,7 +16,7 @@ add_library(qxe_gui STATIC
     include/qxe/gui/Background.hpp include/qxe/gui/Convert.hpp)
 set_target_properties(qxe_gui PROPERTIES AUTOMOC ON)
 target_include_directories(qxe_gui PUBLIC include)
-target_link_libraries(qxe_gui PUBLIC Qt6::Widgets qxe_app qxe_text PRIVATE qxe_qscintilla)
+target_link_libraries(qxe_gui PUBLIC Qt6::Widgets Qt6::PrintSupport qxe_app qxe_text PRIVATE qxe_qscintilla)
 qxe_warnings(qxe_gui)
 
 qt_add_executable(qxe WIN32 main.cpp)

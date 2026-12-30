@@ -6,6 +6,7 @@
 #include <qxe/gui/FindBar.hpp>
 #include <qxe/gui/InsertPanel.hpp>
 #include <qxe/gui/MainWindow.hpp>
+#include <qxe/gui/OutlinePanel.hpp>
 #include <qxe/gui/ProblemsModel.hpp>
 #include <qxe/gui/ReviewPanel.hpp>
 #include <qxe/gui/SettingsDialog.hpp>
@@ -22,7 +23,9 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMimeData>
+#include <QPdfWriter>
 #include <QPlainTextEdit>
+#include <QTreeView>
 #include <QTreeWidget>
 #include <QUrl>
 
@@ -43,10 +46,17 @@ public:
         ++unsavedCount;
         return onUnsaved;
     }
+    Unfinished unfinished(QWidget*, const QStringList& names) override {
+        unfinishedNames = names;
+        return onUnfinished;
+    }
     bool confirm(QWidget*, const QString& question, const QString&) override {
         asked = question;
         return agree;
     }
+    // No test may wait for whatever printer there is, or use its paper.
+    std::unique_ptr<QPrinter> printer(QWidget*) override { return {}; }
+    base::Path pdf(QWidget*, const base::Path&) override { return printTo; }
     std::optional<gui::Preferences> preferences(QWidget*, const gui::Preferences&) override { return chosen; }
     void error(QWidget*, const QString& message) override { lastError = message; }
 
@@ -54,8 +64,11 @@ public:
     base::Path schema;
     base::Path sheet;
     base::Path dtdFile;
+    base::Path printTo;
     Unsaved onUnsaved = Unsaved::Cancel;
     std::optional<gui::Preferences> chosen;
+    Unfinished onUnfinished = Unfinished::Later;
+    QStringList unfinishedNames;
     bool agree = false;
     int unsavedCount = 0;
     QString asked;
@@ -634,6 +647,19 @@ TEST_F(Window, GoesThroughStyleRemarks) {
     EXPECT_TRUE(review.status().contains("none.xml"));
 }
 
+// This used to crash in QScintilla.
+TEST_F(Window, OffersNamesOffTheScreen) {
+    window.move(-20000, -20000);
+    auto& editor = window.page().editor();
+    editor.load("<book><para/></book>");
+    settle();
+    editor.select({6, 6});
+    window.page().complete();
+    editor.apply({{6, 6}, "<", {7, 7}});
+    window.page().complete();
+    EXPECT_TRUE(editor.isOffering());
+}
+
 TEST_F(Window, LocksTags) {
     auto& editor = window.page().editor();
     auto* area = editor.findChild<QAbstractScrollArea*>();
@@ -747,6 +773,218 @@ TEST_F(Window, ConvertsDtds) {
     answers.dtdFile = dir.write("bad.dtd", "<!ELEMENT");
     convert();
     EXPECT_TRUE(answers.lastError.contains("bad.dtd"));
+}
+
+TEST_F(Window, RecoversUnsavedTextAfterACrash) {
+    const auto path = dir.write("a.xml", "<?xml version='1.0' encoding='ISO-8859-1'?>\r\n<a>\xe9</a>");
+    const std::string changed = "<?xml version='1.0' encoding='ISO-8859-1'?>\r\n<b>\xc3\xa9</b>";
+    auto drafts = [this] {
+        int count = 0;
+        std::error_code error;
+
+        for (const auto& each : std::filesystem::recursive_directory_iterator(dir.path() / "recovery", error)) {
+            count += each.path().extension() == ".draft";
+        }
+
+        return count;
+    };
+    auto crash = [&](bool save) {
+        auto other = std::make_unique<gui::MainWindow>(answers, settings);
+        other->openFile(path);
+        other->page().editor().replaceAll(changed);
+        other->newDocument();
+        other->page().editor().replaceAll("<new/>");
+        other->newDocument();
+        other->recovery().write();
+        finish(other->recovery());
+
+        if (save) {
+            EXPECT_EQ(drafts(), 2);
+            // It is still running, so its drafts are not for the taking.
+            window.recover();
+            EXPECT_TRUE(answers.unfinishedNames.isEmpty());
+        }
+        // Destroyed without being closed.
+    };
+
+    crash(true);
+    EXPECT_EQ(drafts(), 2);
+    answers.onUnfinished = gui::Dialogs::Unfinished::Later;
+    window.recover();
+    EXPECT_EQ(answers.unfinishedNames, QStringList({gui::toQt(path), "Untitled"}));
+    EXPECT_EQ(drafts(), 2);
+    EXPECT_EQ(window.pageCount(), 1);
+
+    answers.onUnfinished = gui::Dialogs::Unfinished::Restore;
+    settings.setTagsLocked(true);
+    window.recover();
+    ASSERT_EQ(window.pageCount(), 2);
+    EXPECT_EQ(text(), "<new/>");
+    EXPECT_TRUE(window.page().path().empty());
+    EXPECT_TRUE(window.page().isModified());
+    // Protected at once, and not offered twice.
+    EXPECT_EQ(drafts(), 2);
+    answers.unfinishedNames.clear();
+    window.recover();
+    EXPECT_TRUE(answers.unfinishedNames.isEmpty());
+
+    window.openFile(path);
+    EXPECT_EQ(window.pageCount(), 2);
+    EXPECT_EQ(text(), changed);
+    EXPECT_EQ(window.page().encoding().name, "ISO-8859-1");
+    window.page().editor().undo();
+    EXPECT_FALSE(window.page().isModified());
+    window.page().editor().redo();
+    ASSERT_TRUE(window.save());
+    EXPECT_EQ(*base::readFile(path), "<?xml version='1.0' encoding='ISO-8859-1'?>\r\n<b>\xe9</b>");
+    EXPECT_EQ(drafts(), 1);
+
+    settings.setTagsLocked(false);
+    // This time the first file has nothing new. The answer is to throw away the rest.
+    crash(false);
+    answers.onUnfinished = gui::Dialogs::Unfinished::Discard;
+    window.recover();
+    EXPECT_EQ(answers.unfinishedNames, QStringList("Untitled"));
+    EXPECT_EQ(drafts(), 1);
+
+    answers.onUnsaved = Unsaved::Discard;
+    EXPECT_TRUE(window.close());
+    EXPECT_EQ(drafts(), 0);
+}
+
+TEST_F(Window, RemovesDraftsThatAreNotNeeded) {
+    auto drafts = [this] {
+        window.recovery().write();
+        finish(window.recovery());
+        int count = 0;
+        std::error_code error;
+
+        for (const auto& each : std::filesystem::recursive_directory_iterator(dir.path() / "recovery", error)) {
+            count += each.path().extension() == ".draft";
+        }
+
+        return count;
+    };
+    EXPECT_EQ(drafts(), 0);
+    EXPECT_FALSE(std::filesystem::exists(dir.path() / "recovery"));
+    window.page().editor().replaceAll("<a/>");
+    EXPECT_EQ(drafts(), 1);
+    window.page().editor().undo();
+    EXPECT_EQ(drafts(), 0);
+    window.page().editor().redo();
+    EXPECT_EQ(drafts(), 1);
+
+    // Closed while a draft is being written.
+    window.page().editor().replaceAll("<a>" + std::string(3'000'000, 'x') + "</a>");
+    window.recovery().write();
+    answers.onUnsaved = Unsaved::Discard;
+    ASSERT_TRUE(window.closePage(0));
+    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    finish(window.recovery());
+    EXPECT_EQ(drafts(), 0);
+}
+
+TEST_F(Window, ShowsTheOutline) {
+    auto& outline = window.outline();
+    auto& view = outline.view();
+    const auto& model = *view.model();
+    auto& editor = window.page().editor();
+    auto current = [&] {
+        // The editor reports a move when it next draws itself.
+        QApplication::processEvents();
+        return view.currentIndex().data().toString();
+    };
+    editor.load("<r><s id='1'><p>one</p></s><s id='2'><p>two</p></s></r>");
+    finish(outline);
+    const auto root = model.index(0, 0);
+    ASSERT_EQ(model.rowCount(root), 2);
+    EXPECT_TRUE(view.isExpanded(root));
+    EXPECT_EQ(current(), "r");
+
+    // The innermost one in view.
+    editor.select({18, 18});
+    EXPECT_EQ(current(), "s  1");
+    const auto second = model.index(1, 0, root);
+    view.expand(second);
+    outline.goTo(model.index(0, 0, second));
+    EXPECT_EQ(editor.selection().from, text().find("<p>two"));
+    EXPECT_EQ(current(), "p  two");
+
+    // What is unfolded stays so when elements appear before it.
+    editor.apply({{3, 3}, "<s id='0'/>", {3, 3}});
+    // The places are old now, so this does nothing.
+    outline.goTo(model.index(0, 0));
+    EXPECT_EQ(editor.selection().from, 3U);
+    finish(outline);
+    EXPECT_EQ(current(), "s  0");
+    EXPECT_FALSE(view.isExpanded(model.index(1, 0, model.index(0, 0))));
+    EXPECT_TRUE(view.isExpanded(model.index(2, 0, model.index(0, 0))));
+    editor.apply({{3, 3}, " ", {3, 3}});
+    finish(outline);
+    EXPECT_TRUE(view.isExpanded(model.index(2, 0, model.index(0, 0))));
+
+    // Also while another tab is in front.
+    auto& first = window.page();
+    window.newDocument();
+    finish(outline);
+    EXPECT_EQ(model.rowCount(), 0);
+    EXPECT_TRUE(window.closePage(1));
+    EXPECT_EQ(&window.page(), &first);
+    EXPECT_TRUE(view.isExpanded(model.index(2, 0, model.index(0, 0))));
+    finish(outline);
+    EXPECT_TRUE(view.isExpanded(model.index(2, 0, model.index(0, 0))));
+}
+
+TEST_F(Window, Prints) {
+    std::string lines = "<a>\n";
+
+    for (int i = 0; i < 200; ++i) {
+        lines += "<b>1</b>\n";
+    }
+
+    // Nothing to print, and then a user who thinks better of it.
+    answers.printTo = dir.path() / "a.pdf";
+    window.exportPdf();
+    EXPECT_FALSE(std::filesystem::exists(answers.printTo));
+    auto dark = settings.preferences();
+    dark.theme = gui::Theme::Dark;
+    answers.chosen = dark;
+    window.changeSettings();
+    auto& editor = window.page().editor();
+    editor.load(lines + "</a>");
+    const auto paper = editor.paper();
+    const auto file = std::exchange(answers.printTo, {});
+    window.exportPdf();
+    EXPECT_FALSE(std::filesystem::exists(file));
+    EXPECT_TRUE(answers.lastError.isEmpty());
+
+    answers.printTo = file;
+    window.exportPdf();
+    EXPECT_TRUE(answers.lastError.isEmpty());
+    EXPECT_EQ(editor.paper(), paper);
+    EXPECT_FALSE(editor.isModified());
+    const auto pdf = *base::readFile(file);
+    EXPECT_TRUE(pdf.starts_with("%PDF"));
+    int pages = 0;
+
+    for (auto at = pdf.find("/Type /Page\n"); at != pdf.npos; at = pdf.find("/Type /Page\n", at + 1)) {
+        ++pages;
+    }
+
+    EXPECT_GE(pages, 2);
+    EXPECT_LE(pages, 5);
+
+    // Only some of them, and then one that does not exist.
+    const auto some = dir.path() / "some.pdf";
+    QPdfWriter one(gui::toQt(some));
+    EXPECT_TRUE(editor.print(one, "a", 2, 2));
+    EXPECT_LT(std::filesystem::file_size(some), pdf.size());
+    QPdfWriter none(gui::toQt(some));
+    EXPECT_FALSE(editor.print(none, "a", 99, 99));
+
+    answers.printTo = dir.path() / "none" / "a.pdf";
+    window.exportPdf();
+    EXPECT_TRUE(answers.lastError.contains("could not be printed"));
 }
 
 int main(int argc, char** argv) {

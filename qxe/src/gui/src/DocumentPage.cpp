@@ -63,6 +63,14 @@ void DocumentPage::load(app::TextFile file) {
     emit stateChanged();
 }
 
+void DocumentPage::restore(app::TextFile file, const std::string& saved) {
+    file_ = std::move(file);
+    editor_->load(saved, file_.text);
+    file_.text = {};
+    check();
+    emit stateChanged();
+}
+
 std::optional<base::Error> DocumentPage::save(const base::Path& path) {
     const bool moved = path != file_.path;
     app::TextFile saved{path, editor_->text(), file_.encoding, {}};
@@ -106,6 +114,10 @@ void DocumentPage::setCheckOptions(app::CheckOptions options) {
 
 xml::Source DocumentPage::source() const {
     return {editor_->text(), file_.path, true};
+}
+
+app::TextFile DocumentPage::snapshot() const {
+    return {file_.path, editor_->text(), file_.encoding, file_.time};
 }
 
 void DocumentPage::check() {

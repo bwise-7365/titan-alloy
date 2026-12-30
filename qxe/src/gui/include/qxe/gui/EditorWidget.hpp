@@ -12,6 +12,8 @@
 
 class QContextMenuEvent;
 class QKeyEvent;
+class QPagedPaintDevice;
+class QPainter;
 class QsciScintilla;
 
 namespace qxe::gui {
@@ -35,6 +37,8 @@ public:
     [[nodiscard]] std::string text() const;
     // Starts afresh: nothing to undo, and not modified.
     void load(const std::string& text);
+    // Starts with changes to a saved text, which undo takes back.
+    void load(const std::string& saved, const std::string& changed);
     // An edit that one undo takes back. False if it would change locked tags.
     bool replaceAll(const std::string& text);
 
@@ -70,6 +74,11 @@ public:
     // How many places have such a box.
     [[nodiscard]] int shownMatches() const;
 
+    // Prints the text as it is in view, but always on white, with the title and
+    // the page number above it. The last page may be 0, for all of them. False
+    // if the device fails or there is nothing on these pages.
+    bool print(QPagedPaintDevice& device, const QString& title, int first = 1, int last = 0);
+
     // How deeply a line (from 1) is nested for folding.
     [[nodiscard]] int foldDepth(long line) const;
 
@@ -101,7 +110,10 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    void followLineEnds(const std::string& text);
+    void put(const std::string& text);
     void fitLineNumbers();
+    bool printPages(QPainter& painter, QPagedPaintDevice& device, const QString& title, int first, int last);
     void showTags();
 
     // While the tags are locked. The first two return true if the event needs
@@ -115,6 +127,8 @@ private:
     void showMenu(const QContextMenuEvent& event);
 
     QsciScintilla* editor_;
+    Preferences preferences_;
+    bool dark_ = false;
     TagView tagView_ = TagView::Everything;
     bool locked_ = false;
 };

@@ -2,11 +2,13 @@
 
 A personal XML editor written in C++20 with Qt 6 Widgets, plus a command-line program, `qxe-cli`, built on the same lower layers. Inspired by [XML Copy Editor](https://sourceforge.net/projects/xml-copy-editor/); see [NOTICE](NOTICE).
 
-Both work. Packaging is still to come.
+Both work.
 
 ## Editor
 
 Files open in tabs with highlighting and folding, and can be dropped on the window or named on the command line. Shortly after each change, a background check updates the list of problems; double-click one to go to it. The XML menu adds validation against a chosen schema, or the one that the document names, for that tab. It also re-indents the document, as `qxe-cli format` does.
+
+The outline on the left shows the elements as a tree, each with its `id`, `name` or `key`, or else the beginning of its text. Click one to go to it. It also marks where the cursor is, and it works for text that is not well-formed. View hides it, like every panel.
 
 The panels on the right follow the cursor. They list the elements that may go inside the current element, those that may follow it, and the entities, as XML Copy Editor does. The names come from the schema in use or, without one, from the document so far. Double-click a name, or press Ctrl+I, Ctrl+Shift+I or Ctrl+E and type part of it. A new element gets its required attributes, and goes around the selected text if there is any. The lists show everything that the schema allows somewhere in the element, not only at that point in the order.
 
@@ -23,6 +25,10 @@ XML > Lock Tags (Ctrl+L) protects all markup: tags, comments, CDATA sections and
 XML > Convert DTD to Schema writes an XML Schema that accepts the same documents. A schema file covers one namespace, so a DTD with attributes such as `xml:lang` gives a second file beside the first. A schema cannot declare entities. The first file starts with a comment about anything that was lost. If the DTD uses a prefix without saying what it stands for, use `qxe-cli dtd2xsd` with `--ns`.
 
 Edit > Settings has the theme (light, dark or the system's), font, indentation, line wrapping, and switches for the help while typing. These are kept with the recent files and window layout in `QXE/QXE.ini`, under `%APPDATA%` on Windows and `~/.config` on Linux.
+
+Ctrl+P prints the document as it is in view, with hidden tags left out, but always on white. File > Export as PDF writes the same pages to a file without needing a printer.
+
+While a document has unsaved changes, QXE writes a draft of it every few seconds, in a `recovery` folder beside `QXE.ini`. If QXE or the computer stops unexpectedly, the next start offers to restore the changes. Undo then goes back to the version on disk. The drafts are plain text, and are deleted when the document is saved or closed.
 
 A file is saved in the encoding that it declares, with its byte order mark and line ends as they were. Saving fails, leaving the file alone, if that encoding lacks a character in the text.
 
@@ -57,9 +63,24 @@ Select the `qxe` or `qxe-cli` target to run. Programs and the DLLs they need are
 
 Any Qt 6 from 6.8 on will do. CMake looks under `C:\Qt\6.*\mingw_64`, newest first. Set `CMAKE_PREFIX_PATH` or `Qt6_DIR` to use another kit. The first configure of each build directory downloads the other libraries as pinned, checksummed source archives and compiles them. Versions are in [cmake/Dependencies.cmake](cmake/Dependencies.cmake).
 
+## Packaging
+
+Build the `package` target, in CLion or with `cmake --build cmake-build-release --target package`. It makes `QXE-<version>-win64.zip` in the build directory, with a checksum beside it. Unpack that anywhere and run `qxe.exe`; nothing has to be installed. It holds Qt, the compiler's DLLs, the dictionary, the rule file and the licences. `cmake --install cmake-build-release --prefix <folder>` puts the same files into a folder.
+
+A package that you give to others falls under GPL-3.0, because of QScintilla. They must be able to get the source code too.
+
 ## Linux
 
-Not built there yet. It should need CMake 3.28+, a C++20 compiler with `std::format` (GCC 13+), and Qt 6.8+ development packages.
+Not built there yet. It should need CMake 3.28+, a C++20 compiler with `std::format` (GCC 13+), and Qt 6.8+ development packages. Debian 13 and Ubuntu 26.04 have a new enough Qt; Ubuntu 24.04 does not. On those two, this should be enough:
+
+```sh
+sudo apt install build-essential cmake ninja-build qt6-base-dev
+cmake -S . -B cmake-build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build cmake-build-linux
+ctest --test-dir cmake-build-linux --output-on-failure -j 8
+```
+
+The `package` target makes a `.tar.gz` there, which uses the Qt of the system.
 
 ## Layers
 

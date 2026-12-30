@@ -14,6 +14,7 @@
 #include <QCommandLineParser>
 #include <QDir>
 #include <QIcon>
+#include <QMessageBox>
 #include <QStandardPaths>
 
 int main(int argc, char** argv) {
@@ -41,7 +42,11 @@ int main(int argc, char** argv) {
 
     const auto config = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
     qdc::runtime::SessionStore store{QDir(config)};
-    auto session = config.isEmpty() ? qdc::app::Session{} : store.load();
+    qdc::runtime::LoadedSession loaded;
+    if (!config.isEmpty()) {
+        loaded = store.load();
+    }
+    auto& session = loaded.session;
     auto start = [&](qdc::app::Side side, const QString& option) {
         std::optional<qdc::domain::Location> path;
         if (parser.isSet(option)) {
@@ -72,5 +77,12 @@ int main(int argc, char** argv) {
         }
     });
     window.show();
+    if (!loaded.problems.empty()) {
+        auto* warning = new QMessageBox(QMessageBox::Warning, QObject::tr("Settings not loaded"),
+                                        qdc::runtime::describe(loaded.problems), QMessageBox::Ok, &window);
+        warning->setTextFormat(Qt::PlainText);
+        warning->setAttribute(Qt::WA_DeleteOnClose);
+        warning->open();
+    }
     return application.exec();
 }

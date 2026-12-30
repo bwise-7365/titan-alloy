@@ -44,6 +44,8 @@ foreach(layer IN ITEMS base xml text app cli gui)
     add_subdirectory(src/${layer})
 endforeach()
 
+include(cmake/Packaging.cmake)
+
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()

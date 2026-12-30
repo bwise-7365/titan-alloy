@@ -27,6 +27,9 @@ gtest_discover_tests(complete_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 3
 qxe_test(lock_tests Lock.cpp GTest::gtest_main qxe_xml)
 gtest_discover_tests(lock_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
 
+qxe_test(structure_tests Structure.cpp GTest::gtest_main qxe_xml)
+gtest_discover_tests(structure_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
+
 qxe_test(dtd_tests DtdToSchema.cpp GTest::gtest_main qxe_xml)
 gtest_discover_tests(dtd_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
 
@@ -72,3 +75,7 @@ add_test(NAME cli_commands
 set_tests_properties(cli_commands PROPERTIES TIMEOUT 60)
 add_test(NAME layering
     COMMAND "${CMAKE_COMMAND}" "-DSRC=${PROJECT_SOURCE_DIR}/src" -P "${CMAKE_CURRENT_SOURCE_DIR}/Layering.cmake")
+add_test(NAME package
+    COMMAND "${CMAKE_COMMAND}" "-DBUILD=${CMAKE_BINARY_DIR}" "-DCONFIG=$<CONFIG>" "-DOBJDUMP=${CMAKE_OBJDUMP}"
+            "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/package" -P "${CMAKE_CURRENT_SOURCE_DIR}/Package.cmake")
+set_tests_properties(package PROPERTIES TIMEOUT 120)

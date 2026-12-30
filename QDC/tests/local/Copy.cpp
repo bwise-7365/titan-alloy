@@ -222,9 +222,9 @@ private slots:
         Control c;
         QCOMPARE(t.engine.run(t.plan({"dir"}), c).phase(), Phase::Failed);
         auto unsafe = t.plan({"dir"});
-        unsafe.operation = Operation::Move;
+        unsafe.action = MoveAction{};
         QCOMPARE(t.engine.run(unsafe, c).phase(), Phase::Failed);
-        unsafe.operation = Operation::Delete;
+        unsafe.action = DeleteAction{};
         unsafe.destination = unsafe.source;
         QCOMPARE(t.engine.run(unsafe, c).phase(), Phase::Failed);
         QVERIFY(fs::is_directory(t.from / "dir"));
@@ -332,8 +332,8 @@ private slots:
         QVERIFY(put(t.from / "a", payload));
         QVERIFY(put(t.to / "a", "existing"));
         auto plan = t.plan({"a"});
-        QVERIFY(plan.verify);
-        plan.verify = verified;
+        QVERIFY(std::get<CopyAction>(plan.action).verify);
+        plan.action = CopyAction{.verify = verified};
         Control control;
         control.response = {Choice::Overwrite, {}, false};
         unsigned readbacks = 0;
@@ -419,7 +419,7 @@ private slots:
         Tree t;
         QVERIFY(put(t.from / "one.txt", "original"));
         auto plan = t.plan({"one.txt"});
-        plan.operation = Operation::Rename;
+        plan.action = RenameAction{};
         plan.items[0].target = "ONE.TXT";
         plan.destination = plan.source;
         Control c;
@@ -430,7 +430,7 @@ private slots:
         }
         QVERIFY(found);
         plan = t.plan({"ONE.TXT"});
-        plan.operation = Operation::Move;
+        plan.action = MoveAction{};
         const auto expected = *plan.items[0].expected;
         QCOMPARE(t.engine.run(plan, c).phase(), Phase::Completed);
         QVERIFY(!fs::exists(t.from / "ONE.TXT"));
@@ -441,7 +441,7 @@ private slots:
         QVERIFY(fs::create_directories(t.from / "tree/child"));
         QVERIFY(put(t.from / "tree/child/data", "nested"));
         plan = t.plan({"tree"});
-        plan.operation = Operation::Move;
+        plan.action = MoveAction{};
         QCOMPARE(t.engine.run(plan, c).phase(), Phase::Completed);
         QVERIFY(!fs::exists(t.from / "tree"));
         QCOMPARE(readFile(t.to / "tree/child/data"), QByteArray("nested"));
@@ -452,7 +452,7 @@ private slots:
         QVERIFY(put(t.from / "a", "original"));
         QVERIFY(put(t.to / "a", "existing"));
         auto plan = t.plan({"a"});
-        plan.operation = Operation::Move;
+        plan.action = MoveAction{};
         Control c;
         c.response = {Choice::Cancel, {}, false};
         QCOMPARE(t.engine.run(plan, c).phase(), Phase::Cancelled);
@@ -479,8 +479,7 @@ private slots:
             QSKIP("Build and system temporary directories use the same filesystem volume");
         }
         plan.destination = {target};
-        plan.operation = Operation::Move;
-        plan.verify = false; // Cross-volume moves still require verification.
+        plan.action = MoveAction{};
         Control c;
         unsigned verification = 0;
         c.duringVerification = [&](const Progress& p) {
@@ -496,8 +495,7 @@ private slots:
         QVERIFY(put(t.from / "corrupt", "source"));
         plan = t.plan({"corrupt"});
         plan.destination = {target};
-        plan.operation = Operation::Move;
-        plan.verify = false;
+        plan.action = MoveAction{};
         verification = 0;
         c.duringVerification = [&](const Progress& p) {
             if (p.verification->checked) {
@@ -521,7 +519,7 @@ private slots:
         QVERIFY(put(t.from / "streams:extra", "alternate stream"));
         plan = t.plan({"streams"});
         plan.destination = {target};
-        plan.operation = Operation::Move;
+        plan.action = MoveAction{};
         QCOMPARE(t.engine.run(plan, c).phase(), Phase::Failed);
         QCOMPARE(readFile(t.from / "streams:extra"), QByteArray("alternate stream"));
         QVERIFY(!fs::exists(target / "streams"));
@@ -530,7 +528,7 @@ private slots:
         QVERIFY(put(t.from / "a", "source to preserve"));
         plan = t.plan({"a"});
         plan.destination = {target};
-        plan.operation = Operation::Move;
+        plan.action = MoveAction{};
 #ifdef Q_OS_WIN
         struct Lock { HANDLE handle = INVALID_HANDLE_VALUE; ~Lock() {
             if (handle != INVALID_HANDLE_VALUE) {
@@ -563,7 +561,7 @@ private slots:
         Control c;
         auto plan = t.plan({});
         plan.destination = plan.source;
-        plan.operation = Operation::MakeDirectory;
+        plan.action = MakeDirectoryAction{};
         plan.items.push_back({{}, "new", {}});
         QCOMPARE(t.engine.run(plan, c).phase(), Phase::Completed);
         QCOMPARE(t.engine.run(plan, c).phase(), Phase::Failed);
@@ -574,7 +572,7 @@ private slots:
         QVERIFY(put(t.from / "new/file", "keep until confirmed"));
         plan = t.plan({"new"});
         plan.destination = plan.source;
-        plan.operation = Operation::Recycle;
+        plan.action = RecycleAction{};
         FakeTrash trash;
         trash.bin = t.to;
         local::LocalCopy engine(&trash);
@@ -590,7 +588,7 @@ private slots:
         QVERIFY(put(t.from / "remove/nested", "delete"));
         plan = t.plan({"remove"});
         plan.destination = plan.source;
-        plan.operation = Operation::Delete;
+        plan.action = DeleteAction{};
         c.stop = true;
         QCOMPARE(engine.run(plan, c).phase(), Phase::Cancelled);
         QCOMPARE(readFile(t.from / "remove/nested"), QByteArray("delete"));

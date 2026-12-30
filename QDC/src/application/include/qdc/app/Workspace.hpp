@@ -5,6 +5,7 @@
 #include <array>
 #include <memory>
 #include <map>
+#include <variant>
 
 namespace qdc::app {
 enum class Side { Left, Right };
@@ -128,15 +129,34 @@ struct CopyItem {
 
 enum class Operation { Copy, Move, Rename, MakeDirectory, Recycle, Delete, CreateArchive };
 
+// Each kind of request holds only the options that apply to it.
+struct CopyAction {
+    static constexpr auto operation = Operation::Copy;
+    bool verify = true;
+    bool external = false; // The items come from another program, without stamps.
+};
+struct MoveAction { static constexpr auto operation = Operation::Move; };
+struct RenameAction { static constexpr auto operation = Operation::Rename; };
+struct MakeDirectoryAction { static constexpr auto operation = Operation::MakeDirectory; };
+struct RecycleAction { static constexpr auto operation = Operation::Recycle; };
+struct DeleteAction { static constexpr auto operation = Operation::Delete; };
+struct CreateArchiveAction {
+    static constexpr auto operation = Operation::CreateArchive;
+    domain::Path name{};
+};
+
+using Action = std::variant<CopyAction, MoveAction, RenameAction, MakeDirectoryAction,
+                            RecycleAction, DeleteAction, CreateArchiveAction>;
+Action defaultAction(Operation);
+
 struct CopyPlan {
     TabId sourceTab;
     domain::Location source;
     domain::Location destination;
     std::vector<CopyItem> items;
-    bool verify = true;
-    Operation operation = Operation::Copy;
-    bool external = false;
-    domain::Path archiveName{};
+    Action action{};
+
+    Operation operation() const;
 };
 
 struct Drive {

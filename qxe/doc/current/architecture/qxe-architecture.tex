@@ -117,7 +117,8 @@ The design is easier to follow with the program in view, so we begin with a shor
 \subsection{The window}
 
 Figure~\ref{fig:main-window} shows the main window. Each file has a tab. Below the text are four panels
-that share one place: the problems, XPath, XSLT, and style and spelling. The panels on the right list what can be inserted at
+that share one place: the problems, XPath, XSLT, and style and spelling. The outline on the left shows the elements as a
+tree, and a click on one of them moves the cursor to it. The panels on the right list what can be inserted at
 the cursor. The status bar shows the result of the last check, the encoding of the file and the position
 of the cursor.
 
@@ -201,7 +202,15 @@ and the panel shows a message that the stylesheet produced.}
 
 \key{F7} checks the spelling of the text and \key{Shift+F7} its style. The panel lists the remarks, and the
 user replaces, ignores or accepts each of them. The style rules are regular expressions in a file, which has
-the format of XML Copy Editor.
+the format of XML Copy Editor. Figure~\ref{fig:review} shows the panel.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{review}
+\caption[The panel for style and spelling]{The panel for style and spelling. The selected word is not in the
+dictionary, and the box above the list suggests replacements.}
+\label{fig:review}
+\end{figure}
 
 \subsection{Hidden and locked tags}
 
@@ -218,6 +227,25 @@ The function \code{xml::convertDtd} reads a DTD with libxml2 and writes an XML S
 documents. It returns one file for each namespace, because a schema file cannot cover more than one. A schema
 cannot declare entities, and the first file starts with a comment that says so. The tests compare the verdicts
 of the DTD and the schema on the same documents.
+
+\subsection{Printing}
+
+\key{Ctrl+P} prints the document as it is in view, but always on a white background. \textsf{Export as PDF}
+writes the same pages to a file. The method \code{EditorWidget::print} serves both, and it accepts any
+\code{QPagedPaintDevice}. It does not use the class \code{QsciPrinter} of QScintilla, because that class opens the
+default printer even if the output is a PDF file. A printer on a network can take minutes to respond.
+
+\subsection{Recovery after a crash}
+\label{sec:recovery}
+
+QXE writes a draft of each document that has unsaved changes, at most three seconds after a change. If a run ends
+without closing its window, the next run offers to restore the drafts. A restored document begins with
+the version on disk, so that a single undo reverses the unsaved changes.
+
+The class \code{Recovery} gives each run its own folder and a lock file beside it. Another run can thus
+distinguish the drafts of a crashed run from those of a run that is still working. The functions \code{writeDraft}
+and \code{readDraft} in the \code{app} layer define the format of a draft, which includes the encoding of
+the document and the time of its file. QXE therefore still notices if another program has changed that file.
 
 \subsection{Settings}
 
@@ -478,8 +506,12 @@ Two classes separate the window from matters that would otherwise make it hard t
   whether to save changes. A test overrides its methods and therefore never waits for a person.
 \end{description}
 
-When the user selects another tab, \code{MainWindow::showPage} tells the find bar and the panels for XPath
-and XSLT which page is in front.
+When the user selects another tab, \code{MainWindow::showPage} tells the find bar, the outline and the panels
+below the text which page is in front.
+
+The function \code{xml::structure} lists the elements for the outline, and \code{OutlinePanel} calls it in the
+background after each pause in typing. The function \code{xml::follow} then compares the old list with the new
+one, so that the parts of the tree that the user has unfolded remain unfolded.
 
 % =====================================================================
 \section{From an Edit to the List of Problems}
@@ -580,6 +612,9 @@ command-line program. Files named as program arguments are opened in tabs. The o
 compiled from source in the same build, so in a Debug build the debugger can also step into them. Qt itself is the
 exception.
 
+The target \code{package} makes a ZIP file with the programs and everything that they need. The file
+\code{cmake/Packaging.cmake} lists its contents. On Windows, \code{windeployqt} adds the Qt libraries.
+
 \subsection{Where to begin}
 
 Table~\ref{tab:breakpoints} lists common symptoms and a function at which a first breakpoint is useful. A
@@ -640,12 +675,14 @@ Program or test & Subject \\
 \code{complete\_tests} & Completion and end tags \\
 \code{search\_tests} & Finding, replacing and slow patterns \\
 \code{lock\_tests} & Edits that leave the markup alone \\
+\code{structure\_tests} & The list of elements for the outline \\
 \code{dtd\_tests} & Conversion of a DTD to a schema \\
 \code{review\_tests} & Style rules, spelling and the text between the tags \\
-\code{app\_tests} & Text files, encodings and version information \\
+\code{app\_tests} & Text files, encodings, drafts and version information \\
 \code{gui\_tests} & The window, with prepared answers in place of dialogs \\
 \code{dependency\_tests} & Whether each library works in this build \\
 \code{cli\_version}, \code{cli\_commands} & The command-line program as a whole \\
+\code{package} & An installed copy, without Qt or the compiler on the path \\
 \code{layering} & The rules of Section~\ref{sec:layers} \\
 \bottomrule
 \end{tabular}

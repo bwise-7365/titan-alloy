@@ -40,7 +40,7 @@ struct CopyQueue::Impl {
         Job(Impl& owner, JobId id, CopyPlan input)
             : queue(owner), plan(std::make_unique<const CopyPlan>(std::move(input))) {
             status.id = id;
-            status.operation = plan->operation;
+            status.operation = plan->operation();
             status.destination = plan->destination;
         }
 

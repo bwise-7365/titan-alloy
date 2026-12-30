@@ -14,5 +14,10 @@ QXE is built with these libraries, each under its own licence:
   CLI11         BSD-3-Clause
   GoogleTest    BSD-3-Clause (tests only)
 
+A Windows package also holds the runtime libraries of GCC (GPL-3.0 with the
+GCC Runtime Library Exception) and winpthreads (MIT and BSD-3-Clause). Qt
+contains third-party code: https://doc.qt.io/qt-6/licenses-used-in-qt.html
+The texts of these licences are in the licenses folder of a package.
+
 The American English dictionary is made from SCOWL by Kevin Atkinson and
 others. Its licence is in dictionaries/README_en_US.txt, beside it.

@@ -14,6 +14,8 @@
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMimeData>
+#include <QPagedPaintDevice>
+#include <QPainter>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -181,6 +183,8 @@ EditorWidget::EditorWidget(QWidget* parent) : QWidget(parent), editor_(new Sci(t
 }
 
 void EditorWidget::setPreferences(const Preferences& preferences, bool dark) {
+    preferences_ = preferences;
+    dark_ = dark;
     auto font = preferences.font.isEmpty() ? QFontDatabase::systemFont(QFontDatabase::FixedFont)
                                            : QFont(preferences.font);
     font.setPointSize(preferences.fontSize);
@@ -223,6 +227,76 @@ void EditorWidget::setPreferences(const Preferences& preferences, bool dark) {
     editor_->setWrapMode(preferences.wrapLines ? Sci::WrapWord : Sci::WrapNone);
     showTags();
     fitLineNumbers();
+}
+
+bool EditorWidget::print(QPagedPaintDevice& device, const QString& title, int first, int last) {
+    QPainter painter;
+
+    if (!painter.begin(&device)) {
+        return false;
+    }
+
+    setUpdatesEnabled(false);
+    const bool dark = dark_;
+
+    if (dark) {
+        // The dark theme's colours are too pale for paper.
+        setPreferences(preferences_, false);
+    }
+
+    const bool printed = printPages(painter, device, title, first, last);
+
+    if (dark) {
+        setPreferences(preferences_, true);
+    }
+
+    setUpdatesEnabled(true);
+    return painter.end() && printed;
+}
+
+bool EditorWidget::printPages(QPainter& painter, QPagedPaintDevice& device, const QString& title, int first,
+                              int last) {
+    // QsciPrinter does the same, but it opens the default printer even to
+    // write a PDF, and that can take minutes if the printer is on a network.
+    editor_->SendScintilla(Sci::SCI_SETPRINTCOLOURMODE, long(Sci::SC_PRINT_COLOURONWHITE));
+    editor_->SendScintilla(Sci::SCI_SETPRINTWRAPMODE, long(Sci::SC_WRAP_WORD));
+    const QFont font(QGuiApplication::font().family(), 8);
+    const QFontMetrics metrics(font, &device);
+    const int height = metrics.height();
+    const QRect paper(0, 0, device.width(), device.height());
+    const auto text = paper.adjusted(0, 2 * height, 0, 0);
+    const auto end = editor_->SendScintilla(Sci::SCI_GETLENGTH);
+    bool begun = false;
+
+    for (long at = 0, page = 1; (at < end) && ((last == 0) || (page <= last)); ++page) {
+        const bool wanted = page >= first;
+
+        if (wanted) {
+            if (begun && !device.newPage()) {
+                return false;
+            }
+
+            begun = true;
+            const auto number = QString::number(page);
+            const int room = paper.width() - metrics.horizontalAdvance(number) - 2 * height;
+            painter.setFont(font);
+            painter.setPen(Qt::black);
+            painter.drawText(paper, Qt::AlignTop | Qt::AlignRight, number);
+            painter.drawText(paper, Qt::AlignTop | Qt::AlignLeft, metrics.elidedText(title, Qt::ElideMiddle, room));
+        }
+
+        const auto next =
+            editor_->SendScintilla(Sci::SCI_FORMATRANGE, static_cast<unsigned long>(wanted), &painter, text, at, end);
+
+        if (next <= at) {
+            // Not even one line fits.
+            return false;
+        }
+
+        at = next;
+    }
+
+    return begun;
 }
 
 void EditorWidget::setTagView(TagView view) {
@@ -272,8 +346,7 @@ std::string EditorWidget::text() const {
     return {start, std::size_t(length)};
 }
 
-void EditorWidget::load(const std::string& text) {
-    const Unlock unlock(*editor_);
+void EditorWidget::followLineEnds(const std::string& text) {
     // New lines should end the way the first one does.
     const auto end = text.find_first_of("\r\n");
 
@@ -281,11 +354,27 @@ void EditorWidget::load(const std::string& text) {
         const bool windows = (text[end] == '\r') && (end + 1 < text.size()) && (text[end + 1] == '\n');
         editor_->setEolMode(windows ? Sci::EolWindows : (text[end] == '\r') ? Sci::EolMac : Sci::EolUnix);
     }
+}
 
+void EditorWidget::load(const std::string& text) {
+    const Unlock unlock(*editor_);
+    followLineEnds(text);
     editor_->SendScintilla(Sci::SCI_SETTEXT, text.c_str());
     editor_->SendScintilla(Sci::SCI_EMPTYUNDOBUFFER);
     editor_->SendScintilla(Sci::SCI_SETSAVEPOINT);
     editor_->setCursorPosition(0, 0);
+}
+
+void EditorWidget::load(const std::string& saved, const std::string& changed) {
+    load(saved);
+    followLineEnds(changed);
+    put(changed);
+}
+
+void EditorWidget::put(const std::string& text) {
+    const Unlock unlock(*editor_);
+    editor_->SendScintilla(Sci::SCI_TARGETWHOLEDOCUMENT);
+    editor_->SendScintilla(Sci::SCI_REPLACETARGET, static_cast<std::uintptr_t>(text.size()), text.data());
 }
 
 bool EditorWidget::replaceAll(const std::string& text) {
@@ -294,10 +383,8 @@ bool EditorWidget::replaceAll(const std::string& text) {
         return false;
     }
 
-    const Unlock unlock(*editor_);
     const auto before = cursor();
-    editor_->SendScintilla(Sci::SCI_TARGETWHOLEDOCUMENT);
-    editor_->SendScintilla(Sci::SCI_REPLACETARGET, static_cast<std::uintptr_t>(text.size()), text.data());
+    put(text);
     goTo({before.line, 0});
     return true;
 }

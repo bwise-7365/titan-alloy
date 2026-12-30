@@ -2,6 +2,7 @@
 
 #include <qxe/app/TextFile.hpp>
 #include <qxe/base/Diagnostic.hpp>
+#include <qxe/gui/Recovery.hpp>
 #include <qxe/gui/Settings.hpp>
 #include <QMainWindow>
 #include <QPointer>
@@ -12,6 +13,7 @@ class QAction;
 class QDockWidget;
 class QLabel;
 class QMenu;
+class QPagedPaintDevice;
 class QTabWidget;
 class QTreeView;
 
@@ -20,6 +22,7 @@ class Dialogs;
 class DocumentPage;
 class FindBar;
 class InsertPanel;
+class OutlinePanel;
 class ProblemsModel;
 class ReviewPanel;
 class XPathPanel;
@@ -40,6 +43,10 @@ public:
     [[nodiscard]] int pageCount() const;
     [[nodiscard]] const ProblemsModel& problems() const { return *problems_; }
 
+    // Offers the unsaved text of a run that did not end properly.
+    void recover();
+    [[nodiscard]] Recovery& recovery() { return recovery_; }
+
     void newDocument();
     // Goes to its tab if the file is open already.
     bool openFile(const base::Path& path);
@@ -49,6 +56,8 @@ public:
     bool saveAll();
     bool closePage(int index);
     void reload();
+    void print();
+    void exportPdf();
     void format();
     void addGrammar();
     void convertDtd();
@@ -59,6 +68,7 @@ public:
     [[nodiscard]] XPathPanel& xpath() const { return *xpath_; }
     [[nodiscard]] XsltPanel& xslt() const { return *xslt_; }
     [[nodiscard]] ReviewPanel& review() const { return *review_; }
+    [[nodiscard]] OutlinePanel& outline() const { return *outline_; }
     [[nodiscard]] FindBar& findBar() const { return *find_; }
 
     // False if the name cannot go where the cursor is.
@@ -80,6 +90,9 @@ private:
     // Asks about unsaved changes. False means to keep the page.
     bool mayClose(DocumentPage& page);
     void openFiles(const QStringList& names);
+    // Says so if there is nothing to print.
+    bool hasText();
+    void print(QPagedPaintDevice& device, int first, int last);
     void createMenus();
     void createProblems();
     void createPanels();
@@ -105,11 +118,13 @@ private:
     Dialogs& dialogs_;
     Settings& settings_;
     Preferences preferences_;
+    Recovery recovery_;
     QTabWidget* tabs_;
     FindBar* find_;
     XPathPanel* xpath_;
     XsltPanel* xslt_;
     ReviewPanel* review_;
+    OutlinePanel* outline_;
     // The tab with the last result of a transform.
     QPointer<DocumentPage> transformed_;
     ProblemsModel* problems_;

@@ -1,11 +1,13 @@
 #include <qxe/gui/MainWindow.hpp>
 #include <qxe/app/About.hpp>
+#include <qxe/app/Draft.hpp>
 #include <qxe/gui/Convert.hpp>
 #include <qxe/gui/Dialogs.hpp>
 #include <qxe/gui/DocumentPage.hpp>
 #include <qxe/gui/EditorWidget.hpp>
 #include <qxe/gui/FindBar.hpp>
 #include <qxe/gui/InsertPanel.hpp>
+#include <qxe/gui/OutlinePanel.hpp>
 #include <qxe/gui/ProblemsModel.hpp>
 #include <qxe/gui/ReviewPanel.hpp>
 #include <qxe/gui/XPathPanel.hpp>
@@ -23,6 +25,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPdfWriter>
 #include <QStatusBar>
 #include <QStyleHints>
 #include <QTabWidget>
@@ -47,9 +50,10 @@ QString tabText(const QString& name) {
 
 MainWindow::MainWindow(Dialogs& dialogs, Settings& settings, QWidget* parent)
     : QMainWindow(parent), dialogs_(dialogs), settings_(settings), preferences_(settings.preferences()),
+      recovery_(toPath(settings.folder()) / "recovery"),
       tabs_(new QTabWidget(this)), find_(new FindBar(this)),
       xpath_(new XPathPanel(this)), xslt_(new XsltPanel(dialogs, this)),
-      review_(new ReviewPanel(dialogs, settings, this)),
+      review_(new ReviewPanel(dialogs, settings, this)), outline_(new OutlinePanel(this)),
       problems_(new ProblemsModel(this)) {
     tabs_->setDocumentMode(true);
     tabs_->setTabsClosable(true);
@@ -80,6 +84,10 @@ MainWindow::MainWindow(Dialogs& dialogs, Settings& settings, QWidget* parent)
     // These do nothing the first time, when there is nothing to restore.
     restoreGeometry(settings_.geometry());
     restoreState(settings_.layout());
+
+    connect(&recovery_, &Recovery::failed, this, [this](const QString& reason) {
+        statusBar()->showMessage(tr("Unsaved text is not protected against a crash. %1").arg(reason), 15000);
+    });
 
     connect(tabs_, &QTabWidget::tabCloseRequested, this, &MainWindow::closePage);
     connect(tabs_, &QTabWidget::currentChanged, this, [this](int index) {
@@ -138,6 +146,9 @@ void MainWindow::createMenus() {
     file->addAction(tr("Save &As..."), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S), this, [this] { saveAs(); });
     file->addAction(tr("Save A&ll"), this, [this] { saveAll(); });
     reload_ = file->addAction(tr("&Reload from Disk"), this, &MainWindow::reload);
+    file->addSeparator();
+    file->addAction(tr("&Print..."), QKeySequence::Print, this, [this] { print(); });
+    file->addAction(tr("&Export as PDF..."), this, &MainWindow::exportPdf);
     file->addSeparator();
     file->addAction(tr("&Close Tab"), QKeySequence(Qt::CTRL | Qt::Key_W), this,
                     [this] { closePage(tabs_->currentIndex()); });
@@ -289,6 +300,7 @@ void MainWindow::showPage() {
     xpath_->setPage(page());
     xslt_->setPage(page());
     review_->setPage(page());
+    outline_->setPage(page());
 }
 
 void MainWindow::showTransformed(const app::TextFile& result, const base::Path& stylesheet) {
@@ -310,6 +322,12 @@ void MainWindow::showTransformed(const app::TextFile& result, const base::Path& 
 }
 
 void MainWindow::createPanels() {
+    auto* outline = new QDockWidget(tr("Outline"), this);
+    outline->setObjectName(QStringLiteral("outline"));
+    outline->setWidget(outline_);
+    addDockWidget(Qt::LeftDockWidgetArea, outline);
+    viewMenu_->addAction(outline->toggleViewAction());
+    setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
     // Beside the problems, not above them.
     setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
     const std::array titles{tr("Insert Element"), tr("Insert Sibling"), tr("Insert Entity")};
@@ -329,7 +347,7 @@ void MainWindow::createPanels() {
         connect(docks_[i], &QDockWidget::visibilityChanged, &suggestDelay_, qOverload<>(&QTimer::start));
     }
 
-    resizeDocks({docks_[0]}, {220}, Qt::Horizontal);
+    resizeDocks({outline, docks_[0]}, {220, 220}, Qt::Horizontal);
     resizeDocks({docks_[0], docks_[1], docks_[2]}, {280, 220, 220}, Qt::Vertical);
 
     // Finding the place means reading the text up to the cursor, so wait for
@@ -353,6 +371,7 @@ void MainWindow::createStatus() {
 void MainWindow::newDocument() {
     auto* created = new DocumentPage(tabs_);
     created->setPreferences(preferences_, isDark());
+    recovery_.watch(*created);
     auto whenCurrent = [this, created](void (MainWindow::*show)()) {
         return [this, created, show] {
             if (tabs_->currentWidget() == created) {
@@ -381,6 +400,72 @@ void MainWindow::newDocument() {
     showState();
     showCursor();
     created->setFocus();
+}
+
+void MainWindow::recover() {
+    struct Found {
+        base::Path draft;
+        base::Result<app::TextFile> file;
+        std::string saved;
+    };
+
+    const auto leftovers = recovery_.leftovers();
+    std::vector<Found> found;
+    QStringList names;
+
+    for (const auto& leftover : leftovers) {
+        for (const auto& draft : leftover.drafts) {
+            auto file = app::readDraft(draft);
+            std::string saved;
+
+            if (file) {
+                if (auto original = app::openText(file->path)) {
+                    saved = std::move(original->text);
+                }
+
+                if (file->text == saved) {
+                    // Saved just before the end.
+                    continue;
+                }
+            }
+
+            names << (!file ? toQt(draft) : file->path.empty() ? tr("Untitled") : toQt(file->path));
+            found.push_back({draft, std::move(file), std::move(saved)});
+        }
+    }
+
+    const auto answer = found.empty() ? Dialogs::Unfinished::Discard : dialogs_.unfinished(this, names);
+
+    if (answer == Dialogs::Unfinished::Later) {
+        return;
+    }
+
+    bool complete = true;
+
+    for (auto& each : (answer == Dialogs::Unfinished::Restore) ? found : std::vector<Found>()) {
+        if (!each.file) {
+            dialogs_.error(this, toQt(std::string_view(each.file.error())));
+            complete = false;
+            continue;
+        }
+
+        if (!page().isBlank()) {
+            newDocument();
+        }
+
+        if (indexOf(each.file->path) >= 0) {
+            // Two runs had changes to the same file. It can have only one tab.
+            each.file->path.clear();
+            each.saved.clear();
+        }
+
+        page().restore(std::move(*each.file), each.saved);
+        recovery_.adopt(page(), each.draft);
+    }
+
+    if (complete) {
+        std::ranges::for_each(leftovers, &Recovery::remove);
+    }
 }
 
 bool MainWindow::openFile(const base::Path& name) {
@@ -537,6 +622,55 @@ void MainWindow::reload() {
     const auto cursor = target.editor().cursor();
     target.load(std::move(*file));
     target.editor().goTo(cursor);
+}
+
+void MainWindow::print() {
+    if (hasText()) {
+        if (const auto printer = dialogs_.printer(this)) {
+            printer->setDocName(page().name());
+            // Both are 0 for all pages.
+            print(*printer, std::max(printer->fromPage(), 1), printer->toPage());
+        }
+    }
+}
+
+void MainWindow::exportPdf() {
+    if (!hasText()) {
+        return;
+    }
+
+    auto suggested = page().path().empty() ? base::Path("untitled") : page().path();
+    const auto target = dialogs_.pdf(this, suggested.replace_extension(".pdf"));
+
+    if (!target.empty()) {
+        QPdfWriter pdf(toQt(target));
+        pdf.setTitle(page().name());
+        pdf.setCreator(QStringLiteral("QXE"));
+        pdf.setPageSize(QPageSize(QLocale().measurementSystem() == QLocale::ImperialUSSystem ? QPageSize::Letter
+                                                                                             : QPageSize::A4));
+        pdf.setPageMargins(QMarginsF(15, 15, 15, 15), QPageLayout::Millimeter);
+        print(pdf, 1, 0);
+    }
+}
+
+bool MainWindow::hasText() {
+    const bool some = !page().editor().text().empty();
+
+    if (!some) {
+        statusBar()->showMessage(tr("There is nothing to print"), 5000);
+    }
+
+    return some;
+}
+
+void MainWindow::print(QPagedPaintDevice& device, int first, int last) {
+    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool printed = page().editor().print(device, page().name(), first, last);
+    QGuiApplication::restoreOverrideCursor();
+
+    if (!printed) {
+        dialogs_.error(this, tr("%1 could not be printed.").arg(page().name()));
+    }
 }
 
 void MainWindow::format() {
@@ -829,6 +963,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         }
     }
 
+    recovery_.finish();
     settings_.setWindow(saveGeometry(), saveState());
     event->accept();
 }
