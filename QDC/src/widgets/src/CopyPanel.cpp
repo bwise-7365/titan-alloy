@@ -71,6 +71,29 @@ QString operationText(Operation operation) {
     return {};
 }
 
+QString refusalText(Refusal refusal) {
+    switch (refusal) {
+    case Refusal::SourceLoading:
+        return QObject::tr("The active folder is still loading. Try again when it has finished.");
+    case Refusal::SourceUnavailable:
+        return QObject::tr("The active folder could not be opened.");
+    case Refusal::DestinationLoading:
+        return QObject::tr("The destination folder is still loading. Try again when it has finished.");
+    case Refusal::DestinationUnavailable:
+        return QObject::tr("The destination folder could not be opened.");
+    case Refusal::DestinationInArchive:
+        return QObject::tr("The destination is inside an archive, which is read-only. Open a folder there instead.");
+    case Refusal::HiddenMarks:
+        return QObject::tr("Some marks are hidden. Clear the filter or show hidden files to review them before continuing.");
+    case Refusal::NothingSelected:
+        return QObject::tr("Select a file or directory.");
+    case Refusal::MissingItems:
+        return QObject::tr("Some selected items are hidden or no longer listed. Review the selection before continuing.");
+    }
+
+    return {};
+}
+
 QString title(const JobSnapshot& job) {
     const auto state = (job.phase == Phase::Running) && (job.operation != Operation::Copy)
         ? QObject::tr("Running") : phaseText(job.phase);
@@ -141,13 +164,14 @@ void CopyPanel::begin(Operation operation, bool within) {
 
 std::optional<CopyPlan> CopyPanel::planDirectory() {
     const auto& tab = workspace_.tab(workspace_.active());
+    const auto ready = tab.ready();
 
-    if (!tab.location || tab.pending || tab.error) {
+    if (!ready) {
         return {};
     }
 
     // Made before asking, since the tab may move on while the dialog is open.
-    CopyPlan plan{tab.id, *tab.location, *tab.location, {}};
+    CopyPlan plan{tab.id, ready->location(), ready->location(), {}};
     const auto name = QInputDialog::getText(window(), tr("Create directory"), tr("New directory name"));
 
     if (name.isEmpty()) {
@@ -160,27 +184,33 @@ std::optional<CopyPlan> CopyPanel::planDirectory() {
 }
 
 std::optional<CopyPlan> CopyPanel::planItems(Operation operation, bool within) {
-    auto plan = proposeItems(operation, within);
+    const auto proposal = proposeItems(operation, within);
 
-    if (!plan) {
-        explainRefusal(operation);
+    if (const auto* refusal = std::get_if<Refusal>(&proposal)) {
+        explain(operation, *refusal);
         return {};
     }
 
-    plan->action = defaultAction(operation);
+    auto plan = std::get<CopyPlan>(proposal);
+    plan.action = defaultAction(operation);
 
-    if (!confirm(*plan, within)) {
+    if (!confirm(plan, within)) {
         return {};
     }
 
     return plan;
 }
 
-std::optional<CopyPlan> CopyPanel::proposeItems(Operation operation, bool within) const {
+Proposal CopyPanel::proposeItems(Operation operation, bool within) const {
     if (operation == Operation::CreateArchive) {
         // Prefer the opposite pane, but it may show an archive or an error.
         const auto opposite = workspace_.proposeCopy();
-        return opposite ? opposite : workspace_.proposeCopy(true);
+
+        if (std::holds_alternative<CopyPlan>(opposite)) {
+            return opposite;
+        }
+
+        return workspace_.proposeCopy(true);
     }
 
     const bool renaming = operation == Operation::Rename;
@@ -188,14 +218,8 @@ std::optional<CopyPlan> CopyPanel::proposeItems(Operation operation, bool within
     return workspace_.proposeCopy(within || renaming || deleting, renaming);
 }
 
-void CopyPanel::explainRefusal(Operation operation) {
-    auto reason = tr("Select a file or directory and wait for the folders to finish loading.");
-
-    if (workspace_.tab(workspace_.active()).hiddenMarks) {
-        reason = tr("Some marks are hidden. Clear the filter or show hidden files to review them before continuing.");
-    }
-
-    QMessageBox::information(window(), operationText(operation), reason);
+void CopyPanel::explain(Operation operation, Refusal refusal) {
+    QMessageBox::information(window(), operationText(operation), refusalText(refusal));
 }
 
 bool CopyPanel::confirm(CopyPlan& plan, bool within) {
@@ -250,7 +274,9 @@ bool CopyPanel::confirmRemoval(const CopyPlan& plan) {
 QList<QUrl> CopyPanel::fileUrls() const {
     QList<QUrl> urls;
 
-    if (auto plan = workspace_.proposeCopy(true); plan && plan->source.local()) {
+    const auto proposal = workspace_.proposeCopy(true);
+
+    if (const auto* plan = std::get_if<CopyPlan>(&proposal)) {
         for (const auto& item : plan->items) {
             urls.push_back(QUrl::fromLocalFile(displayPath(plan->source.path / item.name)));
         }
@@ -261,13 +287,13 @@ QList<QUrl> CopyPanel::fileUrls() const {
 
 void CopyPanel::importFiles(const QList<QUrl>& urls, Side side,
                             const std::optional<domain::EntryKey>& folder) {
-    const auto& tab = workspace_.tab(side);
+    const auto tab = workspace_.tab(side).readyLocal();
 
-    if (closing_ || !tab.location || !tab.location->local() || tab.pending || tab.error) {
+    if (closing_ || !tab) {
         return;
     }
 
-    auto destination = *tab.location;
+    auto destination = tab->location();
 
     if (folder) {
         destination.path /= *folder;

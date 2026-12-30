@@ -90,6 +90,24 @@ struct Session {
     void setStart(Side, domain::Location home, std::optional<domain::Location> overridePath = {});
 };
 
+struct TabState;
+
+// A tab whose last read succeeded, so its location and listing exist and belong
+// together. It refers to the tab, so use it at once and do not store it.
+class ReadyTab {
+public:
+    const domain::Location& location() const;
+    const domain::Listing& listing() const;
+    bool local() const { return location().local(); }
+
+private:
+    friend struct TabState;
+    explicit ReadyTab(const TabState& tab) : tab_(&tab) {}
+    const TabState* tab_;
+};
+
+enum class NotReady { Loading, Unavailable };
+
 struct TabState {
     explicit TabState(TabId id) : id(id) {}
     TabId id;
@@ -112,6 +130,10 @@ struct TabState {
     bool canBack() const { return position > 0; }
     bool canForward() const { return position + 1 < history.size(); }
     std::optional<domain::Location> path() const;
+
+    std::variant<ReadyTab, NotReady> readiness() const;
+    std::optional<ReadyTab> ready() const;
+    std::optional<ReadyTab> readyLocal() const; // Empty for an archive as well.
 };
 
 struct PaneState {
@@ -159,6 +181,11 @@ struct CopyPlan {
     Operation operation() const;
 };
 
+// Why there is no plan for the selected items.
+enum class Refusal { SourceLoading, SourceUnavailable, DestinationLoading, DestinationUnavailable,
+                     DestinationInArchive, HiddenMarks, NothingSelected, MissingItems };
+using Proposal = std::variant<CopyPlan, Refusal>;
+
 struct Drive {
     domain::Location root;
     std::optional<std::uintmax_t> available;
@@ -173,7 +200,7 @@ public:
     const PaneState& pane(Side side) const { return panes_[static_cast<std::size_t>(side)]; }
     TabState& tab(Side side) { return pane(side).current(); }
     const TabState& tab(Side side) const { return pane(side).current(); }
-    [[nodiscard]] std::optional<CopyPlan> proposeCopy(bool within = false, bool cursorOnly = false) const;
+    [[nodiscard]] Proposal proposeCopy(bool within = false, bool cursorOnly = false) const;
     void acceptCopy(const CopyPlan&);
     [[nodiscard]] Session snapshot() const;
     std::vector<domain::Location> hotlist;

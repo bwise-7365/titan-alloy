@@ -37,6 +37,47 @@ std::optional<domain::Location> TabState::path() const {
     return initial;
 }
 
+const domain::Location& ReadyTab::location() const {
+    return *tab_->location;
+}
+
+const domain::Listing& ReadyTab::listing() const {
+    return *tab_->listing;
+}
+
+std::variant<ReadyTab, NotReady> TabState::readiness() const {
+    if (pending) {
+        return NotReady::Loading;
+    }
+
+    // After an error, the location and listing are those of an earlier read.
+    if (error || !location || !listing) {
+        return NotReady::Unavailable;
+    }
+
+    return ReadyTab(*this);
+}
+
+std::optional<ReadyTab> TabState::ready() const {
+    const auto state = readiness();
+
+    if (const auto* tab = std::get_if<ReadyTab>(&state)) {
+        return *tab;
+    }
+
+    return {};
+}
+
+std::optional<ReadyTab> TabState::readyLocal() const {
+    const auto tab = ready();
+
+    if (tab && tab->local()) {
+        return tab;
+    }
+
+    return {};
+}
+
 Workspace::Workspace(const Session& session) : hotlist(session.hotlist), active_(session.active) {
     for (std::size_t i = 0; i < panes_.size(); ++i) {
         auto& dest = panes_[i];
@@ -97,13 +138,29 @@ Operation CopyPlan::operation() const {
     return std::visit([](const auto& chosen) { return chosen.operation; }, action);
 }
 
-std::optional<CopyPlan> Workspace::proposeCopy(bool within, bool cursorOnly) const {
+Proposal Workspace::proposeCopy(bool within, bool cursorOnly) const {
     const auto& from = tab(active_);
     const auto& to = within ? from : tab(opposite(active_));
+    const auto sourceState = from.readiness();
+    const auto destinationState = to.readiness();
 
-    if (!from.location || !to.location || !to.location->local() || from.pending || to.pending || from.error || to.error ||
-        (!cursorOnly && from.hiddenMarks)) {
-        return {};
+    if (const auto* problem = std::get_if<NotReady>(&sourceState)) {
+        return *problem == NotReady::Loading ? Refusal::SourceLoading : Refusal::SourceUnavailable;
+    }
+
+    if (const auto* problem = std::get_if<NotReady>(&destinationState)) {
+        return *problem == NotReady::Loading ? Refusal::DestinationLoading : Refusal::DestinationUnavailable;
+    }
+
+    const auto& source = std::get<ReadyTab>(sourceState);
+    const auto& destination = std::get<ReadyTab>(destinationState);
+
+    if (!destination.local()) {
+        return Refusal::DestinationInArchive;
+    }
+
+    if (!cursorOnly && from.hiddenMarks) {
+        return Refusal::HiddenMarks;
     }
 
     const auto names = cursorOnly
@@ -111,12 +168,12 @@ std::optional<CopyPlan> Workspace::proposeCopy(bool within, bool cursorOnly) con
         : from.selection.operands();
 
     if (names.empty()) {
-        return {};
+        return Refusal::NothingSelected;
     }
 
-    CopyPlan plan{from.id, *from.location, *to.location, {}};
+    CopyPlan plan{from.id, source.location(), destination.location(), {}};
 
-    for (const auto& entry : *from.listing) {
+    for (const auto& entry : source.listing()) {
         if (entry.markable() && (!entry.hidden || from.view.showHidden) &&
             std::ranges::binary_search(names, entry.name)) {
             plan.items.push_back({entry.name, entry.name, entry.stamp});
@@ -125,7 +182,7 @@ std::optional<CopyPlan> Workspace::proposeCopy(bool within, bool cursorOnly) con
 
     // Refuse rather than silently leave out a marked item.
     if (plan.items.size() != names.size()) {
-        return {};
+        return Refusal::MissingItems;
     }
 
     std::ranges::sort(plan.items, {}, &CopyItem::name);

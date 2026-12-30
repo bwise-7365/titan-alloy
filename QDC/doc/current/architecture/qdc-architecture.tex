@@ -319,7 +319,7 @@ holds everything that belongs to one open place: the location, its listing, the 
 the sort order and the filter. Two panes that show the same folder therefore still have separate cursors
 and marks.
 
-Three details of this design deserve explanation.
+Four details of this design deserve explanation.
 
 \textbf{Listings are shared but never changed.} A listing may have many thousands of entries. When the
 user opens a second tab at the same location, both tabs refer to the same listing. This is safe
@@ -334,6 +334,11 @@ longer exist.
 \textbf{Hidden marks block an operation.} If the user marks a file and then applies a filter that
 hides it, the mark remains. An operation on files that the user cannot see would be dangerous, so
 \code{Workspace::proposeCopy} refuses to make a plan until the marks are visible or have been cleared.
+
+\textbf{A tab that can be used has its own type.} While a folder is being read, or after a read has failed, a tab
+may still hold the location and listing of an earlier read. \code{TabState::readiness} therefore returns either
+a \code{ReadyTab}, which always has a location and a listing, or the reason why the tab is not ready. Code that
+needs a usable tab asks for a \code{ReadyTab} and does not test the separate fields.
 
 The interface has a small set of matching classes, shown in Figure~\ref{fig:window-classes}. The main window has
 two \code{PaneWidget} objects. In each of them, \code{EntryModel} presents the listing to Qt as a table,
@@ -582,6 +587,9 @@ The plan is a copy of the facts and not a reference to the tab. The user can the
 folder, exchange the panes or close the tab without any effect on the job. The stamps have a second
 purpose: if a file is replaced or changed between the listing that the user saw and the start of the copy, its
 stamp differs, and the file is reported as changed instead of being copied.
+
+If no plan can be made, \code{proposeCopy} returns a \code{Refusal} instead. It names the reason, for example that
+the destination is still loading or that some marks are hidden, and the window shows a message for that reason.
 
 \subsection{The queue}
 

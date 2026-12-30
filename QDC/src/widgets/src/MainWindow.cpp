@@ -216,20 +216,20 @@ struct MainWindow::Impl : QObject {
     bool canBack() const { return tab().canBack(); }
     bool canForward() const { return tab().canForward(); }
     bool canRefresh() const { return tab().location || tab().failed; }
-    bool canUseFiles() const { return files && readyLocal(tab()); }
-    bool canLaunch() const { return launcher && readyLocal(tab()); }
+    bool canUseFiles() const { return files && tab().readyLocal(); }
+    bool canLaunch() const { return launcher && tab().readyLocal(); }
     bool canEditExternally() const { return canLaunch() && !preferences.externalEditor.empty(); }
-    bool canChange() const { return copies && readyLocal(tab()); }
+    bool canChange() const { return copies && tab().readyLocal(); }
 
     // The source may be an archive, but the destination has to be on disk.
     bool canCopy() const {
-        return copies && ready(tab()) && readyLocal(workspace.tab(app::opposite(workspace.active())));
+        return copies && tab().ready() && workspace.tab(app::opposite(workspace.active())).readyLocal();
     }
 
-    bool canMove() const { return canCopy() && readyLocal(tab()); }
+    bool canMove() const { return canCopy() && tab().readyLocal(); }
 
     bool canCompare() const {
-        return files && readyLocal(workspace.tab(Side::Left)) && readyLocal(workspace.tab(Side::Right));
+        return files && workspace.tab(Side::Left).readyLocal() && workspace.tab(Side::Right).readyLocal();
     }
 
     void refresh() {
@@ -340,17 +340,9 @@ struct MainWindow::Impl : QObject {
         }
     }
 
-    static bool ready(const app::TabState& state) {
-        return state.location && !state.error && !state.pending;
-    }
-
-    static bool readyLocal(const app::TabState& state) {
-        return ready(state) && state.location->local();
-    }
-
     void openLocalEntry(Side side, const domain::EntryKey& name) {
-        const auto& tab = workspace.tab(side);
-        if (launcher && readyLocal(tab) && !launcher->open(tab.location->path / name)) {
+        const auto tab = workspace.tab(side).readyLocal();
+        if (launcher && tab && !launcher->open(tab->location().path / name)) {
             launchError(tr("Could not open the file association."));
         }
     }
@@ -394,10 +386,10 @@ struct MainWindow::Impl : QObject {
     }
 
     void showPreview(bool cursorOnly) {
-        const auto plan = workspace.proposeCopy(true, cursorOnly);
+        const auto proposal = workspace.proposeCopy(true, cursorOnly);
         std::vector<domain::Path> paths;
 
-        if (plan) {
+        if (const auto* plan = std::get_if<app::CopyPlan>(&proposal)) {
             for (const auto& item : plan->items) {
                 if (item.expected && (item.expected->kind == domain::Kind::File)) {
                     paths.push_back(plan->source.path / item.name);
@@ -447,7 +439,8 @@ struct MainWindow::Impl : QObject {
 
     // The file under the cursor, whatever is marked.
     std::optional<domain::Path> currentFile() const {
-        const auto plan = workspace.proposeCopy(true, true);
+        const auto proposal = workspace.proposeCopy(true, true);
+        const auto* plan = std::get_if<app::CopyPlan>(&proposal);
 
         if (!plan) {
             return {};
@@ -474,24 +467,24 @@ struct MainWindow::Impl : QObject {
 
     void refreshFolder(const domain::Path& folder) {
         for (auto side : {Side::Left, Side::Right}) {
-            const auto& visible = workspace.tab(side);
-            if (readyLocal(visible) && (visible.location->path == folder)) {
+            const auto visible = workspace.tab(side).readyLocal();
+            if (visible && (visible->location().path == folder)) {
                 navigator.refresh(side);
             }
         }
     }
 
     void runCommand() {
-        const auto& tab = workspace.tab(workspace.active());
+        const auto folder = tab().readyLocal();
         const auto input = commandInput->text().trimmed();
 
-        if (!launcher || !readyLocal(tab) || input.isEmpty()) {
+        if (!launcher || !folder || input.isEmpty()) {
             return;
         }
 
         const auto text = input.toStdString();
 
-        if (!launcher->command(*tab.location, text)) {
+        if (!launcher->command(folder->location(), text)) {
             launchError(tr("Could not start the command in the active directory."));
             return;
         }

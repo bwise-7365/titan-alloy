@@ -42,6 +42,7 @@ protected:
     void dropEvent(QDropEvent*) override;
 
 private:
+    bool canImport(const QDropEvent&) const;
     void applyFont();
     void move(int row);
     EntryProxy& proxy_;

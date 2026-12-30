@@ -46,13 +46,13 @@ void Navigator::enter(Side side, const Entry& entry) {
 }
 
 bool Navigator::enterArchive(Side side, const Entry& entry) {
-    const auto& tab = workspace_.tab(side);
+    const auto tab = workspace_.tab(side).ready();
 
-    if (!tab.location || tab.error || tab.pending || (entry.kind != Kind::File) || !supportedArchive(entry.name)) {
+    if (!tab || (entry.kind != Kind::File) || !supportedArchive(entry.name)) {
         return false;
     }
 
-    auto target = *tab.location;
+    auto target = tab->location();
 
     if (target.archive) {
         auto& position = *target.archive;

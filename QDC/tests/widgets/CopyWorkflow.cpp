@@ -330,6 +330,38 @@ private slots:
         QVERIFY(QFile::exists(b.path("left/b.txt")));
     }
 
+    void refusalGivesItsReason() {
+        Browser b;
+        QVERIFY(b.open());
+        QTRY_VERIFY(b.ready());
+        const auto messageAfterCopy = [&b] {
+            QString text;
+            QTimer::singleShot(0, qApp, [&text] {
+                if (auto* message = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    text = message->text();
+                    message->reject();
+                }
+                else if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    dialog->reject();
+                }
+            });
+            b.window->findChild<QAction*>("Copy")->trigger();
+            b.window->activateWindow(); // The offscreen display does not do this by itself.
+            return text;
+        };
+
+        // The cursor starts on "..", which is not an item to copy.
+        QCOMPARE(messageAfterCopy(), QString("Select a file or directory."));
+        QTRY_VERIFY(b.ready());
+        QTest::keyClick(b.left, Qt::Key_Down);
+        QTest::keyClick(b.left, Qt::Key_Space);
+        QCOMPARE(b.state->tab(Side::Left).selection.marks.size(), std::size_t{1});
+        b.window->findChild<QLineEdit*>("leftFilter")->setText("b.txt");
+        QTRY_VERIFY(b.state->tab(Side::Left).hiddenMarks == 1);
+        QVERIFY(messageAfterCopy().startsWith("Some marks are hidden."));
+        QVERIFY(b.queue.snapshots().empty());
+    }
+
     void waitForExplicitOverwrite() {
         Browser b;
         QVERIFY(b.open());

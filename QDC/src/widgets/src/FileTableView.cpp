@@ -274,36 +274,32 @@ void FileTableView::startDrag(Qt::DropActions) {
     drag.exec(Qt::CopyAction);
 }
 
-void FileTableView::dragEnterEvent(QDragEnterEvent* event) {
-    const auto& tab = pane_.current();
+bool FileTableView::canImport(const QDropEvent& event) const {
+    return importFiles && pane_.current().ready() && event.possibleActions().testFlag(Qt::CopyAction);
+}
 
-    if (importFiles && tab.location && !tab.pending && !tab.error &&
-        event->possibleActions().testFlag(Qt::CopyAction) &&
-        std::ranges::any_of(event->mimeData()->urls(), &QUrl::isLocalFile)) {
+void FileTableView::dragEnterEvent(QDragEnterEvent* event) {
+    if (canImport(*event) && std::ranges::any_of(event->mimeData()->urls(), &QUrl::isLocalFile)) {
         event->setDropAction(Qt::CopyAction);
         event->accept();
-    } else {
+    }
+    else {
         event->ignore();
     }
 }
 
 void FileTableView::dragMoveEvent(QDragMoveEvent* event) {
-    const auto& tab = pane_.current();
-
-    if (importFiles && tab.location && !tab.pending && !tab.error &&
-        event->possibleActions().testFlag(Qt::CopyAction) && event->mimeData()->hasUrls()) {
+    if (canImport(*event) && event->mimeData()->hasUrls()) {
         event->setDropAction(Qt::CopyAction);
         event->accept();
-    } else {
+    }
+    else {
         event->ignore();
     }
 }
 
 void FileTableView::dropEvent(QDropEvent* event) {
-    const auto& tab = pane_.current();
-
-    if (!importFiles || !tab.location || tab.pending || tab.error ||
-        !event->possibleActions().testFlag(Qt::CopyAction)) {
+    if (!canImport(*event)) {
         event->ignore();
         return;
     }

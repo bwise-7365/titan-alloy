@@ -51,7 +51,84 @@ struct Executor final : IExecutor {
 };
 }
 
+namespace {
+bool refused(const Proposal& proposal, Refusal reason) {
+    const auto* refusal = std::get_if<Refusal>(&proposal);
+    return refusal && (*refusal == reason);
+}
+
+bool notReady(const TabState& tab, NotReady reason) {
+    const auto state = tab.readiness();
+    const auto* problem = std::get_if<NotReady>(&state);
+    return problem && (*problem == reason) && !tab.ready() && !tab.readyLocal();
+}
+
+// Each state of the two tabs gives its own reason.
+void checkReadinessAndRefusals() {
+    constexpr auto left = Side::Left, right = Side::Right;
+#ifdef _WIN32
+    const auto root = localPath("C:/");
+#else
+    const auto root = localPath("/");
+#endif
+    const Location a{root.path / "A"}, denied{root.path / "denied"};
+    Workspace state;
+    Reader reader;
+    Executor executor;
+    Navigator nav(state, reader, executor);
+    auto& source = state.tab(left);
+    auto& destination = state.tab(right);
+
+    CHECK(notReady(source, NotReady::Unavailable));
+    CHECK(refused(state.proposeCopy(), Refusal::SourceUnavailable));
+    nav.open(left, a);
+    CHECK(notReady(source, NotReady::Loading));
+    CHECK(refused(state.proposeCopy(), Refusal::SourceLoading));
+    executor.finish();
+    CHECK(source.readyLocal() && (source.ready()->location() == a));
+    CHECK(&source.ready()->listing() == source.listing.get());
+
+    CHECK(refused(state.proposeCopy(), Refusal::DestinationUnavailable));
+    CHECK(refused(state.proposeCopy(true), Refusal::NothingSelected));
+    nav.open(right, root);
+    CHECK(refused(state.proposeCopy(), Refusal::DestinationLoading));
+    executor.finish();
+    CHECK(refused(state.proposeCopy(), Refusal::NothingSelected));
+    source.selection.moveTo("..");
+    CHECK(refused(state.proposeCopy(), Refusal::NothingSelected));
+
+    source.selection.moveTo("a.txt");
+    CHECK(std::holds_alternative<CopyPlan>(state.proposeCopy()));
+    source.selection.toggle(".secret");
+    CHECK(refused(state.proposeCopy(), Refusal::MissingItems));
+    source.hiddenMarks = 1;
+    CHECK(refused(state.proposeCopy(), Refusal::HiddenMarks));
+    source.selection.moveTo("a.txt");
+    CHECK(std::holds_alternative<CopyPlan>(state.proposeCopy(false, true))); // Marks do not matter here.
+    source.selection.marks.clear();
+    source.hiddenMarks = 0;
+
+    // An archive can be copied from but not into.
+    Entry archive;
+    archive.name = "x.zip";
+    archive.kind = Kind::File;
+    CHECK(nav.enterArchive(right, archive));
+    CHECK(!nav.enterArchive(right, archive)); // Still loading.
+    executor.finish();
+    CHECK(destination.ready() && !destination.readyLocal());
+    CHECK(refused(state.proposeCopy(), Refusal::DestinationInArchive));
+
+    // A failed read leaves the old listing in place, but the tab is not ready.
+    nav.open(left, denied);
+    executor.finish();
+    CHECK(source.location && source.listing);
+    CHECK(notReady(source, NotReady::Unavailable));
+    CHECK(refused(state.proposeCopy(), Refusal::SourceUnavailable));
+}
+}
+
 int main() {
+    checkReadinessAndRefusals();
     constexpr auto left = Side::Left, right = Side::Right;
 #ifdef _WIN32
     const auto root = localPath("C:/");
@@ -64,7 +141,7 @@ int main() {
     Executor executor;
     auto& tab = state.tab(left);
     CHECK(state.active() == left);
-    CHECK(!state.proposeCopy());
+    CHECK(refused(state.proposeCopy(), Refusal::SourceUnavailable));
     int changes = 0;
     {
         Navigator nav(state, reader, executor);
@@ -104,22 +181,23 @@ int main() {
         CHECK(!tab.canForward());
 
         tab.selection.moveTo("a.txt");
-        CHECK((state.proposeCopy()->items.size() == 1) && (state.proposeCopy()->items[0].name == "a.txt"));
+        const auto single = std::get<CopyPlan>(state.proposeCopy());
+        CHECK((single.items.size() == 1) && (single.items[0].name == "a.txt"));
         tab.selection.toggle("a.txt");
         tab.selection.toggle("b.txt");
         tab.selection.moveTo("sub");
-        auto proposal = state.proposeCopy();
-        CHECK(proposal && (proposal->source == a) && (proposal->destination == root));
-        CHECK((proposal->items.size() == 2) && (proposal->items[0].name == "a.txt") &&
-              (proposal->items[1].name == "b.txt"));
-        CHECK(state.proposeCopy(true)->destination == a);
+        const auto plan = std::get<CopyPlan>(state.proposeCopy());
+        CHECK((plan.source == a) && (plan.destination == root));
+        CHECK((plan.items.size() == 2) && (plan.items[0].name == "a.txt") &&
+              (plan.items[1].name == "b.txt"));
+        CHECK(std::get<CopyPlan>(state.proposeCopy(true)).destination == a);
         tab.selection.toggle(".secret");
-        CHECK(!state.proposeCopy());
+        CHECK(refused(state.proposeCopy(), Refusal::MissingItems));
         tab.selection.toggle(".secret");
         tab.selection.toggle("deleted");
         const auto history = tab.history;
         nav.refresh(left);
-        CHECK(!state.proposeCopy());
+        CHECK(refused(state.proposeCopy(), Refusal::SourceLoading));
         executor.finish();
         CHECK((tab.history == history) && (tab.selection.marks.size() == 2));
         const auto listing = tab.listing;

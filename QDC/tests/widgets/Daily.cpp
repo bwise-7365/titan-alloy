@@ -139,12 +139,12 @@ private slots:
         QCOMPARE(table->model()->rowCount(), 2);
         QVERIFY(tab.selection.cursor == "zeta.cpp");
         QVERIFY(totals->text().contains("1 hidden"));
-        QVERIFY(!f.state.proposeCopy());
+        QVERIFY(std::get<app::Refusal>(f.state.proposeCopy()) == app::Refusal::HiddenMarks);
         QTest::keyClick(filter, Qt::Key_Return);
         QVERIFY(table->hasFocus());
         QTest::keyClick(table, Qt::Key_Escape);
         QVERIFY(tab.selection.cursor == "Beta.TXT");
-        QVERIFY(f.state.proposeCopy().has_value());
+        QVERIFY(std::holds_alternative<app::CopyPlan>(f.state.proposeCopy()));
         QCOMPARE(table->model()->rowCount(), 5);
     }
 

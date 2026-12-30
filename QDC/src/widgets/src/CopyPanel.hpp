@@ -30,8 +30,8 @@ private:
     // Ask the user for what a job still needs. Empty or false means no job.
     std::optional<app::CopyPlan> planDirectory();
     std::optional<app::CopyPlan> planItems(app::Operation, bool within);
-    std::optional<app::CopyPlan> proposeItems(app::Operation, bool within) const;
-    void explainRefusal(app::Operation);
+    app::Proposal proposeItems(app::Operation, bool within) const;
+    void explain(app::Operation, app::Refusal);
     bool confirm(app::CopyPlan&, bool within);
     bool askNewName(app::CopyPlan&);
     bool confirmRemoval(const app::CopyPlan&);

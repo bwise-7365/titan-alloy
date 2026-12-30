@@ -129,7 +129,8 @@ private slots:
         QVERIFY(state.tab(Side::Right).selection.marks.empty());
         QTest::keyClick(right, Qt::Key_Tab);
         QVERIFY(left->hasFocus() && (state.active() == Side::Left));
-        const auto proposed = state.proposeCopy();
+        const auto proposal = state.proposeCopy();
+        const auto* proposed = std::get_if<app::CopyPlan>(&proposal);
         QVERIFY(proposed && (proposed->destination == other));
         QVERIFY((proposed->items.size() == 2) && (proposed->items[0].name == "a.txt") &&
                 (proposed->items[1].name == "b.txt"));

@@ -322,7 +322,7 @@ void PaneWidget::sync() {
             ? QString::fromLocal8Bit(tab().error->code.message().c_str())
             : QString::fromStdString(tab().error->detail);
         message = tr("Cannot open %1 — %2").arg(displayLocation(tab().failed->target), error);
-    } else if (!tab().pending && tab().listing && (proxy_->rowCount() == (tab().location->parent() ? 1 : 0))) {
+    } else if (const auto ready = tab().ready(); ready && (proxy_->rowCount() == (ready->location().parent() ? 1 : 0))) {
         message = proxy_->rowCount() == model_->rowCount() ? tr("Empty directory") : tr("No visible entries");
     }
     notice_->setText(message);
