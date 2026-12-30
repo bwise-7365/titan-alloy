@@ -1,0 +1,7 @@
+add_executable(qxe-cli main.cpp Commands.cpp Console.cpp Json.cpp)
+target_link_libraries(qxe-cli PRIVATE qxe_app CLI11::CLI11)
+if(WIN32)
+    target_link_libraries(qxe-cli PRIVATE shlwapi)
+endif()
+qxe_use_compiler_runtime(qxe-cli)
+qxe_warnings(qxe-cli)

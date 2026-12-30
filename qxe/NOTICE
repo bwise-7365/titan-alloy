@@ -1,0 +1,15 @@
+QXE is inspired by XML Copy Editor by Gerald Schmidt, Zane U. Ji and
+contributors: https://sourceforge.net/projects/xml-copy-editor/
+It is new code and contains none of that program's source.
+
+QXE is built with these libraries, each under its own licence:
+
+  Qt 6          LGPL-3.0 or GPL
+  QScintilla    GPL-3.0 (so a distributed QXE must be GPL-3.0 as well)
+  libxml2       MIT
+  libxslt       MIT
+  Xerces-C      Apache-2.0
+  PCRE2         BSD-3-Clause
+  Hunspell      MPL-1.1, LGPL-2.1+ or GPL-2.0+
+  CLI11         BSD-3-Clause
+  GoogleTest    BSD-3-Clause (tests only)

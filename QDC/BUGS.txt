@@ -28,6 +28,31 @@ Default restores and saves that tab's defaults. Dismiss closes the dialog and di
 Verified with native Windows Settings tests for tab isolation, rollback after Apply, defaults, dismissal, and a failed save.
 
 -----------------------------------------------------------
+--- 005 2026-12-30 Progress Indicators
+
+When copying, the only indication of progress is a little bar with percentages.
+That is a good overall summary and should be kept.
+However, the 'Details' panel should show more details.
+
+It seems to currently just list each job, with no indication of progress.
+At the very least, there should be one progress bar for each job name to show overall progress.
+
+If it can be done neatly, it would be even better for the display of each job
+to be split into two progress bars, as in DoubleCommander:
+One progress for overall, one progress bar for the current file.
+The current file name should be displayed.
+
+-----------------------------------------------------------
+--- 006 2026-12-30 Overwrite of existing files.
+
+(1) The should be two overwrite options: overwrite all, overwrite older
+(2) When I selected 'overwrite' (all) for an image, it did so but then immediately asked me about the next image.
+This suggests that it might not have recorded the 'overwrite-all' directive and was still processing them 
+one by one.
+(3) Regardless of the overwrite option chosen, it should always warn and ask when overwriting a 
+non-empty file with an empty one, because that often indicates a damaged, empty file.
+
+-----------------------------------------------------------
 
 
 =-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=

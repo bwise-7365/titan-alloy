@@ -1,0 +1,7 @@
+#include <qxe/base/Version.hpp>
+
+namespace qxe::base {
+std::string_view version() {
+    return "@PROJECT_VERSION@";
+}
+} // namespace qxe::base
