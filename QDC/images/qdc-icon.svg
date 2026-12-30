@@ -1,0 +1,301 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Source of qdc.ico and qdc.png: one drawing per icon size, 1 unit = 1 pixel.
+     Each group named icon-<size> is exported by export-icons.ps1. Keep every edge on a whole
+     pixel, and keep the frame exactly <size> by <size>. The number labels are not exported. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="980" height="330" viewBox="0 0 980 330" shape-rendering="crispEdges">
+  <sodipodi:namedview id="view" pagecolor="#ffffff" showgrid="true">
+    <inkscape:grid id="pixels" type="xygrid" units="px" spacingx="1" spacingy="1" empspacing="8"/>
+  </sodipodi:namedview>
+  <text x="20" y="318" font-family="sans-serif" font-size="12" fill="#000000">16</text>
+  <g id="icon-16" inkscape:label="16 px" transform="translate(20 284)">
+    <path id="frame-16" fill="#000000" d="M1 0H15V1H16V15H15V16H1V15H0V1H1Z"/>
+    <path id="toolbar-16" fill="#d4d4d4" d="M1 1H15V4H1Z"/>
+    <path id="left-16" fill="#a5dfd8" d="M1 6H7V15H1Z"/>
+    <path id="right-16" fill="#ffcd9c" d="M9 6H15V15H9Z"/>
+    <g id="boxes-16">
+      <rect x="2" y="1" width="3" height="3" fill="#545454"/>
+      <rect x="3" y="2" width="1" height="1" fill="#ffffee"/>
+      <rect x="4" y="1" width="3" height="3" fill="#545454"/>
+      <rect x="5" y="2" width="1" height="1" fill="#ffffee"/>
+      <rect x="6" y="1" width="3" height="3" fill="#545454"/>
+      <rect x="7" y="2" width="1" height="1" fill="#ffffee"/>
+      <rect x="8" y="1" width="3" height="3" fill="#545454"/>
+      <rect x="9" y="2" width="1" height="1" fill="#ffffee"/>
+      <rect x="10" y="1" width="3" height="3" fill="#545454"/>
+      <rect x="11" y="2" width="1" height="1" fill="#ffffee"/>
+    </g>
+    <g id="lines-16">
+      <rect x="2" y="7" width="4" height="1" fill="#000000"/>
+      <rect x="10" y="7" width="4" height="1" fill="#000000"/>
+      <rect x="2" y="9" width="4" height="1" fill="#000000"/>
+      <rect x="10" y="9" width="3" height="1" fill="#000000"/>
+      <rect x="2" y="11" width="3" height="1" fill="#000000"/>
+      <rect x="10" y="11" width="4" height="1" fill="#000000"/>
+      <rect x="2" y="13" width="4" height="1" fill="#000000"/>
+      <rect x="10" y="13" width="4" height="1" fill="#000000"/>
+    </g>
+  </g>
+  <text x="60" y="318" font-family="sans-serif" font-size="12" fill="#000000">20</text>
+  <g id="icon-20" inkscape:label="20 px" transform="translate(60 280)">
+    <path id="frame-20" fill="#000000" d="M1 0H19V1H20V19H19V20H1V19H0V1H1Z"/>
+    <path id="toolbar-20" fill="#d4d4d4" d="M1 1H19V5H1Z"/>
+    <path id="left-20" fill="#a5dfd8" d="M1 7H9V19H1Z"/>
+    <path id="right-20" fill="#ffcd9c" d="M11 7H19V19H11Z"/>
+    <g id="boxes-20">
+      <rect x="2" y="1" width="4" height="4" fill="#545454"/>
+      <rect x="3" y="2" width="2" height="2" fill="#ffffee"/>
+      <rect x="5" y="1" width="4" height="4" fill="#545454"/>
+      <rect x="6" y="2" width="2" height="2" fill="#ffffee"/>
+      <rect x="8" y="1" width="4" height="4" fill="#545454"/>
+      <rect x="9" y="2" width="2" height="2" fill="#ffffee"/>
+      <rect x="11" y="1" width="4" height="4" fill="#545454"/>
+      <rect x="12" y="2" width="2" height="2" fill="#ffffee"/>
+      <rect x="14" y="1" width="4" height="4" fill="#545454"/>
+      <rect x="15" y="2" width="2" height="2" fill="#ffffee"/>
+    </g>
+    <g id="lines-20">
+      <rect x="3" y="9" width="5" height="1" fill="#000000"/>
+      <rect x="13" y="9" width="5" height="1" fill="#000000"/>
+      <rect x="3" y="11" width="5" height="1" fill="#000000"/>
+      <rect x="13" y="11" width="4" height="1" fill="#000000"/>
+      <rect x="3" y="13" width="4" height="1" fill="#000000"/>
+      <rect x="13" y="13" width="5" height="1" fill="#000000"/>
+      <rect x="3" y="15" width="5" height="1" fill="#000000"/>
+      <rect x="13" y="15" width="4" height="1" fill="#000000"/>
+    </g>
+  </g>
+  <text x="104" y="318" font-family="sans-serif" font-size="12" fill="#000000">24</text>
+  <g id="icon-24" inkscape:label="24 px" transform="translate(104 276)">
+    <path id="frame-24" fill="#000000" d="M1 0H23V1H24V23H23V24H1V23H0V1H1Z"/>
+    <path id="toolbar-24" fill="#d4d4d4" d="M1 1H23V6H1Z"/>
+    <path id="left-24" fill="#a5dfd8" d="M1 8H11V23H1Z"/>
+    <path id="right-24" fill="#ffcd9c" d="M13 8H23V23H13Z"/>
+    <g id="boxes-24">
+      <rect x="2" y="2" width="3" height="3" fill="#000000"/>
+      <rect x="3" y="3" width="1" height="1" fill="#ffffee"/>
+      <rect x="6" y="2" width="3" height="3" fill="#000000"/>
+      <rect x="7" y="3" width="1" height="1" fill="#ffffee"/>
+      <rect x="10" y="2" width="3" height="3" fill="#000000"/>
+      <rect x="11" y="3" width="1" height="1" fill="#ffffee"/>
+      <rect x="14" y="2" width="3" height="3" fill="#000000"/>
+      <rect x="15" y="3" width="1" height="1" fill="#ffffee"/>
+      <rect x="18" y="2" width="3" height="3" fill="#000000"/>
+      <rect x="19" y="3" width="1" height="1" fill="#ffffee"/>
+    </g>
+    <g id="lines-24">
+      <rect x="3" y="10" width="6" height="1" fill="#000000"/>
+      <rect x="15" y="10" width="7" height="1" fill="#000000"/>
+      <rect x="3" y="13" width="7" height="1" fill="#000000"/>
+      <rect x="15" y="13" width="5" height="1" fill="#000000"/>
+      <rect x="3" y="16" width="5" height="1" fill="#000000"/>
+      <rect x="15" y="16" width="7" height="1" fill="#000000"/>
+      <rect x="3" y="19" width="7" height="1" fill="#000000"/>
+      <rect x="15" y="19" width="5" height="1" fill="#000000"/>
+    </g>
+  </g>
+  <text x="152" y="318" font-family="sans-serif" font-size="12" fill="#000000">32</text>
+  <g id="icon-32" inkscape:label="32 px" transform="translate(152 268)">
+    <path id="frame-32" fill="#000000" d="M1 0H31V1H32V31H31V32H1V31H0V1H1Z"/>
+    <path id="toolbar-32" fill="#d4d4d4" d="M1 1H31V7H1Z"/>
+    <path id="left-32" fill="#a5dfd8" d="M1 9H15V31H1Z"/>
+    <path id="right-32" fill="#ffcd9c" d="M17 9H31V31H17Z"/>
+    <g id="boxes-32">
+      <rect x="2" y="2" width="4" height="4" fill="#000000"/>
+      <rect x="3" y="3" width="2" height="2" fill="#ffffee"/>
+      <rect x="8" y="2" width="4" height="4" fill="#000000"/>
+      <rect x="9" y="3" width="2" height="2" fill="#ffffee"/>
+      <rect x="14" y="2" width="4" height="4" fill="#000000"/>
+      <rect x="15" y="3" width="2" height="2" fill="#ffffee"/>
+      <rect x="20" y="2" width="4" height="4" fill="#000000"/>
+      <rect x="21" y="3" width="2" height="2" fill="#ffffee"/>
+      <rect x="26" y="2" width="4" height="4" fill="#000000"/>
+      <rect x="27" y="3" width="2" height="2" fill="#ffffee"/>
+    </g>
+    <g id="lines-32">
+      <rect x="4" y="13" width="8" height="1" fill="#000000"/>
+      <rect x="20" y="13" width="9" height="1" fill="#000000"/>
+      <rect x="4" y="17" width="10" height="1" fill="#000000"/>
+      <rect x="20" y="17" width="6" height="1" fill="#000000"/>
+      <rect x="4" y="21" width="6" height="1" fill="#000000"/>
+      <rect x="20" y="21" width="10" height="1" fill="#000000"/>
+      <rect x="4" y="25" width="9" height="1" fill="#000000"/>
+      <rect x="20" y="25" width="7" height="1" fill="#000000"/>
+    </g>
+  </g>
+  <text x="208" y="318" font-family="sans-serif" font-size="12" fill="#000000">40</text>
+  <g id="icon-40" inkscape:label="40 px" transform="translate(208 260)">
+    <path id="frame-40" fill="#000000" d="M1 0H39V1H40V39H39V40H1V39H0V1H1Z"/>
+    <path id="toolbar-40" fill="#d4d4d4" d="M1 1H39V9H1Z"/>
+    <path id="left-40" fill="#a5dfd8" d="M1 11H19V39H1Z"/>
+    <path id="right-40" fill="#ffcd9c" d="M21 11H39V39H21Z"/>
+    <g id="boxes-40">
+      <rect x="3" y="2" width="6" height="6" fill="#000000"/>
+      <rect x="4" y="3" width="4" height="4" fill="#ffffee"/>
+      <rect x="10" y="2" width="6" height="6" fill="#000000"/>
+      <rect x="11" y="3" width="4" height="4" fill="#ffffee"/>
+      <rect x="17" y="2" width="6" height="6" fill="#000000"/>
+      <rect x="18" y="3" width="4" height="4" fill="#ffffee"/>
+      <rect x="24" y="2" width="6" height="6" fill="#000000"/>
+      <rect x="25" y="3" width="4" height="4" fill="#ffffee"/>
+      <rect x="31" y="2" width="6" height="6" fill="#000000"/>
+      <rect x="32" y="3" width="4" height="4" fill="#ffffee"/>
+    </g>
+    <g id="lines-40">
+      <rect x="5" y="17" width="10" height="1" fill="#000000"/>
+      <rect x="25" y="17" width="11" height="1" fill="#000000"/>
+      <rect x="5" y="22" width="13" height="1" fill="#000000"/>
+      <rect x="25" y="22" width="8" height="1" fill="#000000"/>
+      <rect x="5" y="27" width="8" height="1" fill="#000000"/>
+      <rect x="25" y="27" width="13" height="1" fill="#000000"/>
+      <rect x="5" y="32" width="11" height="1" fill="#000000"/>
+      <rect x="25" y="32" width="9" height="1" fill="#000000"/>
+    </g>
+  </g>
+  <text x="272" y="318" font-family="sans-serif" font-size="12" fill="#000000">48</text>
+  <g id="icon-48" inkscape:label="48 px" transform="translate(272 252)">
+    <path id="frame-48" fill="#000000" d="M2 0H46V1H47V2H48V46H47V47H46V48H2V47H1V46H0V2H1V1H2Z"/>
+    <path id="toolbar-48" fill="#d4d4d4" d="M3 2H45V3H46V10H2V3H3Z"/>
+    <path id="left-48" fill="#a5dfd8" d="M2 14H22V46H3V45H2Z"/>
+    <path id="right-48" fill="#ffcd9c" d="M26 14H46V45H45V46H26Z"/>
+    <g id="boxes-48">
+      <rect x="5" y="3" width="6" height="6" fill="#000000"/>
+      <rect x="6" y="4" width="4" height="4" fill="#ffffee"/>
+      <rect x="13" y="3" width="6" height="6" fill="#000000"/>
+      <rect x="14" y="4" width="4" height="4" fill="#ffffee"/>
+      <rect x="21" y="3" width="6" height="6" fill="#000000"/>
+      <rect x="22" y="4" width="4" height="4" fill="#ffffee"/>
+      <rect x="29" y="3" width="6" height="6" fill="#000000"/>
+      <rect x="30" y="4" width="4" height="4" fill="#ffffee"/>
+      <rect x="37" y="3" width="6" height="6" fill="#000000"/>
+      <rect x="38" y="4" width="4" height="4" fill="#ffffee"/>
+    </g>
+    <g id="lines-48">
+      <rect x="6" y="20" width="12" height="2" fill="#000000"/>
+      <rect x="30" y="20" width="14" height="2" fill="#000000"/>
+      <rect x="6" y="26" width="14" height="2" fill="#000000"/>
+      <rect x="30" y="26" width="9" height="2" fill="#000000"/>
+      <rect x="6" y="32" width="9" height="2" fill="#000000"/>
+      <rect x="30" y="32" width="14" height="2" fill="#000000"/>
+      <rect x="6" y="38" width="14" height="2" fill="#000000"/>
+      <rect x="30" y="38" width="11" height="2" fill="#000000"/>
+    </g>
+  </g>
+  <text x="344" y="318" font-family="sans-serif" font-size="12" fill="#000000">64</text>
+  <g id="icon-64" inkscape:label="64 px" transform="translate(344 236)">
+    <path id="frame-64" fill="#000000" d="M2 0H62V1H63V2H64V62H63V63H62V64H2V63H1V62H0V2H1V1H2Z"/>
+    <path id="toolbar-64" fill="#d4d4d4" d="M3 2H61V3H62V14H2V3H3Z"/>
+    <path id="left-64" fill="#a5dfd8" d="M2 18H30V62H3V61H2Z"/>
+    <path id="right-64" fill="#ffcd9c" d="M34 18H62V61H61V62H34Z"/>
+    <g id="boxes-64">
+      <rect x="6" y="4" width="8" height="8" fill="#000000"/>
+      <rect x="7" y="5" width="6" height="6" fill="#ffffee"/>
+      <rect x="17" y="4" width="8" height="8" fill="#000000"/>
+      <rect x="18" y="5" width="6" height="6" fill="#ffffee"/>
+      <rect x="28" y="4" width="8" height="8" fill="#000000"/>
+      <rect x="29" y="5" width="6" height="6" fill="#ffffee"/>
+      <rect x="39" y="4" width="8" height="8" fill="#000000"/>
+      <rect x="40" y="5" width="6" height="6" fill="#ffffee"/>
+      <rect x="50" y="4" width="8" height="8" fill="#000000"/>
+      <rect x="51" y="5" width="6" height="6" fill="#ffffee"/>
+    </g>
+    <g id="lines-64">
+      <rect x="8" y="27" width="16" height="2" fill="#000000"/>
+      <rect x="40" y="27" width="18" height="2" fill="#000000"/>
+      <rect x="8" y="35" width="20" height="2" fill="#000000"/>
+      <rect x="40" y="35" width="12" height="2" fill="#000000"/>
+      <rect x="8" y="43" width="12" height="2" fill="#000000"/>
+      <rect x="40" y="43" width="20" height="2" fill="#000000"/>
+      <rect x="8" y="51" width="18" height="2" fill="#000000"/>
+      <rect x="40" y="51" width="14" height="2" fill="#000000"/>
+    </g>
+  </g>
+  <text x="432" y="318" font-family="sans-serif" font-size="12" fill="#000000">96</text>
+  <g id="icon-96" inkscape:label="96 px" transform="translate(432 204)">
+    <path id="frame-96" fill="#000000" d="M4 0H92V1H94V2H95V4H96V92H95V94H94V95H92V96H4V95H2V94H1V92H0V4H1V2H2V1H4Z"/>
+    <path id="toolbar-96" fill="#d4d4d4" d="M4 3H92V4H93V21H3V4H4Z"/>
+    <path id="left-96" fill="#a5dfd8" d="M3 27H45V93H4V92H3Z"/>
+    <path id="right-96" fill="#ffcd9c" d="M51 27H93V92H92V93H51Z"/>
+    <g id="boxes-96">
+      <rect x="8" y="6" width="12" height="12" fill="#000000"/>
+      <rect x="10" y="8" width="8" height="8" fill="#ffffee"/>
+      <rect x="25" y="6" width="12" height="12" fill="#000000"/>
+      <rect x="27" y="8" width="8" height="8" fill="#ffffee"/>
+      <rect x="42" y="6" width="12" height="12" fill="#000000"/>
+      <rect x="44" y="8" width="8" height="8" fill="#ffffee"/>
+      <rect x="59" y="6" width="12" height="12" fill="#000000"/>
+      <rect x="61" y="8" width="8" height="8" fill="#ffffee"/>
+      <rect x="76" y="6" width="12" height="12" fill="#000000"/>
+      <rect x="78" y="8" width="8" height="8" fill="#ffffee"/>
+    </g>
+    <g id="lines-96">
+      <rect x="12" y="40" width="24" height="3" fill="#000000"/>
+      <rect x="60" y="40" width="27" height="3" fill="#000000"/>
+      <rect x="12" y="52" width="30" height="3" fill="#000000"/>
+      <rect x="60" y="52" width="18" height="3" fill="#000000"/>
+      <rect x="12" y="64" width="18" height="3" fill="#000000"/>
+      <rect x="60" y="64" width="30" height="3" fill="#000000"/>
+      <rect x="12" y="76" width="27" height="3" fill="#000000"/>
+      <rect x="60" y="76" width="21" height="3" fill="#000000"/>
+    </g>
+  </g>
+  <text x="552" y="318" font-family="sans-serif" font-size="12" fill="#000000">128</text>
+  <g id="icon-128" inkscape:label="128 px" transform="translate(552 172)">
+    <path id="frame-128" fill="#000000" d="M5 0H123V1H125V2H126V3H127V5H128V123H127V125H126V126H125V127H123V128H5V127H3V126H2V125H1V123H0V5H1V3H2V2H3V1H5Z"/>
+    <path id="toolbar-128" fill="#d4d4d4" d="M6 4H122V5H123V6H124V28H4V6H5V5H6Z"/>
+    <path id="left-128" fill="#a5dfd8" d="M4 36H60V124H6V123H5V122H4Z"/>
+    <path id="right-128" fill="#ffcd9c" d="M68 36H124V122H123V123H122V124H68Z"/>
+    <g id="boxes-128">
+      <rect x="12" y="8" width="16" height="16" fill="#000000"/>
+      <rect x="14" y="10" width="12" height="12" fill="#ffffee"/>
+      <rect x="34" y="8" width="16" height="16" fill="#000000"/>
+      <rect x="36" y="10" width="12" height="12" fill="#ffffee"/>
+      <rect x="56" y="8" width="16" height="16" fill="#000000"/>
+      <rect x="58" y="10" width="12" height="12" fill="#ffffee"/>
+      <rect x="78" y="8" width="16" height="16" fill="#000000"/>
+      <rect x="80" y="10" width="12" height="12" fill="#ffffee"/>
+      <rect x="100" y="8" width="16" height="16" fill="#000000"/>
+      <rect x="102" y="10" width="12" height="12" fill="#ffffee"/>
+    </g>
+    <g id="lines-128">
+      <rect x="16" y="54" width="32" height="4" fill="#000000"/>
+      <rect x="80" y="54" width="36" height="4" fill="#000000"/>
+      <rect x="16" y="70" width="40" height="4" fill="#000000"/>
+      <rect x="80" y="70" width="24" height="4" fill="#000000"/>
+      <rect x="16" y="86" width="24" height="4" fill="#000000"/>
+      <rect x="80" y="86" width="40" height="4" fill="#000000"/>
+      <rect x="16" y="102" width="36" height="4" fill="#000000"/>
+      <rect x="80" y="102" width="28" height="4" fill="#000000"/>
+    </g>
+  </g>
+  <text x="704" y="318" font-family="sans-serif" font-size="12" fill="#000000">256</text>
+  <g id="icon-256" inkscape:label="256 px" transform="translate(704 44)">
+    <path id="frame-256" fill="#000000" d="M12 0H244V1H247V2H249V3H250V4H251V5H252V6H253V7H254V9H255V12H256V244H255V247H254V249H253V250H252V251H251V252H250V253H249V254H247V255H244V256H12V255H9V254H7V253H6V252H5V251H4V250H3V249H2V247H1V244H0V12H1V9H2V7H3V6H4V5H5V4H6V3H7V2H9V1H12Z"/>
+    <path id="toolbar-256" fill="#d4d4d4" d="M13 8H243V9H245V10H246V11H247V13H248V56H8V13H9V11H10V10H11V9H13Z"/>
+    <path id="left-256" fill="#a5dfd8" d="M8 72H120V248H13V247H11V246H10V245H9V243H8Z"/>
+    <path id="right-256" fill="#ffcd9c" d="M136 72H248V243H247V245H246V246H245V247H243V248H136Z"/>
+    <g id="boxes-256">
+      <rect x="24" y="16" width="32" height="32" fill="#000000"/>
+      <rect x="28" y="20" width="24" height="24" fill="#ffffee"/>
+      <rect x="68" y="16" width="32" height="32" fill="#000000"/>
+      <rect x="72" y="20" width="24" height="24" fill="#ffffee"/>
+      <rect x="112" y="16" width="32" height="32" fill="#000000"/>
+      <rect x="116" y="20" width="24" height="24" fill="#ffffee"/>
+      <rect x="156" y="16" width="32" height="32" fill="#000000"/>
+      <rect x="160" y="20" width="24" height="24" fill="#ffffee"/>
+      <rect x="200" y="16" width="32" height="32" fill="#000000"/>
+      <rect x="204" y="20" width="24" height="24" fill="#ffffee"/>
+    </g>
+    <g id="lines-256">
+      <rect x="32" y="108" width="64" height="8" fill="#000000"/>
+      <rect x="160" y="108" width="72" height="8" fill="#000000"/>
+      <rect x="32" y="140" width="80" height="8" fill="#000000"/>
+      <rect x="160" y="140" width="48" height="8" fill="#000000"/>
+      <rect x="32" y="172" width="48" height="8" fill="#000000"/>
+      <rect x="160" y="172" width="80" height="8" fill="#000000"/>
+      <rect x="32" y="204" width="72" height="8" fill="#000000"/>
+      <rect x="160" y="204" width="56" height="8" fill="#000000"/>
+    </g>
+  </g>
+</svg>

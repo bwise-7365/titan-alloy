@@ -22,6 +22,9 @@ private:
 // gets it and MinGW has already expanded the wildcards in it.
 std::vector<std::string> arguments(int argc, char** argv);
 
+// Where the program is. Its data is beside it.
+base::Path programFolder();
+
 // Reads a file, or standard input for "-".
 base::Result<xml::Source> openInput(const std::string& name);
 

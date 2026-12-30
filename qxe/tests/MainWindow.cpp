@@ -7,12 +7,16 @@
 #include <qxe/gui/InsertPanel.hpp>
 #include <qxe/gui/MainWindow.hpp>
 #include <qxe/gui/ProblemsModel.hpp>
+#include <qxe/gui/ReviewPanel.hpp>
 #include <qxe/gui/SettingsDialog.hpp>
 #include <qxe/gui/XPathPanel.hpp>
 #include <qxe/gui/XsltPanel.hpp>
 #include <QAbstractScrollArea>
 #include <QAction>
+#include <QAbstractScrollArea>
 #include <QApplication>
+#include <QClipboard>
+#include <QComboBox>
 #include <QDropEvent>
 #include <QElapsedTimer>
 #include <QKeyEvent>
@@ -32,7 +36,9 @@ public:
     std::vector<base::Path> filesToOpen(QWidget*, const base::Path&) override { return {}; }
     base::Path fileToSave(QWidget*, const base::Path&) override { return saveAs; }
     base::Path grammar(QWidget*, const base::Path&) override { return schema; }
+    base::Path dtd(QWidget*, const base::Path&) override { return dtdFile; }
     base::Path stylesheet(QWidget*, const base::Path&) override { return sheet; }
+    base::Path rules(QWidget*, const base::Path&) override { return {}; }
     Unsaved unsaved(QWidget*, const QString&) override {
         ++unsavedCount;
         return onUnsaved;
@@ -47,6 +53,7 @@ public:
     base::Path saveAs;
     base::Path schema;
     base::Path sheet;
+    base::Path dtdFile;
     Unsaved onUnsaved = Unsaved::Cancel;
     std::optional<gui::Preferences> chosen;
     bool agree = false;
@@ -562,6 +569,184 @@ TEST_F(Window, OpensDroppedFiles) {
     QDropEvent drop(QPointF(5, 5), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(target, &drop);
     EXPECT_EQ(text(), "<dropped/>");
+}
+
+TEST_F(Window, GoesThroughMisspelledWords) {
+    auto& review = window.review();
+    auto& editor = window.page().editor();
+    editor.load("<t>A wrod.\nAnother wrod, a Knuthian speling</t>");
+    review.checkSpelling();
+    finish(review);
+    ASSERT_EQ(review.remarks().size(), 4u) << review.status().toStdString();
+    // The first one is selected, and has suggestions.
+    EXPECT_EQ(editor.selection(), (xml::Range{5, 9}));
+    ASSERT_GE(review.replacement().findText("word"), 0);
+
+    // The text goes into the document as text.
+    review.replacement().setEditText("R&D");
+    review.replace();
+    EXPECT_EQ(text(), "<t>A R&amp;D.\nAnother wrod, a Knuthian speling</t>");
+    ASSERT_EQ(review.remarks().size(), 3u);
+    EXPECT_EQ(text().substr(editor.selection().from, 4), "wrod");
+    review.ignore();
+    EXPECT_EQ(review.remarks().size(), 2u);
+    review.addWord();
+    EXPECT_EQ(settings.words(), QStringList{"Knuthian"});
+    ASSERT_EQ(review.remarks().size(), 1u);
+
+    // An edit before the place moves it.
+    editor.apply({{0, 0}, "<!-- new -->\n", {0, 0}});
+    ASSERT_EQ(review.remarks().size(), 1u);
+    const auto place = review.remarks()[0].place;
+    EXPECT_EQ(text().substr(place.from, place.to - place.from), "speling");
+    // An edit of the word itself makes the remark obsolete.
+    editor.apply({{place.to, place.to}, "s", {0, 0}});
+    EXPECT_TRUE(review.remarks().empty());
+
+    // Both decisions still hold.
+    review.checkSpelling();
+    finish(review);
+    ASSERT_EQ(review.remarks().size(), 1u);
+    EXPECT_EQ(review.remarks()[0].found, "spelings");
+
+    window.newDocument();
+    EXPECT_TRUE(review.remarks().empty());
+}
+
+TEST_F(Window, GoesThroughStyleRemarks) {
+    auto& review = window.review();
+    window.page().editor().load("<t>This is is it , &amp; more more</t>");
+    // The rule file that comes with QXE.
+    review.checkStyle();
+    finish(review);
+    ASSERT_EQ(review.remarks().size(), 3u) << review.status().toStdString();
+    review.replace();
+    review.replace();
+    review.replace();
+    EXPECT_EQ(text(), "<t>This is it, &amp; more</t>");
+    EXPECT_EQ(review.status(), "Nothing to remark");
+    window.page().editor().undo();
+    EXPECT_EQ(text(), "<t>This is it, &amp; more more</t>");
+
+    review.rules().setText("none.xml");
+    review.checkStyle();
+    finish(review);
+    EXPECT_TRUE(review.status().contains("none.xml"));
+}
+
+TEST_F(Window, LocksTags) {
+    auto& editor = window.page().editor();
+    auto* area = editor.findChild<QAbstractScrollArea*>();
+    auto press = [&](int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier, const QString& characters = {}) {
+        QKeyEvent event(QEvent::KeyPress, key, modifiers, characters);
+        QApplication::sendEvent(area, &event);
+    };
+    auto type = [&](const QString& characters) {
+        for (const auto each : characters) {
+            press(0, Qt::NoModifier, QString(each));
+        }
+    };
+    const auto choose = [&](const QString& name) {
+        for (auto* each : window.findChildren<QAction*>()) {
+            if (each->text() == name) {
+                each->trigger();
+                return;
+            }
+        }
+
+        FAIL() << name.toStdString();
+    };
+
+    editor.load("<a>\n  <p x=\"1\">One <b>two</b> three</p>\n  <p></p>\n</a>");
+    const auto original = text();
+    choose("&Lock Tags");
+    EXPECT_TRUE(editor.isLocked());
+
+    // In a tag, nothing works. In the text, everything typed is text.
+    editor.select({7, 7});
+    type("y");
+    press(Qt::Key_Backspace);
+    EXPECT_EQ(text(), original);
+    editor.select({19, 19});
+    type("<R&D>");
+    EXPECT_EQ(text(), "<a>\n  <p x=\"1\">One &lt;R&amp;D><b>two</b> three</p>\n  <p></p>\n</a>");
+    press(Qt::Key_Backspace);
+    press(Qt::Key_Backspace);
+    press(Qt::Key_Backspace);
+    EXPECT_EQ(text(), "<a>\n  <p x=\"1\">One &lt;R<b>two</b> three</p>\n  <p></p>\n</a>");
+
+    while (text() != original) {
+        const auto before = text();
+        editor.undo();
+        ASSERT_NE(text(), before);
+    }
+
+    // Commands of the editor component, and whole edits.
+    editor.select({6, 6});
+    press(Qt::Key_D, Qt::ControlModifier);
+    press(Qt::Key_L, Qt::ControlModifier | Qt::ShiftModifier);
+    EXPECT_EQ(text(), original);
+    EXPECT_FALSE(editor.apply({{0, 3}, "<z>", {0, 0}}));
+    EXPECT_FALSE(window.insert(qxe::gui::Insertion::Element, "new"));
+    editor.selectAll();
+    press(Qt::Key_Delete);
+    EXPECT_EQ(text(), "<a>\n  <p x=\"1\"><b></b></p>\n  <p></p>\n</a>");
+    editor.undo();
+    EXPECT_EQ(text(), original);
+
+    // Hidden tags are always locked.
+    choose("&Lock Tags");
+    EXPECT_FALSE(editor.isLocked());
+    choose("&Hide Tags and Attributes");
+    EXPECT_TRUE(editor.isLocked());
+
+    // At the start of a line that looks like "  One two three".
+    editor.select({6, 6});
+    type("X");
+    EXPECT_EQ(text(), "<a>\n  <p x=\"1\">XOne <b>two</b> three</p>\n  <p></p>\n</a>");
+    editor.undo();
+    editor.select({16, 26});
+    editor.copy();
+    EXPECT_EQ(QGuiApplication::clipboard()->text(), "ne two");
+    // An empty paragraph.
+    editor.select({45, 45});
+    editor.paste();
+    EXPECT_EQ(text(), "<a>\n  <p x=\"1\">One <b>two</b> three</p>\n  <p>ne two</p>\n</a>");
+
+    // Later tabs are the same.
+    window.newDocument();
+    EXPECT_TRUE(window.page().editor().isLocked());
+    choose("Show &Tags and Attributes");
+    EXPECT_FALSE(window.page().editor().isLocked());
+}
+
+TEST_F(Window, ConvertsDtds) {
+    auto convert = [&] {
+        for (auto* each : window.findChildren<QAction*>()) {
+            if (each->text() == "Convert &DTD to Schema...") {
+                each->trigger();
+            }
+        }
+    };
+    answers.dtdFile = dir.write("d.dtd", "<!ELEMENT r EMPTY><!ATTLIST r xml:lang CDATA #IMPLIED>");
+    answers.saveAs = dir.path() / "out.xsd";
+    dir.write("out-xml.xsd", "mine");
+    convert();
+    // The second file exists, and the answer is no.
+    EXPECT_FALSE(std::filesystem::exists(answers.saveAs));
+    EXPECT_TRUE(answers.asked.contains("out-xml.xsd"));
+
+    answers.agree = true;
+    convert();
+    EXPECT_EQ(window.page().path().filename(), "out.xsd");
+    EXPECT_NE(text().find("schemaLocation=\"out-xml.xsd\""), std::string::npos);
+
+    // Never behind the back of an open tab.
+    convert();
+    EXPECT_TRUE(answers.lastError.contains("another tab"));
+    answers.dtdFile = dir.write("bad.dtd", "<!ELEMENT");
+    convert();
+    EXPECT_TRUE(answers.lastError.contains("bad.dtd"));
 }
 
 int main(int argc, char** argv) {

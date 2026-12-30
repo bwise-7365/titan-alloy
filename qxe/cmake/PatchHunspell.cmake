@@ -1,0 +1,15 @@
+# Hunspell opens files by their name in the system's code page, which fails for
+# many folder names on Windows. We give it UTF-8. Runs in the source directory.
+set(file src/hunspell/csutil.cxx)
+file(READ ${file} text)
+set(old "  stream.open(path, mode);\n}")
+string(FIND "${text}" "${old}" found)
+if(found EQUAL -1)
+    message(FATAL_ERROR "This version of Hunspell needs another patch")
+endif()
+string(REPLACE "${old}" "  stream.open(std::filesystem::u8path(path), mode);\n}" text "${text}")
+string(REPLACE "#include <cctype>\n" "#include <cctype>\n#include <filesystem>\n" text "${text}")
+file(WRITE ${file} "${text}")
+file(READ CMakeLists.txt text)
+string(REPLACE "cxx_std_14" "cxx_std_17" text "${text}")
+file(WRITE CMakeLists.txt "${text}")

@@ -12,4 +12,7 @@ void addValidate(CLI::App& cli, ExitCode& exit);
 void addFormat(CLI::App& cli, ExitCode& exit);
 void addXPath(CLI::App& cli, ExitCode& exit);
 void addXslt(CLI::App& cli, ExitCode& exit);
+void addDtdToSchema(CLI::App& cli, ExitCode& exit);
+void addStyle(CLI::App& cli, ExitCode& exit);
+void addSpell(CLI::App& cli, ExitCode& exit);
 } // namespace qxe::cli

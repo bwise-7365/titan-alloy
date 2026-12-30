@@ -67,8 +67,16 @@ function(qxe_fetch_dependencies)
     # --- Hunspell: spelling ---------------------------------------------------
     qxe_declare(hunspell
         https://github.com/hunspell/hunspell/releases/download/v1.7.6/hunspell-1.7.6.tar.gz
-        9c650ace31d4d8cc1da925a9507c3de1d50f1a54857af2f72429f517d5d53467)
+        9c650ace31d4d8cc1da925a9507c3de1d50f1a54857af2f72429f517d5d53467
+        PATCH_COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/PatchHunspell.cmake")
     FetchContent_MakeAvailable(hunspell)
+
+    # --- An American English dictionary for it, made from SCOWL. Data only. ---
+    qxe_declare(dictionary
+        https://downloads.sourceforge.net/project/wordlist/speller/2020.12.07/hunspell-en_US-2020.12.07.zip
+        616348ad645a716d91c8a6645065e710f15e9dda3ffef60cdf7ec8a4e27975af)
+    FetchContent_MakeAvailable(dictionary)
+    set(QXE_DICTIONARY_DIR "${dictionary_SOURCE_DIR}" PARENT_SCOPE)
 
     # --- QScintilla: the editor component. It uses qmake, so this is ours. ----
     # Source lists follow src/qscintilla.pro.

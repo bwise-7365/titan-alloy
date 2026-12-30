@@ -193,26 +193,26 @@ base::Result<std::vector<Match>> Search::all(std::string_view text) const {
     return matches;
 }
 
-base::Result<Replacement> Search::replace(std::string_view text, std::string_view with,
-                                          std::optional<Match> only) const {
-    const auto wanted = regex_ ? withLineEnds(with, text) : std::string(with);
-    const std::uint32_t syntax =
-        regex_ ? (PCRE2_SUBSTITUTE_EXTENDED | PCRE2_SUBSTITUTE_UNSET_EMPTY) : PCRE2_SUBSTITUTE_LITERAL;
-    Replacement result;
-    std::string buffer(256, '\0');
+struct Search::Changes {
+    const Search& search;
+    std::string_view text;
+    std::string wanted;
+    std::uint32_t syntax;
+    std::string buffer = std::string(256, '\0');
     int failure = 0;
 
-    auto error = code_->scan(text, limit_, [&](Match match, pcre2_match_data* data, pcre2_match_context* context,
-                                               std::size_t start, std::uint32_t options) {
-        if (only && (match != *only)) {
-            // They come in order.
-            return match.from <= only->from;
-        }
+    Changes(const Search& owner, std::string_view all, std::string_view with)
+        : search(owner), text(all), wanted(owner.regex_ ? withLineEnds(with, all) : std::string(with)),
+          syntax(owner.regex_ ? (PCRE2_SUBSTITUTE_EXTENDED | PCRE2_SUBSTITUTE_UNSET_EMPTY)
+                              : PCRE2_SUBSTITUTE_LITERAL) {}
 
+    // The new text for the match that was just found. Empty if that fails.
+    std::optional<std::string_view> make(pcre2_match_data* data, pcre2_match_context* context, std::size_t start,
+                                         std::uint32_t options) {
         while (true) {
             PCRE2_SIZE size = buffer.size();
             const int code = pcre2_substitute(
-                code_->pattern.get(), units(text), text.size(), start,
+                search.code_->pattern.get(), units(text), text.size(), start,
                 options | syntax | PCRE2_SUBSTITUTE_MATCHED | PCRE2_SUBSTITUTE_REPLACEMENT_ONLY |
                     PCRE2_SUBSTITUTE_OVERFLOW_LENGTH,
                 data, context, units(wanted), wanted.size(), reinterpret_cast<PCRE2_UCHAR*>(buffer.data()), &size);
@@ -224,29 +224,79 @@ base::Result<Replacement> Search::replace(std::string_view text, std::string_vie
 
             if (code < 0) {
                 failure = code;
-                return false;
+                return {};
             }
 
-            if (result.count == 0) {
-                result.replaced.from = match.from;
-            }
-            else {
-                result.text += text.substr(result.replaced.to, match.from - result.replaced.to);
-            }
-
-            result.text.append(buffer, 0, size);
-            result.replaced.to = match.to;
-            ++result.count;
-            return !only;
+            return std::string_view(buffer).substr(0, size);
         }
+    }
+
+    [[nodiscard]] base::Error error() const { return {"In the new text: " + message(failure)}; }
+};
+
+base::Result<Replacement> Search::replace(std::string_view text, std::string_view with,
+                                          std::optional<Match> only) const {
+    Changes changes(*this, text, with);
+    Replacement result;
+
+    auto error = code_->scan(text, limit_, [&](Match match, pcre2_match_data* data, pcre2_match_context* context,
+                                               std::size_t start, std::uint32_t options) {
+        if (only && (match != *only)) {
+            // They come in order.
+            return match.from <= only->from;
+        }
+
+        const auto made = changes.make(data, context, start, options);
+
+        if (!made) {
+            return false;
+        }
+
+        if (result.count == 0) {
+            result.replaced.from = match.from;
+        }
+        else {
+            result.text += text.substr(result.replaced.to, match.from - result.replaced.to);
+        }
+
+        result.text += *made;
+        result.replaced.to = match.to;
+        ++result.count;
+        return !only;
     });
 
     if (error) {
         return *error;
     }
 
-    if (failure != 0) {
-        return base::Error{"In the new text: " + message(failure)};
+    if (changes.failure != 0) {
+        return changes.error();
+    }
+
+    return result;
+}
+
+base::Result<std::vector<Replacement>> Search::each(std::string_view text, std::string_view with) const {
+    Changes changes(*this, text, with);
+    std::vector<Replacement> result;
+
+    auto error = code_->scan(text, limit_, [&](Match match, pcre2_match_data* data, pcre2_match_context* context,
+                                               std::size_t start, std::uint32_t options) {
+        const auto made = changes.make(data, context, start, options);
+
+        if (made) {
+            result.push_back({match, std::string(*made), 1});
+        }
+
+        return made.has_value();
+    });
+
+    if (error) {
+        return *error;
+    }
+
+    if (changes.failure != 0) {
+        return changes.error();
     }
 
     return result;

@@ -298,7 +298,11 @@ void FindBar::replace() {
     }
 
     const auto end = match.from + result->text.size();
-    editor_->apply({{match.from, match.to}, result->text, {end, end}});
+
+    if (!editor_->apply({{match.from, match.to}, result->text, {end, end}})) {
+        report(tr("The tags are locked"), true);
+        return;
+    }
 
     if (!refresh() || matches_.empty()) {
         showStatus();
@@ -328,7 +332,12 @@ void FindBar::replaceAll() {
     if (result->count > 0) {
         const auto cursor = editor_->cursor();
         const auto& [replaced, text, count] = *result;
-        editor_->apply({{replaced.from, replaced.to}, text, {replaced.from, replaced.from}});
+
+        if (!editor_->apply({{replaced.from, replaced.to}, text, {replaced.from, replaced.from}})) {
+            report(tr("Some of these are in the tags, which are locked"), true);
+            return;
+        }
+
         editor_->goTo(cursor);
         refresh();
         delay_.stop();

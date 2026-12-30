@@ -45,11 +45,15 @@ public:
     [[nodiscard]] base::Result<Replacement> replace(std::string_view text, std::string_view with,
                                                     std::optional<Match> only = {}) const;
 
+    // One for each match, to be used or not.
+    [[nodiscard]] base::Result<std::vector<Replacement>> each(std::string_view text, std::string_view with) const;
+
     // For each call. The default suits a person who waits.
     void setTimeLimit(std::chrono::milliseconds limit) { limit_ = limit; }
 
 private:
     struct Code;
+    struct Changes;
     Search(std::shared_ptr<const Code> code, bool regex) : code_(std::move(code)), regex_(regex) {}
 
     std::shared_ptr<const Code> code_;

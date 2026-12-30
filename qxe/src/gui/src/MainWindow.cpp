@@ -7,10 +7,13 @@
 #include <qxe/gui/FindBar.hpp>
 #include <qxe/gui/InsertPanel.hpp>
 #include <qxe/gui/ProblemsModel.hpp>
+#include <qxe/gui/ReviewPanel.hpp>
 #include <qxe/gui/XPathPanel.hpp>
 #include <qxe/gui/XsltPanel.hpp>
+#include <qxe/xml/DtdToSchema.hpp>
 #include <qxe/xml/Insert.hpp>
 #include <Qsci/qsciglobal.h>
+#include <QActionGroup>
 #include <QCloseEvent>
 #include <QDockWidget>
 #include <QGuiApplication>
@@ -46,6 +49,7 @@ MainWindow::MainWindow(Dialogs& dialogs, Settings& settings, QWidget* parent)
     : QMainWindow(parent), dialogs_(dialogs), settings_(settings), preferences_(settings.preferences()),
       tabs_(new QTabWidget(this)), find_(new FindBar(this)),
       xpath_(new XPathPanel(this)), xslt_(new XsltPanel(dialogs, this)),
+      review_(new ReviewPanel(dialogs, settings, this)),
       problems_(new ProblemsModel(this)) {
     tabs_->setDocumentMode(true);
     tabs_->setTabsClosable(true);
@@ -168,6 +172,18 @@ void MainWindow::createMenus() {
     viewMenu_->addSeparator();
 
     // The same keys as in XML Copy Editor.
+    auto* views = new QActionGroup(this);
+    auto addView = [this, views](const QString& text, const QKeySequence& key, TagView view) {
+        auto* action = viewMenu_->addAction(text, key, this, [this, view] { showTags(view); });
+        action->setCheckable(true);
+        action->setChecked(settings_.tagView() == view);
+        views->addAction(action);
+    };
+    addView(tr("Show &Tags and Attributes"), QKeySequence(Qt::CTRL | Qt::Key_T), TagView::Everything);
+    addView(tr("Hide &Attributes Only"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_A), TagView::NoAttributes);
+    addView(tr("&Hide Tags and Attributes"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T), TagView::NoTags);
+    viewMenu_->addSeparator();
+
     auto* insertMenu = menuBar()->addMenu(tr("&Insert"));
     insertMenu->addAction(tr("&Element..."), QKeySequence(Qt::CTRL | Qt::Key_I), this,
                           [this] { startInserting(Insertion::Element); });
@@ -181,6 +197,11 @@ void MainWindow::createMenus() {
 
     xmlMenu_ = menuBar()->addMenu(tr("&XML"));
     xmlMenu_->addAction(tr("&Format Document"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F), this, &MainWindow::format);
+    lock_ = xmlMenu_->addAction(tr("&Lock Tags"), QKeySequence(Qt::CTRL | Qt::Key_L), this, [this](bool on) {
+        settings_.setTagsLocked(on);
+        applyTags();
+    });
+    lock_->setCheckable(true);
     xmlMenu_->addSeparator();
     xmlMenu_->addAction(tr("&Check Now"), QKeySequence(Qt::Key_F5), this, [this] { page().checkAfresh(); });
     xmlMenu_->addAction(tr("&Validate Against..."), this, &MainWindow::addGrammar);
@@ -193,6 +214,10 @@ void MainWindow::createMenus() {
         page().setCheckOptions(std::move(options));
     });
     grammarsMenu_ = xmlMenu_->addMenu(tr("&Stop Validating Against"));
+
+    xmlMenu_->addAction(tr("Convert &DTD to Schema..."), this, &MainWindow::convertDtd);
+
+    toolsMenu_ = menuBar()->addMenu(tr("&Tools"));
 
     auto* help = menuBar()->addMenu(tr("&Help"));
     help->addAction(tr("&About QXE"), this, &MainWindow::showAbout);
@@ -212,6 +237,7 @@ void MainWindow::createProblems() {
     problemsDock_ = addBelow(problemsView_, tr("Problems"), QStringLiteral("problems"));
     auto* xpath = addBelow(xpath_, tr("XPath"), QStringLiteral("xpath"));
     auto* xslt = addBelow(xslt_, tr("XSLT"), QStringLiteral("xslt"));
+    auto* review = addBelow(review_, tr("Style and Spelling"), QStringLiteral("review"));
     problemsDock_->raise();
     resizeDocks({problemsDock_}, {180}, Qt::Vertical);
 
@@ -225,6 +251,17 @@ void MainWindow::createProblems() {
         xslt->show();
         xslt->raise();
         xslt_->run();
+    });
+    // The same keys as in XML Copy Editor.
+    toolsMenu_->addAction(tr("Check &Spelling"), QKeySequence(Qt::Key_F7), this, [this, review] {
+        review->show();
+        review->raise();
+        review_->checkSpelling();
+    });
+    toolsMenu_->addAction(tr("Check S&tyle"), QKeySequence(Qt::SHIFT | Qt::Key_F7), this, [this, review] {
+        review->show();
+        review->raise();
+        review_->checkStyle();
     });
     connect(xslt_, &XsltPanel::messageChosen, this, &MainWindow::goTo);
     connect(xslt_, &XsltPanel::transformed, this, &MainWindow::showTransformed);
@@ -251,6 +288,7 @@ void MainWindow::showPage() {
     find_->setEditor(page().editor());
     xpath_->setPage(page());
     xslt_->setPage(page());
+    review_->setPage(page());
 }
 
 void MainWindow::showTransformed(const app::TextFile& result, const base::Path& stylesheet) {
@@ -303,9 +341,11 @@ void MainWindow::createPanels() {
 
 void MainWindow::createStatus() {
     summary_ = new QLabel(this);
+    locked_ = new QLabel(tr("Tags locked"), this);
     encoding_ = new QLabel(this);
     cursor_ = new QLabel(this);
     statusBar()->addWidget(summary_, 1);
+    statusBar()->addPermanentWidget(locked_);
     statusBar()->addPermanentWidget(encoding_);
     statusBar()->addPermanentWidget(cursor_);
 }
@@ -329,8 +369,14 @@ void MainWindow::newDocument() {
     connect(created, &DocumentPage::checkChanged, this, whenCurrent(&MainWindow::showCheck));
     connect(&created->editor(), &EditorWidget::cursorMoved, this, whenCurrent(&MainWindow::showCursor));
     connect(&created->editor(), &EditorWidget::filesDropped, this, &MainWindow::openFiles);
+    connect(&created->editor(), &EditorWidget::refused, this, [this] {
+        statusBar()->showMessage(lock_->isEnabled() ? tr("The tags are locked. XML > Lock Tags unlocks them.")
+                                                    : tr("Hidden tags are locked. Ctrl+T shows them."),
+                                 5000);
+    });
 
     tabs_->setCurrentIndex(tabs_->addTab(created, created->name()));
+    applyTags();
     created->check();
     showState();
     showCursor();
@@ -515,6 +561,66 @@ void MainWindow::addGrammar() {
     page().setCheckOptions(std::move(options));
 }
 
+void MainWindow::convertDtd() {
+    const auto& open = page().path();
+    const auto dtd = dialogs_.dtd(this, (open.extension() == ".dtd") ? open : nearby());
+
+    if (dtd.empty()) {
+        return;
+    }
+
+    const auto target = dialogs_.fileToSave(this, base::Path(dtd).replace_extension(".xsd"));
+
+    if (target.empty()) {
+        return;
+    }
+
+    const auto converted = xml::convertDtd(dtd, base::toUtf8(target.filename()));
+
+    if (converted.files.empty()) {
+        dialogs_.error(this, toQt(std::string_view(base::toText(converted.diagnostics.front()))));
+        return;
+    }
+
+    // The dialog has only asked about the first file.
+    QStringList existing;
+
+    for (const auto& each : converted.files) {
+        const auto path = target.parent_path() / base::pathFromUtf8(each.name);
+        const bool first = &each == &converted.files.front();
+        std::error_code error;
+
+        if (indexOf(first ? target : path) >= 0) {
+            dialogs_.error(this, tr("%1 is open in another tab. Close that tab first.").arg(toQt(path)));
+            return;
+        }
+
+        if (!first && std::filesystem::exists(path, error)) {
+            existing << toQt(path);
+        }
+    }
+
+    if (!existing.isEmpty() &&
+        !dialogs_.confirm(this, tr("The schema has a file for each namespace. Replace these?\n\n%1")
+                                    .arg(existing.join(QLatin1Char('\n'))),
+                          tr("Replace"))) {
+        return;
+    }
+
+    if (const auto error = xml::writeSchemas(converted, target)) {
+        dialogs_.error(this, toQt(std::string_view(error->message)));
+        return;
+    }
+
+    if (openFile(target)) {
+        const auto others = converted.files.size() - 1;
+        statusBar()->showMessage(
+            (converted.diagnostics.empty() ? tr("Converted") : tr("Converted, with remarks at the top of the schema")) +
+                (others > 0 ? tr(". Files for other namespaces beside it: %1").arg(others) : QString()),
+            10000);
+    }
+}
+
 void MainWindow::showRecentFiles() {
     recentMenu_->clear();
     const auto names = settings_.recentFiles();
@@ -549,6 +655,26 @@ void MainWindow::applyPreferences() {
 
     for (int i = 0; i < tabs_->count(); ++i) {
         pageAt(i).setPreferences(preferences_, isDark());
+    }
+}
+
+void MainWindow::showTags(TagView view) {
+    settings_.setTagView(view);
+    applyTags();
+}
+
+void MainWindow::applyTags() {
+    const auto view = settings_.tagView();
+    // Nobody should change what they cannot see.
+    const bool hidden = view != TagView::Everything;
+    const bool locked = hidden || settings_.tagsLocked();
+    lock_->setChecked(locked);
+    lock_->setEnabled(!hidden);
+    locked_->setVisible(locked);
+
+    for (int i = 0; i < tabs_->count(); ++i) {
+        pageAt(i).editor().setTagView(view);
+        pageAt(i).editor().setLocked(locked);
     }
 }
 
@@ -593,7 +719,10 @@ bool MainWindow::insert(Insertion kind, const QString& name) {
         return false;
     }
 
-    editor.apply(*edit);
+    if (!editor.apply(*edit)) {
+        return false;
+    }
+
     page().setFocus();
     return true;
 }

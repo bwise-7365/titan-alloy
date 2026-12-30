@@ -66,7 +66,7 @@ expressions and XSLT stylesheets. The program is inspired by XML Copy Editor, bu
 contains none of its source.
 
 QXE validates against DTDs, XML Schemas and RELAX NG schemas. It supports XPath~1.0 and XSLT~1.0. It
-does not yet check spelling or style.
+also checks spelling and style in the text between the tags.
 
 Four requirements explain most of the design:
 
@@ -116,8 +116,8 @@ The design is easier to follow with the program in view, so we begin with a shor
 
 \subsection{The window}
 
-Figure~\ref{fig:main-window} shows the main window. Each file has a tab. Below the text are three panels
-that share one place: the problems, XPath and XSLT. The panels on the right list what can be inserted at
+Figure~\ref{fig:main-window} shows the main window. Each file has a tab. Below the text are four panels
+that share one place: the problems, XPath, XSLT, and style and spelling. The panels on the right list what can be inserted at
 the cursor. The status bar shows the result of the last check, the encoding of the file and the position
 of the cursor.
 
@@ -197,6 +197,28 @@ and the panel shows a message that the stylesheet produced.}
 \label{fig:tools}
 \end{figure}
 
+\subsection{Style and spelling}
+
+\key{F7} checks the spelling of the text and \key{Shift+F7} its style. The panel lists the remarks, and the
+user replaces, ignores or accepts each of them. The style rules are regular expressions in a file, which has
+the format of XML Copy Editor.
+
+\subsection{Hidden and locked tags}
+
+\key{Ctrl+L} locks the markup, so that only the text between the tags can change. \key{Ctrl+Shift+T} hides the
+tags as well, and \key{Ctrl+T} shows them again. Hidden tags are always locked.
+
+While the tags are locked, the class \code{EditorWidget} makes the QScintilla component read-only. It handles
+the keys itself, and the functions in \code{Lock.hpp} work out each edit. Before it applies an edit, it compares
+the markup of the old and the new text with \code{xml::sameMarkup}. It refuses the edit if they differ.
+
+\subsection{Conversion of a DTD}
+
+The function \code{xml::convertDtd} reads a DTD with libxml2 and writes an XML Schema that accepts the same
+documents. It returns one file for each namespace, because a schema file cannot cover more than one. A schema
+cannot declare entities, and the first file starts with a comment that says so. The tests compare the verdicts
+of the DTD and the schema on the same documents.
+
 \subsection{Settings}
 
 \key{Ctrl+,} opens the settings in Figure~\ref{fig:settings}(a). The theme applies to the whole window,
@@ -255,8 +277,7 @@ layer further below: \code{gui}, for example, calls \code{xml} and \code{text} d
   files.
 \item[\code{xml}] contains everything that requires knowledge of XML: validation, formatting, XPath, XSLT,
   encodings, and the rules for inserting and completing.
-\item[\code{text}] searches and replaces text without regard to XML. Hunspell is linked in
-  preparation for a spelling checker, but it is not used yet.
+\item[\code{text}] searches and replaces text without regard to XML, and looks up words in a dictionary.
 \item[\code{app}] combines the lower layers into operations that a user would recognize, such as ``check
   this document against these grammars''.
 \item[\code{cli}] and \textbf{\code{gui}} are the two programs. Neither contains rules about XML.
@@ -409,6 +430,11 @@ collected from the text again at every check.
 \label{fig:app-types}
 \end{figure}
 
+The classes \code{StyleRules} and \code{Spelling} in \code{Review.hpp} check the text that a reader would see.
+The function \code{xml::prose} extracts this text, resolves its character references, and records where each
+part is in the document. Both classes return a list of \code{Remark} structures, whose places refer to the
+document itself. While the user edits, the class \code{ReviewPanel} moves these places with the text.
+
 The structure \code{TextFile} combines the text of a file with its encoding and the time at which it was
 last read or written. Section~\ref{sec:text} describes its use.
 
@@ -488,7 +514,7 @@ receives the new future and ignores the old one. If the text has changed but the
 started yet, the timer is active, and \code{showResult} discards the result. The line numbers in such a
 result could be wrong.
 
-The panels for XPath and XSLT use \code{inBackground} in the same way.
+The panels for XPath, XSLT, and style and spelling use \code{inBackground} in the same way.
 
 % =====================================================================
 \section{Completing a Name}
@@ -578,6 +604,8 @@ A completion is missing or wrong & \code{DocumentPage::whenTyped}, then \code{xm
 An end tag appears where it should not & \code{xml::closeTag} \\
 An element is inserted in the wrong place & \code{MainWindow::insert}, then \code{xml::insertChild} \\
 A search finds too much or too little & \code{text::Search::compile} \\
+A remark on style or spelling is wrong & \code{xml::prose}, then \code{check} of \code{StyleRules} or
+  \code{Spelling} \\
 Characters are damaged by opening or saving & \code{xml::decode}, \code{xml::encode} \\
 A transform fails without a clear message & \code{xml::transform} \\
 A setting is not kept & \code{Settings::preferences} \\
@@ -611,6 +639,9 @@ Program or test & Subject \\
 \code{insert\_tests} & Vocabularies, context, insertion and the guide \\
 \code{complete\_tests} & Completion and end tags \\
 \code{search\_tests} & Finding, replacing and slow patterns \\
+\code{lock\_tests} & Edits that leave the markup alone \\
+\code{dtd\_tests} & Conversion of a DTD to a schema \\
+\code{review\_tests} & Style rules, spelling and the text between the tags \\
 \code{app\_tests} & Text files, encodings and version information \\
 \code{gui\_tests} & The window, with prepared answers in place of dialogs \\
 \code{dependency\_tests} & Whether each library works in this build \\

@@ -19,7 +19,9 @@ public:
     // An empty path means that the user cancelled.
     virtual base::Path fileToSave(QWidget* parent, const base::Path& suggested);
     virtual base::Path grammar(QWidget* parent, const base::Path& near);
+    virtual base::Path dtd(QWidget* parent, const base::Path& near);
     virtual base::Path stylesheet(QWidget* parent, const base::Path& near);
+    virtual base::Path rules(QWidget* parent, const base::Path& near);
     virtual Unsaved unsaved(QWidget* parent, const QString& name);
     virtual bool confirm(QWidget* parent, const QString& question, const QString& action);
     // Empty if the user cancelled.

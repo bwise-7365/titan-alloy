@@ -6,6 +6,7 @@ add_library(qxe_gui STATIC
     src/InsertPanel.cpp include/qxe/gui/InsertPanel.hpp
     src/MainWindow.cpp include/qxe/gui/MainWindow.hpp
     src/ProblemsModel.cpp include/qxe/gui/ProblemsModel.hpp
+    src/ReviewPanel.cpp include/qxe/gui/ReviewPanel.hpp
     src/Settings.cpp include/qxe/gui/Settings.hpp
     src/SettingsDialog.cpp include/qxe/gui/SettingsDialog.hpp
     src/XPathPanel.cpp include/qxe/gui/XPathPanel.hpp
@@ -27,6 +28,7 @@ if(WIN32)
     target_sources(qxe PRIVATE "${images}/qxe.rc")
     target_include_directories(qxe PRIVATE "${images}")
 endif()
+add_dependencies(qxe qxe_data)
 qxe_use_compiler_runtime(qxe)
 qxe_deploy_qt(qxe)
 qxe_warnings(qxe)

@@ -1,7 +1,10 @@
 #include "Commands.hpp"
 #include "Console.hpp"
 #include "Json.hpp"
+#include <qxe/app/Review.hpp>
+#include <qxe/app/TextFile.hpp>
 #include <qxe/xml/Catalog.hpp>
+#include <qxe/xml/DtdToSchema.hpp>
 #include <qxe/xml/Format.hpp>
 #include <qxe/xml/Transform.hpp>
 #include <qxe/xml/XPath.hpp>
@@ -100,6 +103,45 @@ std::string jsonArray(const Range& range, Convert convert) {
     }
 
     return result + ']';
+}
+
+struct ReviewOptions {
+    std::vector<std::string> files;
+    std::string report = "text";
+};
+
+// Prints what check(text) says about each file.
+template <typename Check>
+void review(const ReviewOptions& options, ExitCode& exit, Check check) {
+    const bool json = options.report == "json";
+    std::vector<std::string> entries;
+
+    for (const auto& name : inputs(options.files)) {
+        const auto source = openInput(name);
+        const auto file = source ? app::textOf(source->bytes) : base::Result<app::TextFile>(base::Error{source.error()});
+
+        if (!file) {
+            std::cerr << name << ": " << file.error() << '\n';
+            exit = ExitCode::Failure;
+            continue;
+        }
+
+        const auto found = app::toDiagnostics(check(file->text), file->text, name);
+        exit = worse(exit, found.empty() ? ExitCode::Ok : ExitCode::Problems);
+
+        if (json) {
+            entries.push_back(std::format(R"({{"file":{},"diagnostics":{}}})", jsonString(name), jsonArray(found, toJson)));
+            continue;
+        }
+
+        for (const auto& each : found) {
+            std::cout << base::toText(each) << '\n';
+        }
+    }
+
+    if (json) {
+        std::cout << jsonArray(entries, [](const auto& entry) { return entry; }) << '\n';
+    }
 }
 }
 
@@ -365,6 +407,116 @@ void addXslt(CLI::App& cli, ExitCode& exit) {
         }
 
         exit = result.output ? deliver(*result.output, options->output) : ExitCode::Problems;
+    });
+}
+
+void addDtdToSchema(CLI::App& cli, ExitCode& exit) {
+    struct Options {
+        std::string dtd;
+        std::vector<std::string> namespaces;
+        std::string output;
+        AccessOptions access;
+    };
+    auto options = std::make_shared<Options>();
+    auto* command = cli.add_subcommand("dtd2xsd", "Convert a DTD to an XML Schema");
+    command->add_option("dtd", options->dtd, "The .dtd file")->required();
+    command->add_option("-n,--ns", options->namespaces, "Say what a prefix in the DTD stands for (repeatable)")
+        ->allow_extra_args(false)
+        ->check(isPair);
+    command->add_option("-o,--output", options->output,
+                        "Write to this file, and beside it one for each further namespace");
+    options->access.addTo(*command);
+
+    command->callback([options, &exit] {
+        const auto dtd = base::pathFromUtf8(options->dtd);
+
+        if (!options->access.prepare()) {
+            exit = ExitCode::Failure;
+            return;
+        }
+
+        if (const auto readable = base::readFile(dtd); !readable) {
+            std::cerr << readable.error() << '\n';
+            exit = ExitCode::Failure;
+            return;
+        }
+
+        const auto output = base::pathFromUtf8(options->output.empty() ? "schema.xsd" : options->output);
+        const auto converted = xml::convertDtd(dtd, base::toUtf8(output.filename()), pairs(options->namespaces),
+                                               options->access.access());
+
+        for (const auto& each : converted.diagnostics) {
+            std::cerr << base::toText(each) << '\n';
+        }
+
+        if (converted.files.empty()) {
+            exit = ExitCode::Problems;
+        }
+        else if (!options->output.empty()) {
+            if (const auto error = xml::writeSchemas(converted, output)) {
+                std::cerr << error->message << '\n';
+                exit = ExitCode::Failure;
+            }
+        }
+        else if (converted.files.size() > 1) {
+            std::cerr << "This DTD has several namespaces and needs several files. Name the first one with --output\n";
+            exit = ExitCode::Failure;
+        }
+        else {
+            exit = deliver(converted.files.front().text, {});
+        }
+    });
+}
+
+void addStyle(CLI::App& cli, ExitCode& exit) {
+    struct Options : ReviewOptions {
+        std::string rules;
+    };
+    auto options = std::make_shared<Options>();
+    auto* command = cli.add_subcommand("style", "Check the text of files against style rules");
+    addFiles(*command, options->files);
+    command->add_option("-r,--rules", options->rules, "Rule file in the format of XML Copy Editor (default: Basics.xml)");
+    addReport(*command, options->report);
+
+    command->callback([options, &exit] {
+        const auto rules = app::StyleRules::load(options->rules.empty() ? programFolder() / "rulesets" / "Basics.xml"
+                                                                        : base::pathFromUtf8(options->rules));
+
+        if (!rules) {
+            std::cerr << rules.error() << '\n';
+            exit = ExitCode::Failure;
+            return;
+        }
+
+        review(*options, exit, [&rules](const std::string& text) { return rules->check(text); });
+    });
+}
+
+void addSpell(CLI::App& cli, ExitCode& exit) {
+    struct Options : ReviewOptions {
+        std::string dictionary = "en_US";
+    };
+    auto options = std::make_shared<Options>();
+    auto* command = cli.add_subcommand("spell", "Check the spelling in the text of files");
+    addFiles(*command, options->files);
+    command->add_option("-d,--dictionary", options->dictionary,
+                        "Hunspell .dic file, or the name of one in the dictionaries folder")
+        ->capture_default_str();
+    addReport(*command, options->report);
+
+    command->callback([options, &exit] {
+        const auto known = app::dictionariesIn({programFolder() / "dictionaries"});
+        const auto named = known.find(options->dictionary);
+        const auto spelling =
+            app::Spelling::load((named == known.end()) ? base::pathFromUtf8(options->dictionary) : named->second);
+
+        if (!spelling) {
+            std::cerr << spelling.error() << '\n';
+            exit = ExitCode::Failure;
+            return;
+        }
+
+        review(*options, exit, [&spelling](const std::string& text) { return (*spelling)->check(text); });
     });
 }
 } // namespace qxe::cli

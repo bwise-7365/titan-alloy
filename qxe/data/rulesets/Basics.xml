@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset>
+  <title>Basics</title>
+  <rule>
+    <report>word repeated</report>
+    <regex>
+      <find>\b(\p{L}+)\s+\1\b</find>
+      <replace tentative="true">\1</replace>
+    </regex>
+  </rule>
+  <rule>
+    <report>space before a punctuation mark</report>
+    <regex>
+      <find>(?&lt;=\w)[ \t]+([,;:.!?])(?![\w.])</find>
+      <replace>\1</replace>
+    </regex>
+  </rule>
+  <rule>
+    <report>no space after a comma or semicolon</report>
+    <regex>
+      <find>(?&lt;=\p{L})([,;])(\p{L})</find>
+      <replace>\1 \2</replace>
+    </regex>
+  </rule>
+  <rule>
+    <report>several spaces between words</report>
+    <regex>
+      <find>(?&lt;=\S) {2,}(?=\S)</find>
+      <replace> </replace>
+    </regex>
+  </rule>
+  <rule>
+    <report>hyphen used as a dash</report>
+    <regex>
+      <find>(?&lt;=\w)(?: - |--)(?=\w)</find>
+      <replace tentative="true">—</replace>
+    </regex>
+  </rule>
+  <rule>
+    <report>open question</report>
+    <regex>
+      <find>\?\?+|\bTODO\b|\bTBD\b</find>
+      <replace/>
+    </regex>
+  </rule>
+</ruleset>

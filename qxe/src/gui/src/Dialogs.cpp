@@ -37,9 +37,19 @@ base::Path Dialogs::grammar(QWidget* parent, const base::Path& near) {
                                                tr("Schemas (*.xsd *.rng *.dtd)")));
 }
 
+base::Path Dialogs::dtd(QWidget* parent, const base::Path& near) {
+    return toPath(QFileDialog::getOpenFileName(parent, tr("Convert DTD to Schema"), toQt(near),
+                                               tr("DTDs (*.dtd)") + ";;" + tr("All files (*)")));
+}
+
 base::Path Dialogs::stylesheet(QWidget* parent, const base::Path& near) {
     return toPath(QFileDialog::getOpenFileName(parent, tr("Transform With"), toQt(near),
                                                tr("Stylesheets (*.xsl *.xslt)") + ";;" + tr("All files (*)")));
+}
+
+base::Path Dialogs::rules(QWidget* parent, const base::Path& near) {
+    return toPath(QFileDialog::getOpenFileName(parent, tr("Choose Style Rules"), toQt(near),
+                                               tr("Rule files (*.xml)") + ";;" + tr("All files (*)")));
 }
 
 Dialogs::Unsaved Dialogs::unsaved(QWidget* parent, const QString& name) {

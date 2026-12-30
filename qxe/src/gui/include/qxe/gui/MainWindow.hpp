@@ -21,6 +21,7 @@ class DocumentPage;
 class FindBar;
 class InsertPanel;
 class ProblemsModel;
+class ReviewPanel;
 class XPathPanel;
 class XsltPanel;
 
@@ -50,12 +51,14 @@ public:
     void reload();
     void format();
     void addGrammar();
+    void convertDtd();
     void changeSettings();
     // Shows where a row of the problems list is.
     void goToProblem(int row);
 
     [[nodiscard]] XPathPanel& xpath() const { return *xpath_; }
     [[nodiscard]] XsltPanel& xslt() const { return *xslt_; }
+    [[nodiscard]] ReviewPanel& review() const { return *review_; }
     [[nodiscard]] FindBar& findBar() const { return *find_; }
 
     // False if the name cannot go where the cursor is.
@@ -94,6 +97,9 @@ private:
     void showAbout();
     void showRecentFiles();
     void applyPreferences();
+    void showTags(TagView view);
+    // To every tab.
+    void applyTags();
     [[nodiscard]] bool isDark() const;
 
     Dialogs& dialogs_;
@@ -103,6 +109,7 @@ private:
     FindBar* find_;
     XPathPanel* xpath_;
     XsltPanel* xslt_;
+    ReviewPanel* review_;
     // The tab with the last result of a transform.
     QPointer<DocumentPage> transformed_;
     ProblemsModel* problems_;
@@ -111,6 +118,9 @@ private:
     QMenu* recentMenu_ = nullptr;
     QMenu* viewMenu_ = nullptr;
     QMenu* xmlMenu_ = nullptr;
+    QMenu* toolsMenu_ = nullptr;
+    QAction* lock_ = nullptr;
+    QLabel* locked_ = nullptr;
     QMenu* grammarsMenu_ = nullptr;
     QAction* declared_ = nullptr;
     QAction* reload_ = nullptr;

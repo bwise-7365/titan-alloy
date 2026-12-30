@@ -24,11 +24,22 @@ gtest_discover_tests(insert_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
 qxe_test(complete_tests Complete.cpp GTest::gtest_main qxe_xml)
 gtest_discover_tests(complete_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
 
+qxe_test(lock_tests Lock.cpp GTest::gtest_main qxe_xml)
+gtest_discover_tests(lock_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
+
+qxe_test(dtd_tests DtdToSchema.cpp GTest::gtest_main qxe_xml)
+gtest_discover_tests(dtd_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
+
 qxe_test(search_tests Search.cpp GTest::gtest_main qxe_text)
 gtest_discover_tests(search_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
 
 qxe_test(process_tests Process.cpp GTest::gtest_main qxe_xml)
 gtest_discover_tests(process_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
+
+qxe_test(review_tests Review.cpp GTest::gtest_main qxe_app)
+target_compile_definitions(review_tests PRIVATE
+    QXE_DICTIONARY="${QXE_DICTIONARY_DIR}/en_US.dic" QXE_RULES="${PROJECT_SOURCE_DIR}/data/rulesets/Basics.xml")
+gtest_discover_tests(review_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
 
 qxe_test(app_tests About.cpp GTest::gtest_main qxe_app)
 target_sources(app_tests PRIVATE TextFile.cpp)

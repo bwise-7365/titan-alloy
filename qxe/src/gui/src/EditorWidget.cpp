@@ -1,8 +1,18 @@
 #include <qxe/gui/EditorWidget.hpp>
+#include <qxe/gui/Convert.hpp>
+#include <qxe/xml/Lock.hpp>
+#include <qxe/xml/Prose.hpp>
+#include <Qsci/qscicommandset.h>
 #include <Qsci/qscilexerxml.h>
 #include <Qsci/qsciscintilla.h>
+#include <QClipboard>
+#include <QContextMenuEvent>
 #include <QDropEvent>
 #include <QFontDatabase>
+#include <QGuiApplication>
+#include <QInputMethodEvent>
+#include <QKeyEvent>
+#include <QMenu>
 #include <QMimeData>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -21,12 +31,14 @@ constexpr int warningMark = 1;
 constexpr int errorLine = 8;
 constexpr int warningLine = 9;
 constexpr int matchBox = 10;
+constexpr int remarkLine = 11;
 // More would only slow the editor down.
 constexpr std::size_t mostMarks = 1000;
 constexpr std::size_t mostBoxes = 10000;
 
 const QColor errorColor(0xd0, 0x20, 0x20);
 const QColor warningColor(0xc0, 0x80, 0x00);
+const QColor remarkColor(0x30, 0x80, 0xe0);
 
 QColor darkColor(int style) {
     switch (style) {
@@ -59,6 +71,34 @@ QColor darkColor(int style) {
         return {0xff, 0x70, 0x70};
     default:
         return {0xd4, 0xd4, 0xd4};
+    }
+}
+
+// Locking makes the editor component read-only, so that none of its commands can
+// change a tag. This lifts that for an edit that is known to be good.
+class Unlock {
+public:
+    explicit Unlock(Sci& editor) : editor_(editor), locked_(editor.SendScintilla(Sci::SCI_GETREADONLY) != 0) {
+        editor_.SendScintilla(Sci::SCI_SETREADONLY, 0L);
+    }
+
+    ~Unlock() { editor_.SendScintilla(Sci::SCI_SETREADONLY, long(locked_)); }
+    Unlock(const Unlock&) = delete;
+    Unlock& operator=(const Unlock&) = delete;
+
+private:
+    Sci& editor_;
+    bool locked_;
+};
+
+QString lineEnd(const Sci& editor) {
+    switch (editor.eolMode()) {
+    case Sci::EolWindows:
+        return QStringLiteral("\r\n");
+    case Sci::EolMac:
+        return QStringLiteral("\r");
+    default:
+        return QStringLiteral("\n");
     }
 }
 
@@ -108,8 +148,18 @@ EditorWidget::EditorWidget(QWidget* parent) : QWidget(parent), editor_(new Sci(t
     editor_->setIndicatorForegroundColor(errorColor, errorLine);
     editor_->setIndicatorForegroundColor(warningColor, warningLine);
 
+    editor_->indicatorDefine(Sci::SquiggleIndicator, remarkLine);
+    editor_->setIndicatorForegroundColor(remarkColor, remarkLine);
+
     editor_->indicatorDefine(Sci::StraightBoxIndicator, matchBox);
     editor_->setIndicatorDrawUnder(true, matchBox);
+
+    // These keys are in the menus, for something else.
+    for (const auto command : {QsciCommand::LineTranspose, QsciCommand::LineCut, QsciCommand::LineCopy}) {
+        if (auto* bound = editor_->standardCommands()->find(command)) {
+            bound->setKey(0);
+        }
+    }
 
     // By default a dropped file would be inserted as its name.
     editor_->installEventFilter(this);
@@ -119,6 +169,7 @@ EditorWidget::EditorWidget(QWidget* parent) : QWidget(parent), editor_(new Sci(t
     connect(editor_, &Sci::modificationChanged, this, &EditorWidget::modifiedChanged);
     connect(editor_, &Sci::cursorPositionChanged, this, &EditorWidget::cursorMoved);
     connect(editor_, &Sci::linesChanged, this, &EditorWidget::fitLineNumbers);
+    connect(editor_, &Sci::SCN_MODIFYATTEMPTRO, this, &EditorWidget::refused);
     connect(editor_, &Sci::SCN_CHARADDED, this, [this](int character) { emit typed(char32_t(character)); });
     connect(editor_, qOverload<const char*, int>(&Sci::SCN_AUTOCSELECTION), this, [this](const char* word, int) {
         // Whoever listens knows better what to insert.
@@ -170,7 +221,45 @@ void EditorWidget::setPreferences(const Preferences& preferences, bool dark) {
     editor_->setIndicatorForegroundColor(QColor(0xff, 0xb0, 0x40, dark ? 80 : 110), matchBox);
     editor_->setIndentationWidth(preferences.indent);
     editor_->setWrapMode(preferences.wrapLines ? Sci::WrapWord : Sci::WrapNone);
+    showTags();
     fitLineNumbers();
+}
+
+void EditorWidget::setTagView(TagView view) {
+    tagView_ = view;
+    showTags();
+    editor_->ensureCursorVisible();
+}
+
+void EditorWidget::showTags() {
+    for (int style = 0; style <= QsciLexerXML::SGMLBlockDefault; ++style) {
+        bool visible = true;
+
+        switch (style) {
+        case QsciLexerXML::Default:
+        case QsciLexerXML::Entity:
+            break;
+        case QsciLexerXML::Attribute:
+        case QsciLexerXML::UnknownAttribute:
+        case QsciLexerXML::HTMLNumber:
+        case QsciLexerXML::HTMLDoubleQuotedString:
+        case QsciLexerXML::HTMLSingleQuotedString:
+        case QsciLexerXML::OtherInTag:
+        case QsciLexerXML::HTMLValue:
+            visible = tagView_ == TagView::Everything;
+            break;
+        default:
+            visible = tagView_ != TagView::NoTags;
+        }
+
+        editor_->SendScintilla(Sci::SCI_STYLESETVISIBLE, static_cast<unsigned long>(style), long(visible));
+    }
+}
+
+void EditorWidget::setLocked(bool locked) {
+    locked_ = locked;
+    editor_->SendScintilla(Sci::SCI_AUTOCCANCEL);
+    editor_->SendScintilla(Sci::SCI_SETREADONLY, long(locked));
 }
 
 QColor EditorWidget::paper() const {
@@ -184,6 +273,7 @@ std::string EditorWidget::text() const {
 }
 
 void EditorWidget::load(const std::string& text) {
+    const Unlock unlock(*editor_);
     // New lines should end the way the first one does.
     const auto end = text.find_first_of("\r\n");
 
@@ -198,11 +288,18 @@ void EditorWidget::load(const std::string& text) {
     editor_->setCursorPosition(0, 0);
 }
 
-void EditorWidget::replaceAll(const std::string& text) {
+bool EditorWidget::replaceAll(const std::string& text) {
+    if (locked_ && !xml::sameMarkup(this->text(), text)) {
+        emit refused();
+        return false;
+    }
+
+    const Unlock unlock(*editor_);
     const auto before = cursor();
     editor_->SendScintilla(Sci::SCI_TARGETWHOLEDOCUMENT);
     editor_->SendScintilla(Sci::SCI_REPLACETARGET, static_cast<std::uintptr_t>(text.size()), text.data());
     goTo({before.line, 0});
+    return true;
 }
 
 bool EditorWidget::isModified() const {
@@ -249,13 +346,36 @@ void EditorWidget::select(xml::Range range) {
     editor_->ensureCursorVisible();
 }
 
-void EditorWidget::apply(const xml::Edit& edit) {
-    editor_->beginUndoAction();
+bool EditorWidget::apply(const xml::Edit& edit) {
+    if (locked_) {
+        const auto before = text();
+        auto after = before;
+        after.replace(edit.replaced.from, edit.replaced.to - edit.replaced.from, edit.text);
+
+        if (!xml::sameMarkup(before, after)) {
+            emit refused();
+            return false;
+        }
+    }
+
+    const Unlock unlock(*editor_);
+    // Without a group, undo takes back a run of typed characters together.
+    const bool group = (edit.replaced.from != edit.replaced.to) && !edit.text.empty();
+
+    if (group) {
+        editor_->beginUndoAction();
+    }
+
     editor_->SendScintilla(Sci::SCI_SETTARGETSTART, static_cast<unsigned long>(edit.replaced.from));
     editor_->SendScintilla(Sci::SCI_SETTARGETEND, static_cast<unsigned long>(edit.replaced.to));
     editor_->SendScintilla(Sci::SCI_REPLACETARGET, static_cast<std::uintptr_t>(edit.text.size()), edit.text.data());
-    editor_->endUndoAction();
+
+    if (group) {
+        editor_->endUndoAction();
+    }
+
     select(edit.selection);
+    return true;
 }
 
 void EditorWidget::showProblems(const base::Diagnostics& diagnostics) {
@@ -299,8 +419,23 @@ void EditorWidget::showProblems(const base::Diagnostics& diagnostics) {
     }
 }
 
+void EditorWidget::showRemarks(const std::vector<xml::Range>& places) {
+    editor_->SendScintilla(Sci::SCI_SETINDICATORCURRENT, remarkLine);
+    editor_->SendScintilla(Sci::SCI_INDICATORCLEARRANGE, 0UL, editor_->SendScintilla(Sci::SCI_GETLENGTH));
+
+    for (const auto& each : places) {
+        editor_->SendScintilla(Sci::SCI_INDICATORFILLRANGE, static_cast<unsigned long>(each.from),
+                               long(each.to - each.from));
+    }
+}
+
+long EditorWidget::lineAt(std::size_t position) const {
+    return editor_->SendScintilla(Sci::SCI_LINEFROMPOSITION, long(position)) + 1;
+}
+
 void EditorWidget::offer(const std::vector<std::string>& words, std::size_t entered) {
-    if (words.empty()) {
+    // Taking a word would not go through the lock.
+    if (words.empty() || locked_) {
         editor_->SendScintilla(Sci::SCI_AUTOCCANCEL);
         return;
     }
@@ -366,23 +501,51 @@ int EditorWidget::foldDepth(long line) const {
 }
 
 void EditorWidget::undo() {
+    const Unlock unlock(*editor_);
     editor_->undo();
 }
 
 void EditorWidget::redo() {
+    const Unlock unlock(*editor_);
     editor_->redo();
 }
 
 void EditorWidget::cut() {
-    editor_->cut();
+    if (!locked_) {
+        editor_->cut();
+        return;
+    }
+
+    if (const auto range = selection(); range.from != range.to) {
+        copy();
+        enterXml({});
+    }
 }
 
 void EditorWidget::copy() {
+    const auto range = selection();
+
+    // What is out of sight should not turn up elsewhere.
+    if ((tagView_ == TagView::NoTags) && (range.from != range.to)) {
+        QGuiApplication::clipboard()->setText(toQt(std::string_view(xml::withoutMarkup(text(), range))));
+        return;
+    }
+
     editor_->copy();
 }
 
 void EditorWidget::paste() {
-    editor_->paste();
+    if (!locked_) {
+        editor_->paste();
+        return;
+    }
+
+    if (auto text = QGuiApplication::clipboard()->text(); !text.isEmpty()) {
+        text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        text.replace(QLatin1Char('\n'), lineEnd(*editor_));
+        // It may have been copied from here.
+        enterXml(xml::escapeAroundReferences(text.toStdString()));
+    }
 }
 
 void EditorWidget::selectAll() {
@@ -412,7 +575,164 @@ void EditorWidget::resetZoom() {
     fitLineNumbers();
 }
 
+void EditorWidget::enter(const QString& text) {
+    enterXml(xml::escapeText(text.toStdString()));
+}
+
+void EditorWidget::enterXml(const std::string& entered) {
+    const auto text = this->text();
+    auto range = selection();
+
+    if ((range.from == range.to) && (tagView_ == TagView::NoTags)) {
+        range.from = range.to = xml::textPlace(text, range.from);
+    }
+
+    if (const auto edit = xml::replaceText(text, range, entered)) {
+        apply(*edit);
+    }
+    else {
+        emit refused();
+    }
+}
+
+void EditorWidget::enterLine() {
+    const auto text = this->text();
+    const auto cursor = selection().from;
+    const auto before = std::string_view(text).substr(0, cursor);
+    const auto line = before.substr(before.find_last_of("\r\n") + 1);
+    const auto indent = line.substr(0, std::min(line.find_first_not_of(" \t"), line.size()));
+    enterXml(lineEnd(*editor_).toStdString() + std::string(indent));
+}
+
+bool EditorWidget::deleteLocked(const QKeyEvent& press) {
+    const bool back = press.key() == Qt::Key_Backspace;
+    const bool word = press.modifiers() & Qt::ControlModifier;
+    const bool line = word && (press.modifiers() & Qt::ShiftModifier);
+    auto range = selection();
+
+    if (range.from != range.to) {
+        enterXml({});
+        return true;
+    }
+
+    if (!word) {
+        const auto text = this->text();
+
+        if (const auto edit = back ? xml::deleteBefore(text, range.from) : xml::deleteAfter(text, range.from)) {
+            apply(*edit);
+        }
+        else {
+            emit refused();
+        }
+
+        return true;
+    }
+
+    if (line) {
+        const int number = int(editor_->SendScintilla(Sci::SCI_LINEFROMPOSITION, long(range.from)));
+        (back ? range.from : range.to) = std::size_t(
+            editor_->SendScintilla(back ? Sci::SCI_POSITIONFROMLINE : Sci::SCI_GETLINEENDPOSITION, number));
+        select(range);
+    }
+    else {
+        editor_->SendScintilla(back ? Sci::SCI_WORDLEFTEXTEND : Sci::SCI_WORDRIGHTEXTEND);
+    }
+
+    if (const auto found = selection(); found.from != found.to) {
+        enterXml({});
+    }
+
+    return true;
+}
+
+bool EditorWidget::pressLocked(const QKeyEvent& press) {
+    // The menus have these too, but the component would take them first.
+    const std::pair<QKeySequence::StandardKey, void (EditorWidget::*)()> commands[]{
+        {QKeySequence::Undo, &EditorWidget::undo},   {QKeySequence::Redo, &EditorWidget::redo},
+        {QKeySequence::Cut, &EditorWidget::cut},     {QKeySequence::Copy, &EditorWidget::copy},
+        {QKeySequence::Paste, &EditorWidget::paste},
+    };
+
+    for (const auto& [key, command] : commands) {
+        if (press.matches(key)) {
+            (this->*command)();
+            return true;
+        }
+    }
+
+    const auto modifiers = press.modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier);
+
+    switch (press.key()) {
+    case Qt::Key_Backspace:
+    case Qt::Key_Delete:
+        return deleteLocked(press);
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        enterLine();
+        return true;
+    case Qt::Key_Tab: {
+        if (modifiers != Qt::NoModifier) {
+            return false;
+        }
+
+        const int width = std::max(editor_->indentationWidth(), 1);
+        enter(QString(width - int(cursor().column - 1) % width, QLatin1Char(' ')));
+        return true;
+    }
+    case Qt::Key_Backtab:
+        // Otherwise the focus would go somewhere else.
+        return true;
+    default:
+        break;
+    }
+
+    // Ctrl and Alt together are AltGr on some keyboards.
+    const bool plain = (modifiers == Qt::NoModifier) || (modifiers == (Qt::ControlModifier | Qt::AltModifier)) ||
+                       (modifiers == Qt::GroupSwitchModifier);
+
+    if (!plain || press.text().isEmpty() || !(press.text().front().isPrint() || press.text().front().isSurrogate())) {
+        return false;
+    }
+
+    enter(press.text());
+    return true;
+}
+
+void EditorWidget::showMenu(const QContextMenuEvent& event) {
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addAction(tr("Undo"), this, &EditorWidget::undo)->setEnabled(editor_->isUndoAvailable());
+    menu->addAction(tr("Redo"), this, &EditorWidget::redo)->setEnabled(editor_->isRedoAvailable());
+    menu->addSeparator();
+    menu->addAction(tr("Cut"), this, &EditorWidget::cut)->setEnabled(editor_->hasSelectedText());
+    menu->addAction(tr("Copy"), this, &EditorWidget::copy)->setEnabled(editor_->hasSelectedText());
+    menu->addAction(tr("Paste"), this, &EditorWidget::paste);
+    menu->addSeparator();
+    menu->addAction(tr("Select All"), this, &EditorWidget::selectAll);
+    menu->popup(event.globalPos());
+}
+
 bool EditorWidget::eventFilter(QObject* watched, QEvent* event) {
+    if (locked_) {
+        if ((event->type() == QEvent::KeyPress) && pressLocked(*static_cast<QKeyEvent*>(event))) {
+            return true;
+        }
+
+        if (event->type() == QEvent::InputMethod) {
+            // The part that is still being composed is shown by the system only.
+            if (const auto text = static_cast<QInputMethodEvent*>(event)->commitString(); !text.isEmpty()) {
+                enter(text);
+            }
+
+            return true;
+        }
+
+        if (event->type() == QEvent::ContextMenu) {
+            showMenu(*static_cast<QContextMenuEvent*>(event));
+            return true;
+        }
+    }
+
     if ((event->type() == QEvent::DragEnter) || (event->type() == QEvent::DragMove) ||
         (event->type() == QEvent::Drop)) {
         auto* drop = static_cast<QDropEvent*>(event);

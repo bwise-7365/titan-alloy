@@ -56,6 +56,17 @@ std::vector<std::string> arguments(int argc, char** argv) {
 #endif
 }
 
+base::Path programFolder() {
+#ifdef _WIN32
+    std::wstring name(32768, L'\0');
+    name.resize(GetModuleFileNameW(nullptr, name.data(), DWORD(name.size())));
+    return base::Path(name).parent_path();
+#else
+    std::error_code error;
+    return std::filesystem::read_symlink("/proc/self/exe", error).parent_path();
+#endif
+}
+
 base::Result<xml::Source> openInput(const std::string& name) {
     if (name != "-") {
         return app::open(base::pathFromUtf8(name));

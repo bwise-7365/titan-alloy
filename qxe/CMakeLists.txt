@@ -37,6 +37,7 @@ function(qxe_warnings target)
 endfunction()
 
 include(cmake/WindowsRuntime.cmake)
+include(cmake/ProgramData.cmake)
 
 # Lowest layer first. Each may depend only on those before it.
 foreach(layer IN ITEMS base xml text app cli gui)

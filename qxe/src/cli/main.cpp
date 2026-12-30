@@ -22,6 +22,9 @@ int main(int argc, char** argv) {
     qxe::cli::addFormat(cli, exit);
     qxe::cli::addXPath(cli, exit);
     qxe::cli::addXslt(cli, exit);
+    qxe::cli::addDtdToSchema(cli, exit);
+    qxe::cli::addStyle(cli, exit);
+    qxe::cli::addSpell(cli, exit);
 
     try {
         auto arguments = qxe::cli::arguments(argc, argv);

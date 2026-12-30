@@ -13,3 +13,6 @@ QXE is built with these libraries, each under its own licence:
   Hunspell      MPL-1.1, LGPL-2.1+ or GPL-2.0+
   CLI11         BSD-3-Clause
   GoogleTest    BSD-3-Clause (tests only)
+
+The American English dictionary is made from SCOWL by Kevin Atkinson and
+others. Its licence is in dictionaries/README_en_US.txt, beside it.

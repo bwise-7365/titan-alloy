@@ -1,4 +1,5 @@
 #include <qxe/gui/Settings.hpp>
+#include <QFileInfo>
 #include <algorithm>
 
 namespace qxe::gui {
@@ -12,9 +13,15 @@ const QString indentKey = QStringLiteral("editor/indent");
 const QString wrapKey = QStringLiteral("editor/wrapLines");
 const QString completeKey = QStringLiteral("editor/complete");
 const QString closeKey = QStringLiteral("editor/closeTags");
+const QString tagsKey = QStringLiteral("view/tags");
+const QString lockKey = QStringLiteral("view/lockTags");
 const QString recentKey = QStringLiteral("files/recent");
+const QString rulesKey = QStringLiteral("review/rules");
+const QString dictionaryKey = QStringLiteral("review/dictionary");
+const QString wordsKey = QStringLiteral("review/words");
 const QString geometryKey = QStringLiteral("window/geometry");
 const QString layoutKey = QStringLiteral("window/layout");
+const QStringList tagViews{QStringLiteral("all"), QStringLiteral("noAttributes"), QStringLiteral("none")};
 const QStringList themes{QStringLiteral("system"), QStringLiteral("light"), QStringLiteral("dark")};
 }
 
@@ -52,6 +59,22 @@ void Settings::setPreferences(const Preferences& preferences) {
     stored_.setValue(closeKey, preferences.closeTags);
 }
 
+TagView Settings::tagView() const {
+    return TagView(std::max<qsizetype>(tagViews.indexOf(stored_.value(tagsKey).toString()), 0));
+}
+
+void Settings::setTagView(TagView view) {
+    stored_.setValue(tagsKey, tagViews.at(qsizetype(view)));
+}
+
+bool Settings::tagsLocked() const {
+    return stored_.value(lockKey, false).toBool();
+}
+
+void Settings::setTagsLocked(bool locked) {
+    stored_.setValue(lockKey, locked);
+}
+
 QStringList Settings::recentFiles() const {
     return stored_.value(recentKey).toStringList();
 }
@@ -65,6 +88,39 @@ void Settings::addRecentFile(const QString& name) {
 
 void Settings::forgetRecentFiles() {
     stored_.remove(recentKey);
+}
+
+QString Settings::rules() const {
+    return stored_.value(rulesKey).toString();
+}
+
+void Settings::setRules(const QString& name) {
+    stored_.setValue(rulesKey, name);
+}
+
+QString Settings::dictionary() const {
+    return stored_.value(dictionaryKey).toString();
+}
+
+void Settings::setDictionary(const QString& name) {
+    stored_.setValue(dictionaryKey, name);
+}
+
+QStringList Settings::words() const {
+    return stored_.value(wordsKey).toStringList();
+}
+
+void Settings::addWord(const QString& word) {
+    auto all = words();
+
+    if (!all.contains(word)) {
+        all << word;
+        stored_.setValue(wordsKey, all);
+    }
+}
+
+QString Settings::folder() const {
+    return QFileInfo(stored_.fileName()).absolutePath();
 }
 
 QByteArray Settings::geometry() const {

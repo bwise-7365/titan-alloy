@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+class QContextMenuEvent;
+class QKeyEvent;
 class QsciScintilla;
 
 namespace qxe::gui {
@@ -21,14 +23,20 @@ public:
     explicit EditorWidget(QWidget* parent = nullptr);
 
     void setPreferences(const Preferences& preferences, bool dark);
+
+    void setTagView(TagView view);
+    // Then only text can be edited, and what is typed is always text. Undo can
+    // still go back to other tags.
+    void setLocked(bool locked);
+    [[nodiscard]] bool isLocked() const { return locked_; }
     // What a style of the text looks like now, for tests.
     [[nodiscard]] QColor paper() const;
 
     [[nodiscard]] std::string text() const;
     // Starts afresh: nothing to undo, and not modified.
     void load(const std::string& text);
-    // An edit that one undo takes back.
-    void replaceAll(const std::string& text);
+    // An edit that one undo takes back. False if it would change locked tags.
+    bool replaceAll(const std::string& text);
 
     [[nodiscard]] bool isModified() const;
     void setSaved();
@@ -40,11 +48,16 @@ public:
     // In bytes, like everything about xml::Edit.
     [[nodiscard]] xml::Range selection() const;
     void select(xml::Range range);
-    // Undone in one step.
-    void apply(const xml::Edit& edit);
+    // Undone in one step. False if it would change locked tags.
+    bool apply(const xml::Edit& edit);
 
     // Underlines the lines and marks them in the margin.
     void showProblems(const base::Diagnostics& diagnostics);
+
+    // Underlines parts of the text, instead of those before.
+    void showRemarks(const std::vector<xml::Range>& places);
+    // From 1.
+    [[nodiscard]] long lineAt(std::size_t position) const;
 
     // Shows a list of words for the one that is being typed, of which so many
     // bytes are there already. Closes it if there are none.
@@ -79,6 +92,8 @@ signals:
     void cursorMoved();
     // By the user, unlike textChanged.
     void typed(char32_t character);
+    // An edit of locked tags.
+    void refused();
     void offerTaken(const std::string& word);
     void filesDropped(const QStringList& names);
 
@@ -87,7 +102,20 @@ protected:
 
 private:
     void fitLineNumbers();
+    void showTags();
+
+    // While the tags are locked. The first two return true if the event needs
+    // nothing else.
+    bool pressLocked(const QKeyEvent& press);
+    bool deleteLocked(const QKeyEvent& press);
+    // Text as the user sees it.
+    void enter(const QString& text);
+    void enterXml(const std::string& text);
+    void enterLine();
+    void showMenu(const QContextMenuEvent& event);
 
     QsciScintilla* editor_;
+    TagView tagView_ = TagView::Everything;
+    bool locked_ = false;
 };
 } // namespace qxe::gui

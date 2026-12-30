@@ -154,7 +154,9 @@ DtdPtr parseDtd(const base::Path& path, const Access& access, Collector& collect
 
     Loader loader({true, access.catalog}, collector);
     const auto parser = makeParser(loader);
-    xmlCtxtSetOptions(parser.get(), XML_PARSE_NONET | XML_PARSE_NO_SYS_CATALOG | XML_PARSE_DTDLOAD);
+    xmlCtxtSetOptions(parser.get(), XML_PARSE_NONET | XML_PARSE_NO_SYS_CATALOG | XML_PARSE_DTDLOAD |
+                                        // Otherwise default values keep references as they are written.
+                                        XML_PARSE_NOENT);
     const auto uri = fileUri(path);
     auto* input =
         xmlNewInputFromMemory(uri.c_str(), bytes->data(), bytes->size(), static_cast<xmlParserInputFlags>(0));
