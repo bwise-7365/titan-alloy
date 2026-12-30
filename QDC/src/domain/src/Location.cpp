@@ -86,7 +86,8 @@ std::optional<Location> Location::parent() const {
         auto& position = *result.archive;
         if (!position.directory.empty()) {
             position.directory = position.directory.parent_path();
-        } else {
+        }
+        else {
             position.directory = position.containers.back().parent_path();
             position.containers.pop_back();
         }

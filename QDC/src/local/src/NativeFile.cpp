@@ -409,7 +409,8 @@ bool rename(const Path& source, const Path& target, bool replace) {
         if (::rename(source.c_str(), target.c_str()) == 0) {
             return true;
         }
-    } else {
+    }
+    else {
 #if defined(__linux__) && defined(SYS_renameat2)
         if (syscall(SYS_renameat2, AT_FDCWD, source.c_str(), AT_FDCWD, target.c_str(), RENAME_NOREPLACE) == 0) {
             return true;
@@ -473,7 +474,8 @@ void publish(const Path& temporary, const Path& target, bool replace) {
             return;
         }
         throw std::runtime_error("Staging file and destination are on different volumes");
-    } catch (const std::system_error& error) {
+    }
+    catch (const std::system_error& error) {
         const auto code = error.code().value();
         if (replace || (code != ENOSYS && code != EINVAL && code != EOPNOTSUPP)) {
             throw;
@@ -507,7 +509,8 @@ StagedFile::~StagedFile() {
             std::error_code ignored;
             std::filesystem::remove(path, ignored);
         }
-    } catch (const std::exception&) {
+    }
+    catch (const std::exception&) {
         // Cleanup only removes a name whose identity still matches this staging file.
     }
 }

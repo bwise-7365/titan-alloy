@@ -31,7 +31,8 @@ void removeItems(TransferJob& job, const std::function<void(const SourceTree&, c
             job.checkSourceFolder();
             tree.validate(item.node);
             remove(tree, item.node);
-        } catch (const std::exception& error) {
+        }
+        catch (const std::exception& error) {
             job.add(job.current, {}, Result::Failed, error.what());
         }
     }

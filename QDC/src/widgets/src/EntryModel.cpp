@@ -1,32 +1,11 @@
 #include "EntryModel.hpp"
 #include "Icons.hpp"
+#include "PathText.hpp"
 #include <QDateTime>
-#include <QDir>
 #include <QLocale>
 
 namespace qdc::ui {
 using namespace domain;
-
-QString displayPath(const Path& path) {
-#ifdef _WIN32
-    return QString::fromStdWString(path.native());
-#else
-    return QString::fromUtf8(path.native().data(), path.native().size());
-#endif
-}
-
-QString displayLocation(const Location& location) {
-    auto display = displayPath(location.path);
-
-    if (location.archive) {
-        for (const auto& container : location.archive->containers) {
-            display += "!/" + QDir::fromNativeSeparators(displayPath(container));
-        }
-        display += "!/" + QDir::fromNativeSeparators(displayPath(location.archive->directory));
-    }
-
-    return display;
-}
 
 EntryModel::EntryModel(const app::PaneState& pane, QObject* owner)
     : QAbstractTableModel(owner), pane_(pane), folder_(icon(Glyph::Folder)), file_(icon(Glyph::File)),

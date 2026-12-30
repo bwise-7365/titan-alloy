@@ -1,5 +1,5 @@
 #include "DocumentWindow.hpp"
-#include "EntryModel.hpp"
+#include "PathText.hpp"
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDialog>
@@ -78,7 +78,8 @@ public:
             hex_ = buttons->addButton(tr("Hex"), QDialogButtonBox::ActionRole);
             hex_->setCheckable(true);
             connect(hex_, &QPushButton::toggled, this, [this] { render(); });
-        } else {
+        }
+        else {
             save_ = buttons->addButton(QDialogButtonBox::Save);
             save_->setObjectName("saveEditor");
             save_->setShortcut(QKeySequence::Save);
@@ -260,7 +261,8 @@ private:
                     if (editor.closeOnSave_) {
                         editor.close();
                     }
-                } else if (auto* message = std::get_if<std::string>(&reply)) {
+                }
+                else if (auto* message = std::get_if<std::string>(&reply)) {
                     editor.status_->setText(QString::fromLocal8Bit(message->c_str()));
                 }
                 editor.closeOnSave_ = false;

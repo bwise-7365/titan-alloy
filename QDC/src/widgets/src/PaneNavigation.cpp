@@ -1,5 +1,6 @@
 #include "PaneWidget.hpp"
 #include "Icons.hpp"
+#include "PathText.hpp"
 #include <QDir>
 #include <QHBoxLayout>
 #include <QLabel>

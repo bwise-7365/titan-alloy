@@ -75,7 +75,8 @@ Entry describe(const fs::directory_entry& item) {
             if (entry.stamp && (entry.stamp->kind != entry.kind)) {
                 entry.stamp.reset();
             }
-        } catch (const std::exception&) {
+        }
+        catch (const std::exception&) {
             // An unreadable or disappearing entry stays visible but cannot be copied.
         }
     }
@@ -120,9 +121,11 @@ app::ListResult LocalDirectoryReader::listArchive(const Location& location, std:
             }
         });
         return index->list(location.archive->directory);
-    } catch (const app::Cancelled&) {
+    }
+    catch (const app::Cancelled&) {
         return app::Cancelled{};
-    } catch (const std::exception& error) {
+    }
+    catch (const std::exception& error) {
         // Tell a deleted archive from a damaged one, so that its tab can move up.
         std::error_code code;
         if (!fs::exists(location.path, code) && !code) {

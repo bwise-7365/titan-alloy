@@ -69,7 +69,8 @@ struct ArchiveWriter::Impl {
         try {
             self.output({static_cast<const char*>(buffer), size});
             return static_cast<la_ssize_t>(size);
-        } catch (...) {
+        }
+        catch (...) {
             self.callbackError = std::current_exception();
             archive_set_error(writer, EIO, "Cannot write the staging file");
             return -1;

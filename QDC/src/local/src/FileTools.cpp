@@ -165,7 +165,8 @@ SearchResults search(const SearchFiles& request, std::stop_token stop) {
                 ++result.unreadable;
                 continue;
             }
-        } catch (const std::exception&) {
+        }
+        catch (const std::exception&) {
             ++result.unreadable;
             continue;
         }
@@ -221,9 +222,11 @@ app::FileReply FileTools::run(const app::FileTask& request, std::stop_token stop
                 return compareDirectories(task, stop);
             }
         }, request);
-    } catch (const app::Cancelled& error) {
+    }
+    catch (const app::Cancelled& error) {
         return error;
-    } catch (const std::exception& error) {
+    }
+    catch (const std::exception& error) {
         return std::string(error.what());
     }
 }

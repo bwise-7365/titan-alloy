@@ -1,5 +1,5 @@
 #include "SearchWindow.hpp"
-#include "EntryModel.hpp"
+#include "PathText.hpp"
 #include <QDialog>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -92,7 +92,8 @@ private:
                         guard->results_->setCurrentRow(0);
                         guard->results_->setFocus();
                     }
-                } else if (auto* message = std::get_if<std::string>(&reply)) {
+                }
+                else if (auto* message = std::get_if<std::string>(&reply)) {
                     guard->status_->setText(QString::fromLocal8Bit(message->c_str()));
                 }
             });

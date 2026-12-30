@@ -24,7 +24,9 @@ qdc_test(archive_tests widgets/Archives.cpp qdc_widgets qdc_runtime qdc_local qd
 qdc_test(comparison_tests widgets/Comparison.cpp qdc_widgets qdc_runtime qdc_local Qt6::Test)
 qdc_test(settings_tests widgets/Settings.cpp qdc_widgets qdc_runtime qdc_local Qt6::Test)
 qdc_test(daily_tests widgets/Daily.cpp qdc_widgets qdc_runtime qdc_local qdc_platform Qt6::Test)
-set_target_properties(copy_tests local_tests widget_tests daily_tests copy_ui_tests local_features_tests archive_tests comparison_tests settings_tests PROPERTIES AUTOMOC ON)
+qdc_test(calculation_tests widgets/Calculations.cpp qdc_widgets Qt6::Test)
+target_include_directories(calculation_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/widgets/src")
+set_target_properties(calculation_tests copy_tests local_tests widget_tests daily_tests copy_ui_tests local_features_tests archive_tests comparison_tests settings_tests PROPERTIES AUTOMOC ON)
 set_tests_properties(widget_tests daily_tests copy_ui_tests local_features_tests archive_tests comparison_tests settings_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 # windeployqt stages qwindows alongside the application. Resolve the headless
@@ -40,6 +42,6 @@ if(WIN32 AND IS_DIRECTORY "$ENV{WINDIR}/Fonts")
 endif()
 
 if(WIN32)
-    set_property(TEST copy_tests local_tests widget_tests daily_tests copy_ui_tests local_features_tests archive_tests comparison_tests settings_tests APPEND PROPERTY ENVIRONMENT_MODIFICATION
+    set_property(TEST calculation_tests copy_tests local_tests widget_tests daily_tests copy_ui_tests local_features_tests archive_tests comparison_tests settings_tests APPEND PROPERTY ENVIRONMENT_MODIFICATION
         "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Test>")
 endif()

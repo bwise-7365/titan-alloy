@@ -364,7 +364,8 @@ private slots:
         if (exhausted) {
             QVERIFY(report.items.front().detail.starts_with("SHA-256 verification failed"));
             QCOMPARE(control.last.transferred, std::uintmax_t{0});
-        } else {
+        }
+        else {
             QCOMPARE(control.last.transferred, std::uintmax_t(payload.size()));
         }
 

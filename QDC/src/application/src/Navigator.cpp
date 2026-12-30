@@ -58,7 +58,8 @@ bool Navigator::enterArchive(Side side, const Entry& entry) {
         auto& position = *target.archive;
         position.containers.push_back(position.directory / entry.name);
         position.directory.clear();
-    } else {
+    }
+    else {
         target.path /= entry.name;
         target.archive = ArchivePosition{{}, entry.stamp};
     }
@@ -180,7 +181,8 @@ void Navigator::closeTab(Side side, std::optional<std::size_t> index) {
     if (closing == pane.selected) {
         pane.selected = std::min(pane.selected, pane.tabs.size() - 1);
         reveal(side);
-    } else {
+    }
+    else {
         if (closing < pane.selected) {
             --pane.selected;
         }
@@ -247,7 +249,8 @@ void commit(TabState& tab, const Request& req, Listing entries) {
 
     if (req.intent == Intent::Refresh) {
         tab.selection.retain(entries);
-    } else {
+    }
+    else {
         tab.selection = {};
         tab.filter.clear();
         tab.beforeFilter.reset();
@@ -262,7 +265,8 @@ void commit(TabState& tab, const Request& req, Listing entries) {
         }
         if (req.intent == Intent::History) {
             tab.position = req.historyIndex;
-        } else {
+        }
+        else {
             // Opening a folder after going back drops the old way forward.
             if (!tab.history.empty()) {
                 tab.history.resize(tab.position + 1);
@@ -307,7 +311,8 @@ void Navigator::receive(const Request& req, ListResult result) {
         it->pending.reset();
         if (auto entries = std::get_if<Listing>(&result)) {
             commit(*it, req, std::move(*entries));
-        } else if (auto error = std::get_if<FileError>(&result)) {
+        }
+        else if (auto error = std::get_if<FileError>(&result)) {
             readFailed(side, *it, req, std::move(*error));
             return;
         }

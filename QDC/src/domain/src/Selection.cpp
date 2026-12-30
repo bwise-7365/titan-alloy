@@ -41,7 +41,8 @@ void Selection::click(const EntryKey& key, Click mode, std::span<const EntryKey>
             toggle(*cursor);
         }
         toggle(key);
-    } else if ((mode == Click::Plain) && !marks.contains(key)) {
+    }
+    else if ((mode == Click::Plain) && !marks.contains(key)) {
         // Clicking a marked item keeps the marks, so that all of them can be dragged.
         marks.clear();
     }

@@ -346,6 +346,11 @@ two \code{PaneWidget} objects. In each of them, \code{EntryModel} presents the l
 keyboard and mouse. When the state of a pane changes, \code{PaneWidget::sync} brings its widgets up to
 date.
 
+Three calculations are kept apart from the widgets, so that they can be tested without a window.
+\code{paneColors} finds the colors of a pane and keeps the text readable on them. \code{checkNames} decides whether
+the folder and names typed into the copy dialog can be used, and which one is wrong. \code{displayPath} and
+\code{inputPath} convert between a path and the text that the user sees. The widgets only show the results.
+
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.84\textwidth]{window-classes}
@@ -785,7 +790,7 @@ that the second form requires.
 
 \subsection{Tests}
 
-There are eleven test programs. They follow the modules, and the interfaces of Figure~\ref{fig:interfaces} allow them to
+There are twelve test programs. They follow the modules, and the interfaces of Figure~\ref{fig:interfaces} allow them to
 control events that are otherwise left to chance.
 
 The late reply of Section~\ref{sec:background} is an example. With real threads, a test

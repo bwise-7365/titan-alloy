@@ -7,9 +7,6 @@
 Q_DECLARE_METATYPE(qdc::domain::Path)
 
 namespace qdc::ui {
-QString displayPath(const domain::Path&);
-QString displayLocation(const domain::Location&);
-
 class EntryModel final : public QAbstractTableModel {
 public:
     enum Column { Name, Extension, Size, Date, Attributes, Count };

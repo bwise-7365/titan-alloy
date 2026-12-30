@@ -149,7 +149,8 @@ struct CopyQueue::Impl {
             CopyReport result;
             try {
                 result = engine.run(*job->plan, *job);
-            } catch (const std::exception& e) {
+            }
+            catch (const std::exception& e) {
                 result.items.push_back({job->plan->source.path, job->plan->destination.path,
                                         Result::Failed, e.what()});
             }

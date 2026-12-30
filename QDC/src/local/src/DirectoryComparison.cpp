@@ -100,7 +100,8 @@ private:
             // folders() steps through both sides together, so they need the same order.
             std::ranges::sort(entries, {}, &Entry::name);
             return entries;
-        } catch (const std::exception& error) {
+        }
+        catch (const std::exception& error) {
             throw runtime_error(std::string(side == 0 ? "Left folder could not be read. " :
                                                              "Right folder could not be read. ") + error.what());
         }
@@ -119,7 +120,8 @@ private:
             if (right) {
                 rightEntries = list(1, relative, *right->stamp);
             }
-        } catch (const std::exception& error) {
+        }
+        catch (const std::exception& error) {
             if (relative.empty()) {
                 throw;
             }
@@ -142,10 +144,12 @@ private:
             if ((ri == rightEntries.end()) || ((li != leftEntries.end()) && (li->name < ri->name))) {
                 entry(relative / li->name, &*li, nullptr, depth + 1);
                 ++li;
-            } else if ((li == leftEntries.end()) || (ri->name < li->name)) {
+            }
+            else if ((li == leftEntries.end()) || (ri->name < li->name)) {
                 entry(relative / ri->name, nullptr, &*ri, depth + 1);
                 ++ri;
-            } else {
+            }
+            else {
                 entry(relative / li->name, &*li, &*ri, depth + 1);
                 ++li;
                 ++ri;
@@ -169,15 +173,20 @@ private:
 
         if (unsupported(left) || unsupported(right)) {
             add(relative, Difference::Unavailable, left, right, "Link or special entry skipped");
-        } else if ((left && !left->stamp) || (right && !right->stamp)) {
+        }
+        else if ((left && !left->stamp) || (right && !right->stamp)) {
             add(relative, Difference::Unavailable, left, right, "Cannot read entry metadata");
-        } else if (left && right && (left->kind != right->kind)) {
+        }
+        else if (left && right && (left->kind != right->kind)) {
             add(relative, Difference::Type, left, right);
-        } else if ((left ? left : right)->kind == Kind::Directory) {
+        }
+        else if ((left ? left : right)->kind == Kind::Directory) {
             folders(relative, left, right, depth);
-        } else if (!left || !right) {
+        }
+        else if (!left || !right) {
             add(relative, missingSide(left), left, right);
-        } else {
+        }
+        else {
             files(relative, *left, *right);
         }
     }
@@ -219,7 +228,8 @@ private:
             else {
                 ++result_.matchingFiles;
             }
-        } catch (const std::exception& error) {
+        }
+        catch (const std::exception& error) {
             add(relative, Difference::Unavailable, &left, &right, error.what());
         }
     }

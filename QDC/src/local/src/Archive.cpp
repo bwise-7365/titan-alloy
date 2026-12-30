@@ -74,7 +74,8 @@ void addParents(ArchiveIndex& index, const Path& path) {
         found->second.entry.kind = Kind::Directory;
         found->second.entry.hidden = path.filename().native().front() == '.';
         addParents(index, path.parent_path());
-    } else if (found->second.entry.kind != Kind::Directory) {
+    }
+    else if (found->second.entry.kind != Kind::Directory) {
         throw runtime_error("An archive file is also used as a directory");
     }
 }
@@ -275,7 +276,8 @@ struct ArchiveStream::Impl {
             self.checkpoint();
             *out = self.buffer.data();
             return self.input().read(self.buffer);
-        } catch (...) {
+        }
+        catch (...) {
             self.callbackError = std::current_exception();
             archive_set_error(arc, EIO, "Archive input failed");
             return -1;
@@ -288,7 +290,8 @@ struct ArchiveStream::Impl {
         try {
             self.checkpoint();
             return self.input().seek(offset, origin);
-        } catch (...) {
+        }
+        catch (...) {
             self.callbackError = std::current_exception();
             archive_set_error(arc, EIO, "Archive seek failed");
             return -1;

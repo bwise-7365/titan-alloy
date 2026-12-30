@@ -26,7 +26,8 @@ vector<SelectedItem> SourceTree::scanSelection() {
 
         try {
             selection.push_back({scanItem(item), job_.itemTarget});
-        } catch (const std::exception& error) {
+        }
+        catch (const std::exception& error) {
             // Scanning may have failed further down the tree. Name that entry.
             job_.progress.total = before;
             auto failedTarget = job_.itemTarget;

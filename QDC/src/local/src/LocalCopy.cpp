@@ -88,10 +88,12 @@ app::CopyReport LocalCopy::run(const app::CopyPlan& plan, app::CopyControl& cont
 
     try {
         perform(job, trash_, reader_);
-    } catch (const Stop&) {
+    }
+    catch (const Stop&) {
         job.report.cancelled = true;
         reportCurrent(job, Result::Cancelled, {});
-    } catch (const std::exception& error) {
+    }
+    catch (const std::exception& error) {
         if (plan.operation() == Operation::CreateArchive) {
             reportCurrent(job, Result::Failed, error.what());
         }

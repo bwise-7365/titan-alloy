@@ -6,6 +6,7 @@
 #include "PreferencesDialog.hpp"
 #include "SearchWindow.hpp"
 #include "ComparisonWindow.hpp"
+#include "PathText.hpp"
 #include <QCloseEvent>
 #include <QClipboard>
 #include <QMimeData>
@@ -135,7 +136,8 @@ struct MainWindow::Impl : QObject {
             table->enter = [this, side](const auto& entry) {
                 if (entry.kind != domain::Kind::File) {
                     navigator.enter(side, entry);
-                } else if (!navigator.enterArchive(side, entry) && launcher) {
+                }
+                else if (!navigator.enterArchive(side, entry) && launcher) {
                     openLocalEntry(side, entry.name);
                 }
             };

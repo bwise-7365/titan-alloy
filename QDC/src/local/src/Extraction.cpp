@@ -82,7 +82,8 @@ private:
         try {
             written(target, copyBytes(*member.node, member.destination, member.parent));
             job_.add(job_.current, target, Result::Copied);
-        } catch (const std::exception& error) {
+        }
+        catch (const std::exception& error) {
             job_.add(job_.current, target, Result::Failed, error.what());
         }
     }

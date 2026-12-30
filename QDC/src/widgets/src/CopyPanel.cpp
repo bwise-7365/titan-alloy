@@ -1,8 +1,7 @@
 #include "CopyPanel.hpp"
 #include "CopyDialogs.hpp"
-#include "EntryModel.hpp"
+#include "PathText.hpp"
 #include <QDialog>
-#include <QFile>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <map>
@@ -99,14 +98,6 @@ QString title(const JobSnapshot& job) {
         ? QObject::tr("Running") : phaseText(job.phase);
     return QObject::tr("Job %1 · %2 · %3").arg(static_cast<qulonglong>(job.id))
         .arg(operationText(job.operation), state);
-}
-
-domain::Path inputPath(const QString& text) {
-#ifdef Q_OS_WIN
-    return domain::Path(text.toStdWString()).make_preferred();
-#else
-    return domain::Path(QFile::encodeName(text).toStdString());
-#endif
 }
 }
 
@@ -631,7 +622,8 @@ bool CopyPanel::allowClose() {
         for (const auto& job : jobs) {
             queue_.pause(job.id, false);
         }
-    } else {
+    }
+    else {
         return false;
     }
 

@@ -1,5 +1,5 @@
 #include "PreferencesDialog.hpp"
-#include "EntryModel.hpp"
+#include "PathText.hpp"
 #include "FileTableView.hpp"
 #include <QCheckBox>
 #include <QColorDialog>
@@ -100,7 +100,8 @@ public:
             swatch.fill(color);
             choose_->setIcon(QIcon(swatch));
             choose_->setText(color.name());
-        } else {
+        }
+        else {
             choose_->setIcon({});
             choose_->setText(tr("Automatic"));
         }
@@ -383,7 +384,8 @@ private:
                 prefs.preferExternalEditor = restore->preferences.preferExternalEditor;
                 prefs.rememberCommands = restore->preferences.rememberCommands;
                 draft.recycleByDefault = restore->recycleByDefault;
-            } else {
+            }
+            else {
                 prefs.externalEditor = editor_->text().isEmpty() ? domain::Path{} : QFile(editor_->text()).filesystemFileName();
                 prefs.preferExternalEditor = preferEditor_->isChecked();
                 prefs.rememberCommands = remember_->isChecked();

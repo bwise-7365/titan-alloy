@@ -1,9 +1,9 @@
 #include "CopyDialogs.hpp"
-#include "EntryModel.hpp"
+#include "CopyNames.hpp"
+#include "PathText.hpp"
 #include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
-#include <QDir>
 #include <QFormLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -14,18 +14,6 @@
 
 namespace qdc::ui {
 namespace {
-domain::Path nativeText(const QString& text) {
-#ifdef Q_OS_WIN
-    return domain::Path(text.toStdWString()).make_preferred();
-#else
-    return domain::Path(text.toUtf8().toStdString());
-#endif
-}
-
-bool leaf(const domain::Path& path) {
-    return !path.empty() && (path != ".") && (path != "..") && !path.has_parent_path();
-}
-
 QLabel* plain(const QString& text) {
     auto* label = new QLabel(text);
     label->setTextFormat(Qt::PlainText);
@@ -44,6 +32,38 @@ QString copyTitle(bool moving, bool within) {
     }
 
     return QObject::tr("Copy");
+}
+
+// The first column shows the names, and the user may edit the second.
+QTableWidget* nameTable(const app::CopyPlan& plan, bool within, int em) {
+    auto* items = new QTableWidget(static_cast<int>(plan.items.size()), 2);
+    items->setObjectName("copyNames");
+    items->setHorizontalHeaderLabels({QObject::tr("Source"), QObject::tr("New name")});
+    items->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    items->verticalHeader()->hide();
+    items->setEditTriggers(QAbstractItemView::AllEditTriggers);
+    items->setMinimumHeight(em * 5);
+    items->setMaximumHeight(em * std::min(17, 3 + 2 * items->rowCount()));
+
+    for (int row = 0; row < items->rowCount(); ++row) {
+        const auto name = displayPath(plan.items[row].name);
+        auto* origin = new QTableWidgetItem(name);
+        origin->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+        items->setItem(row, 0, origin);
+        items->setItem(row, 1, new QTableWidgetItem(within ? QObject::tr("Copy of %1").arg(name) : name));
+    }
+
+    return items;
+}
+
+QStringList editedNames(const QTableWidget& items) {
+    QStringList names;
+
+    for (int row = 0; row < items.rowCount(); ++row) {
+        names.append(items.item(row, 1)->text());
+    }
+
+    return names;
 }
 }
 
@@ -65,24 +85,7 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
     form->addRow(QObject::tr("To folder"), destination);
     layout->addWidget(plain(QObject::tr("%1 selected · Edit the new names below. Folders include hidden entries.")
                                 .arg(plan.items.size())));
-    auto* items = new QTableWidget(static_cast<int>(plan.items.size()), 2);
-    items->setObjectName("copyNames");
-    items->setHorizontalHeaderLabels({QObject::tr("Source"), QObject::tr("New name")});
-    items->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    items->verticalHeader()->hide();
-    items->setEditTriggers(QAbstractItemView::AllEditTriggers);
-    items->setMinimumHeight(em * 5);
-    items->setMaximumHeight(em * std::min(17, 3 + 2 * items->rowCount()));
-
-    for (int row = 0; row < items->rowCount(); ++row) {
-        auto& item = plan.items[row];
-        const auto name = displayPath(item.name);
-        auto* origin = new QTableWidgetItem(name);
-        origin->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
-        items->setItem(row, 0, origin);
-        items->setItem(row, 1, new QTableWidgetItem(within ? QObject::tr("Copy of %1").arg(name) : name));
-    }
-
+    auto* items = nameTable(plan, within, em);
     layout->addWidget(items);
     auto* verify = new QCheckBox(QObject::tr("Verify copied files with SHA-256"));
     verify->setObjectName("verifyCopy");
@@ -94,7 +97,8 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
     if (moving) {
         verify->hide();
         layout->addWidget(plain(QObject::tr("Cross-volume moves verify file contents before removing the source. File metadata can change.")));
-    } else {
+    }
+    else {
         layout->addWidget(verify);
     }
 
@@ -112,29 +116,26 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
     layout->addWidget(buttons);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-        // Use the text only where it was edited. It cannot show every file name
-        // exactly.
-        auto target = plan.destination;
-        if (destination->text() != displayPath(target.path)) {
-            target = domain::localPath(nativeText(destination->text()));
-        }
-        if (!target.path.is_absolute()) {
+        const auto checked = checkNames(plan, destination->text(), editedNames(*items));
+
+        if (std::holds_alternative<BadFolder>(checked)) {
             message->setText(QObject::tr("Enter an absolute path to an existing directory."));
             return;
         }
-        std::set<domain::Path> unique;
-        for (int row = 0; row < items->rowCount(); ++row) {
-            auto& item = plan.items[row];
-            const auto edited = items->item(row, 1)->text();
-            item.target = edited == displayPath(item.name) ? item.name : nativeText(edited);
-            if (!leaf(item.target) || !unique.insert(item.target).second ||
-                ((target == plan.source) && (item.target == item.name))) {
-                message->setText(QObject::tr("Enter a distinct file name without directory components."));
-                items->setCurrentCell(row, 1);
-                return;
-            }
+
+        if (const auto* bad = std::get_if<BadName>(&checked)) {
+            message->setText(QObject::tr("Enter a distinct file name without directory components."));
+            items->setCurrentCell(static_cast<int>(bad->item), 1);
+            return;
         }
-        plan.destination = target;
+
+        const auto& names = std::get<CopyNames>(checked);
+        plan.destination = names.destination;
+
+        for (std::size_t i = 0; i < plan.items.size(); ++i) {
+            plan.items[i].target = names.targets[i];
+        }
+
         if (copying) {
             copying->verify = verify->isChecked();
         }
@@ -144,7 +145,8 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
     if (within) {
         items->setCurrentCell(0, 1);
         items->editItem(items->item(0, 1));
-    } else {
+    }
+    else {
         destination->setFocus();
         destination->selectAll();
     }
@@ -162,7 +164,7 @@ bool confirmArchive(QWidget* parent, app::CopyPlan& plan) {
     layout->addLayout(form);
     form->addRow(QObject::tr("From"), plain(displayLocation(plan.source)));
     const auto name = plan.items.size() == 1 ? displayPath(plan.items.front().name) : QObject::tr("Archive");
-    auto* destination = new QLineEdit(displayPath(plan.destination.path / nativeText(name + ".zip")));
+    auto* destination = new QLineEdit(displayPath(plan.destination.path / inputPath(name + ".zip")));
     destination->setObjectName("archiveDestination");
     form->addRow(QObject::tr("Archive file"), destination);
     auto* message = plain(QObject::tr("%1 selected. Use a .zip, .tar, .tgz or .tar.gz extension.")
@@ -175,13 +177,15 @@ bool confirmArchive(QWidget* parent, app::CopyPlan& plan) {
     layout->addWidget(buttons);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-        const auto path = nativeText(destination->text());
-        if (!path.is_absolute() || !leaf(path.filename()) || !domain::supportedArchive(path.filename())) {
+        const auto path = archivePath(destination->text());
+
+        if (!path) {
             message->setText(QObject::tr("Enter an absolute archive path ending in .zip, .tar, .tgz or .tar.gz."));
             return;
         }
-        plan.destination = domain::localPath(path.parent_path());
-        plan.action = app::CreateArchiveAction{path.filename()};
+
+        plan.destination = domain::localPath(path->parent_path());
+        plan.action = app::CreateArchiveAction{path->filename()};
         dialog.accept();
     });
     destination->setFocus();
@@ -230,12 +234,15 @@ QDialog* askConflict(QWidget* parent, const app::Conflict& conflict, std::functi
         QObject::connect(button, &QPushButton::clicked, dialog, [=] {
             Answer answer{action, {}, all->isChecked()};
             if (action == Choice::Rename) {
-                answer.newName = nativeText(rename->text());
-                if (!leaf(answer.newName) || (answer.newName == conflict.target.filename())) {
+                const auto name = replacementName(rename->text(), conflict.target.filename());
+
+                if (!name) {
                     rename->setFocus();
                     rename->selectAll();
                     return;
                 }
+
+                answer.newName = *name;
             }
             send(answer);
             dialog->accept();

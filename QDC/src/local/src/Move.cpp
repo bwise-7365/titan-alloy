@@ -92,7 +92,8 @@ private:
             job_.progress.retry = 0;
             const VerifiedCopy copy{target, copied_};
             removeTree(job_, tree_, node, &copy);
-        } catch (const std::exception& error) {
+        }
+        catch (const std::exception& error) {
             job_.add(job_.current, target, Result::Failed,
                      std::string("Copy published, source removal incomplete: ") + error.what());
         }

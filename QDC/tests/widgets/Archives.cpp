@@ -37,7 +37,8 @@ bool writeArchive(const domain::Path& name, Format format, std::initializer_list
             (archive_write_zip_set_compression_deflate(out.get()) != ARCHIVE_OK)) {
             return false;
         }
-    } else {
+    }
+    else {
         if (archive_write_set_format_pax_restricted(out.get()) != ARCHIVE_OK) {
             return false;
         }
@@ -59,7 +60,8 @@ bool writeArchive(const domain::Path& name, Format format, std::initializer_list
         if (record.type == Record::Link) {
             archive_entry_set_filetype(entry.get(), AE_IFLNK);
             archive_entry_set_symlink(entry.get(), "ignored/target");
-        } else {
+        }
+        else {
             archive_entry_set_filetype(entry.get(), record.type == Record::Folder ? AE_IFDIR : AE_IFREG);
         }
         archive_entry_set_size(entry.get(), record.data.size());
@@ -294,7 +296,8 @@ private slots:
                 if (destination && create) {
                     destination->setText(fixture.filePath("right/release.tgz"));
                     create->click();
-                } else {
+                }
+                else {
                     dialog->reject();
                 }
             }

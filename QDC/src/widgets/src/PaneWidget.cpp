@@ -1,5 +1,6 @@
 #include "PaneWidget.hpp"
 #include "Icons.hpp"
+#include "PathText.hpp"
 #include <QApplication>
 #include <QDir>
 #include <QHeaderView>
@@ -322,7 +323,8 @@ void PaneWidget::sync() {
             ? QString::fromLocal8Bit(tab().error->code.message().c_str())
             : QString::fromStdString(tab().error->detail);
         message = tr("Cannot open %1 — %2").arg(displayLocation(tab().failed->target), error);
-    } else if (const auto ready = tab().ready(); ready && (proxy_->rowCount() == (ready->location().parent() ? 1 : 0))) {
+    }
+    else if (const auto ready = tab().ready(); ready && (proxy_->rowCount() == (ready->location().parent() ? 1 : 0))) {
         message = proxy_->rowCount() == model_->rowCount() ? tr("Empty directory") : tr("No visible entries");
     }
     notice_->setText(message);
@@ -377,10 +379,12 @@ void PaneWidget::filter() {
 bool PaneWidget::dismiss() {
     if (search_->isVisible()) {
         search_->hide();
-    } else if (filter_->isVisible()) {
+    }
+    else if (filter_->isVisible()) {
         filter_->clear();
         filter_->hide();
-    } else {
+    }
+    else {
         return false;
     }
 

@@ -1,5 +1,5 @@
 #include "ComparisonWindow.hpp"
-#include "EntryModel.hpp"
+#include "PathText.hpp"
 #include <QAbstractTableModel>
 #include <QCheckBox>
 #include <QDialog>
@@ -202,9 +202,11 @@ private:
             guard->setRunning(false);
             if (auto* found = std::get_if<ComparisonResults>(&reply)) {
                 guard->showResults(std::move(*found));
-            } else if (const auto* message = std::get_if<std::string>(&reply)) {
+            }
+            else if (const auto* message = std::get_if<std::string>(&reply)) {
                 guard->status_->setText(tr("Comparison failed — %1").arg(QString::fromLocal8Bit(message->c_str())));
-            } else if (std::holds_alternative<Cancelled>(reply)) {
+            }
+            else if (std::holds_alternative<Cancelled>(reply)) {
                 guard->status_->setText(tr("Comparison cancelled."));
             }
         });

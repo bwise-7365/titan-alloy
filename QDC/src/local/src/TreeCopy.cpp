@@ -64,7 +64,8 @@ void TreeCopy::attempt(const Node& node, const Path& target, const std::function
         if (!step(destination)) {
             job_.add(source_.shown(node), destination.path, Result::Skipped);
         }
-    } catch (const std::exception& error) {
+    }
+    catch (const std::exception& error) {
         job_.add(source_.shown(node), destination.path, Result::Failed, error.what());
     }
 }

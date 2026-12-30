@@ -1,4 +1,6 @@
 #include "FileTableView.hpp"
+#include "PaneColors.hpp"
+#include "PathText.hpp"
 #include <QApplication>
 #include <QFontDatabase>
 #include <QHeaderView>
@@ -14,7 +16,6 @@
 #include <QShowEvent>
 #include <QStyledItemDelegate>
 #include <algorithm>
-#include <cmath>
 
 namespace qdc::ui {
 using namespace domain;
@@ -41,22 +42,6 @@ namespace {
 constexpr std::array savedColumns{EntryModel::Extension, EntryModel::Size, EntryModel::Date,
                                   EntryModel::Attributes, EntryModel::Name};
 static_assert(savedColumns.size() == app::ColumnWidths{}.size());
-
-QColor blend(const QColor& from, const QColor& towards, int percent) {
-    const auto mix = [percent](int base, int tint) { return (base * (100 - percent) + tint * percent) / 100; };
-    return {mix(from.red(), towards.red()), mix(from.green(), towards.green()), mix(from.blue(), towards.blue())};
-}
-
-double luminance(const QColor& color) {
-    const auto linear = [](double channel) {
-        return channel <= 0.04045 ? channel / 12.92 : std::pow((channel + 0.055) / 1.055, 2.4);
-    };
-    return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF()) + 0.0722 * linear(color.blueF());
-}
-
-double contrast(double first, double second) {
-    return (std::max(first, second) + 0.05) / (std::min(first, second) + 0.05);
-}
 
 // Paint one continuous cursor across the five cells. Native Windows 11
 // otherwise draws an independent selection pill and focus bar in each cell.
@@ -130,65 +115,7 @@ private:
 
 void FileTableView::setActive(bool active) {
     active_ = active;
-    auto colors = parentWidget()->palette();
-    const bool dark = colors.color(QPalette::Base).lightness() < 128;
-    const auto inactiveHighlight = dark ? QColor("#38414c") : QColor("#e1e7ef");
-    const auto highlight = dark ? QColor("#164d80") : QColor("#cde4ff");
-    colors.setColor(QPalette::Highlight, active ? highlight : inactiveHighlight);
-    colors.setColor(QPalette::HighlightedText, dark ? Qt::white : QColor("#10223b"));
-    using app::InactiveBackground;
-    const bool warm = !active && (appearance_.inactiveBackground == InactiveBackground::PaleOrange);
-    const bool mute = !active && (appearance_.inactiveBackground == InactiveBackground::Muted);
-    const QColor lightTint(warm ? "#ffcd9c" : "#a5dfd8");
-    const QColor darkTint(warm ? "#a36436" : "#28796f");
-    const bool matchActive = appearance_.inactiveBackground == InactiveBackground::MatchActive && !appearance_.inactiveColor;
-    const auto customBackground = active || matchActive ? appearance_.activeColor : appearance_.inactiveColor;
-    const auto customText = fileListFont_.textColor;
-
-    for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
-        const auto base = colors.color(group, QPalette::Base);
-        const auto text = colors.color(group, QPalette::Text);
-        const bool darkBase = base.lightness() < 128;
-        auto tint = darkBase ? darkTint : lightTint;
-        int strength = darkBase ? 18 : 20;
-
-        if (mute) {
-            tint = text;
-            strength = 10;
-        }
-
-        const auto background = customBackground ? QColor::fromRgb(*customBackground) : blend(base, tint, strength);
-        const QColor gray(background.lightness() < 128 ? "#a0a0a0" : "#606060");
-        constexpr int stripeStrength = 8;
-        auto alternate = blend(background, gray, stripeStrength);
-
-        if (customBackground || customText) {
-            constexpr double minimumContrast = 4.5;
-            const auto baseLight = luminance(background);
-            const auto stripeLight = luminance(alternate);
-            auto foreground = customText ? QColor::fromRgb(*customText) : text;
-            const auto leastContrast = [=](double textLight) {
-                return std::min(contrast(baseLight, textLight), contrast(stripeLight, textLight));
-            };
-            if (leastContrast(luminance(foreground)) < minimumContrast) {
-                const auto blackContrast = leastContrast(0);
-                const auto whiteContrast = leastContrast(1);
-                bool useBlack = blackContrast >= whiteContrast;
-                if (std::max(blackContrast, whiteContrast) < minimumContrast) {
-                    // Both row colors must support the same text color.
-                    useBlack = contrast(baseLight, 0) >= contrast(baseLight, 1);
-                    alternate = blend(background, useBlack ? Qt::white : Qt::black, stripeStrength);
-                }
-                foreground = useBlack ? Qt::black : Qt::white;
-            }
-            colors.setColor(group, QPalette::Text, foreground);
-        }
-
-        colors.setColor(group, QPalette::Base, background);
-        colors.setColor(group, QPalette::AlternateBase, alternate);
-    }
-
-    setPalette(colors);
+    setPalette(paneColors(parentWidget()->palette(), appearance_, fileListFont_.textColor, active));
 }
 
 void FileTableView::setAppearance(const app::FilePanelPreferences& panels, const app::FileListFont& font) {
@@ -388,7 +315,8 @@ void FileTableView::rebind(const std::function<void()>& change) {
                 }
             }
         }
-    } else {
+    }
+    else {
         pane_.current().selection.cursor.reset();
         pane_.current().selection.anchor.reset();
     }
@@ -550,9 +478,11 @@ void FileTableView::mousePressEvent(QMouseEvent* event) {
 
     if (event->button() == Qt::RightButton) {
         mode = Click::Context;
-    } else if (event->modifiers().testFlag(Qt::ControlModifier)) {
+    }
+    else if (event->modifiers().testFlag(Qt::ControlModifier)) {
         mode = Click::Control;
-    } else if (event->modifiers().testFlag(Qt::ShiftModifier)) {
+    }
+    else if (event->modifiers().testFlag(Qt::ShiftModifier)) {
         mode = Click::Shift;
         for (int i = 0; i < proxy_.rowCount(); ++i) {
             order.push_back(proxy_.entry(i).name);
