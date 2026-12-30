@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "ArchiveWriter.hpp"
 #include "Archive.hpp"
 #include <archive.h>
@@ -11,6 +15,8 @@
 #include <exception>
 #include <stdexcept>
 
+using std::runtime_error;
+
 namespace qdc::local {
 using namespace domain;
 
@@ -22,6 +28,7 @@ struct ArchiveWriter::Impl {
 #endif
     struct Free {
         void operator()(archive* writer) const {
+            // Without this, freeing an unfinished archive would write its end.
             archive_write_fail(writer);
             archive_write_free(writer);
         }
@@ -30,7 +37,7 @@ struct ArchiveWriter::Impl {
 
     Impl(ArchiveFormat format, Output emitBytes) : output(std::move(emitBytes)) {
         if (!writer) {
-            throw std::runtime_error("Cannot allocate an archive writer");
+            throw runtime_error("Cannot allocate an archive writer");
         }
 
         switch (format) {
@@ -59,7 +66,13 @@ struct ArchiveWriter::Impl {
 
         if (status != ARCHIVE_OK) {
             const auto* message = archive_error_string(writer.get());
-            throw std::runtime_error(message ? message : "Cannot write archive");
+
+            // The library does not explain every failure.
+            if (!message) {
+                message = "Cannot write archive";
+            }
+
+            throw runtime_error(message);
         }
     }
 
@@ -87,27 +100,44 @@ void ArchiveWriter::header(const Path& relative, const FileStamp& stamp) {
     const auto bytes = relative.generic_u8string();
     const QByteArrayView name(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size()));
 
-    if (name.empty() || (bytes.size() + (directory ? 1 : 0) > archivePathByteLimit) ||
+    auto storedSize = bytes.size();
+
+    // The name of a directory is stored with a slash at the end.
+    if (directory) {
+        ++storedSize;
+    }
+
+    if (name.empty() || (storedSize > archivePathByteLimit) ||
         name.contains(':') || name.contains('\\') || !name.isValidUtf8()) {
-        throw std::runtime_error("A selected name cannot be represented safely in the archive");
+        throw runtime_error("A selected name cannot be represented safely in the archive");
     }
 #ifdef _WIN32
 
     if (!impl_->foldedNames.insert(QString::fromUtf8(name).toCaseFolded()).second) {
-        throw std::runtime_error("Selected archive names differ only by case");
+        throw runtime_error("Selected archive names differ only by case");
     }
 #endif
 
     const std::unique_ptr<archive_entry, decltype(&archive_entry_free)> entry(archive_entry_new(), archive_entry_free);
 
     if (!entry) {
-        throw std::runtime_error("Cannot allocate an archive entry");
+        throw runtime_error("Cannot allocate an archive entry");
     }
 
     archive_entry_set_pathname_utf8(entry.get(), reinterpret_cast<const char*>(bytes.c_str()));
-    archive_entry_set_filetype(entry.get(), directory ? AE_IFDIR : AE_IFREG);
-    archive_entry_set_perm(entry.get(), directory ? 0755 : 0644);
-    archive_entry_set_size(entry.get(), directory ? 0 : static_cast<la_int64_t>(stamp.size));
+
+    // The system's own permissions are not kept, so use ordinary ones.
+    if (directory) {
+        archive_entry_set_filetype(entry.get(), AE_IFDIR);
+        archive_entry_set_perm(entry.get(), 0755);
+        archive_entry_set_size(entry.get(), 0);
+    }
+    else {
+        archive_entry_set_filetype(entry.get(), AE_IFREG);
+        archive_entry_set_perm(entry.get(), 0644);
+        archive_entry_set_size(entry.get(), static_cast<la_int64_t>(stamp.size));
+    }
+
     impl_->require(archive_write_header(impl_->writer.get(), entry.get()));
 }
 
@@ -122,3 +152,7 @@ void ArchiveWriter::finish() {
     impl_->require(archive_write_close(impl_->writer.get()));
 }
 } // namespace qdc::local
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

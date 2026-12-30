@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "PaneColors.hpp"
 #include <algorithm>
 #include <cmath>
@@ -78,14 +82,17 @@ QColor automaticBackground(const QColor& base, const QColor& text, InactiveBackg
     const bool warm = !active && (style == InactiveBackground::PaleOrange);
 
     if (isDark(base)) {
-        return blend(base, QColor(warm ? "#a36436" : "#28796f"), 18);
+        const QColor tint(warm ? "#a36436" : "#28796f");
+        return blend(base, tint, 18);
     }
 
-    return blend(base, QColor(warm ? "#ffcd9c" : "#a5dfd8"), 20);
+    const QColor tint(warm ? "#ffcd9c" : "#a5dfd8");
+    return blend(base, tint, 20);
 }
 
 QColor stripeFor(const QColor& background) {
-    return blend(background, QColor(isDark(background) ? "#a0a0a0" : "#606060"), stripeStrength);
+    const QColor tint(isDark(background) ? "#a0a0a0" : "#606060");
+    return blend(background, tint, stripeStrength);
 }
 
 // Keeps the text color if it is readable. Otherwise uses black or white.
@@ -155,3 +162,7 @@ QPalette paneColors(QPalette system, const FilePanelPreferences& panels, optiona
     return colors;
 }
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

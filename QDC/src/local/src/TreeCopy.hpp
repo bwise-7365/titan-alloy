@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include "FileCopier.hpp"
@@ -57,3 +61,7 @@ private:
 
 void copyItems(TransferJob&, const app::CopyAction&);
 } // namespace qdc::local::transfer
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

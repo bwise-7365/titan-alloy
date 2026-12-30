@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "Move.hpp"
 #include "NativeFile.hpp"
 #include "Removal.hpp"
@@ -138,3 +142,7 @@ void renameItem(TransferJob& job) {
     relocate<Rename>(job);
 }
 } // namespace qdc::local::transfer
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

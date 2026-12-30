@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "Icons.hpp"
 #include <QApplication>
 #include <QPainter>
@@ -92,3 +96,7 @@ QIcon icon(Glyph glyph) {
     return result;
 }
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include <qdc/app/Workspace.hpp>
@@ -15,3 +19,7 @@ double contrast(const QColor&, const QColor&);
 QPalette paneColors(QPalette system, const app::FilePanelPreferences&,
                     std::optional<std::uint32_t> textColor, bool active);
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

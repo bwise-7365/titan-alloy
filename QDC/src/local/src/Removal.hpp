@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include "SourceTree.hpp"
@@ -17,3 +21,7 @@ void removeTree(TransferJob&, const SourceTree&, const Node&, const VerifiedCopy
 void deleteItems(TransferJob&);
 void recycleItems(TransferJob&, const app::ITrash*);
 } // namespace qdc::local::transfer
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

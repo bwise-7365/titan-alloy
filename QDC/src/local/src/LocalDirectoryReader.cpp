@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/local/LocalDirectoryReader.hpp>
 #include "NativeFile.hpp"
 #include "Archive.hpp"
@@ -9,7 +13,13 @@
 #include <windows.h>
 #endif
 
+using std::error_code;
+using std::pair;
+
 namespace qdc::local {
+using app::Cancelled;
+using app::FileError;
+
 namespace fs = std::filesystem;
 using namespace domain;
 
@@ -26,10 +36,12 @@ Kind kindOf(const fs::file_status& status) {
     return Kind::Other;
 }
 
+// Collects what can be learned about an item. An error leaves a gap in the entry
+// and does not hide the item.
 Entry describe(const fs::directory_entry& item) {
     Entry entry;
     entry.name = item.path().filename();
-    std::error_code ec;
+    error_code ec;
     const auto status = item.status(ec);
     entry.kind = kindOf(status);
     entry.link = item.is_symlink(ec);
@@ -40,11 +52,16 @@ Entry describe(const fs::directory_entry& item) {
     if (flags != INVALID_FILE_ATTRIBUTES) {
         entry.hidden |= (flags & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) != 0;
         entry.link |= (flags & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-        for (auto [flag, letter] : {std::pair{FILE_ATTRIBUTE_READONLY, 'r'},
-                                    std::pair{FILE_ATTRIBUTE_HIDDEN, 'h'},
-                                    std::pair{FILE_ATTRIBUTE_SYSTEM, 's'},
-                                    std::pair{FILE_ATTRIBUTE_ARCHIVE, 'a'}}) {
-            entry.attributes += flags & flag ? letter : '-';
+        for (auto [flag, letter] : {pair{FILE_ATTRIBUTE_READONLY, 'r'},
+                                    pair{FILE_ATTRIBUTE_HIDDEN, 'h'},
+                                    pair{FILE_ATTRIBUTE_SYSTEM, 's'},
+                                    pair{FILE_ATTRIBUTE_ARCHIVE, 'a'}}) {
+            if (flags & flag) {
+                entry.attributes += letter;
+            }
+            else {
+                entry.attributes += '-';
+            }
         }
     }
 #else
@@ -69,6 +86,8 @@ Entry describe(const fs::directory_entry& item) {
         entry.modified = std::chrono::time_point_cast<std::chrono::milliseconds>(
             fs::file_time_type::clock::to_sys(time));
     }
+
+    // Without a stamp, the item can be seen but not copied, moved or deleted.
     if (!entry.link && ((entry.kind == Kind::File) || (entry.kind == Kind::Directory))) {
         try {
             entry.stamp = native::inspect(item.path());
@@ -117,53 +136,57 @@ app::ListResult LocalDirectoryReader::listArchive(const Location& location, std:
     try {
         auto index = archiveIndex(location, [stop] {
             if (stop.stop_requested()) {
-                throw app::Cancelled{};
+                throw Cancelled{};
             }
         });
         return index->list(location.archive->directory);
     }
-    catch (const app::Cancelled&) {
-        return app::Cancelled{};
+    catch (const Cancelled&) {
+        return Cancelled{};
     }
     catch (const std::exception& error) {
         // Tell a deleted archive from a damaged one, so that its tab can move up.
-        std::error_code code;
+        error_code code;
         if (!fs::exists(location.path, code) && !code) {
             code = std::make_error_code(std::errc::no_such_file_or_directory);
         }
-        return app::FileError{"Read archive", location.path, code, error.what()};
+        return FileError{"Read archive", location.path, code, error.what()};
     }
 }
 
 app::ListResult LocalDirectoryReader::list(const Location& location, std::stop_token stop) const {
     if (stop.stop_requested()) {
-        return app::Cancelled{};
+        return Cancelled{};
     }
 
     if (location.archive) {
         return listArchive(location, stop);
     }
 
-    std::error_code ec;
+    error_code ec;
     fs::directory_iterator it(location.path, ec);
 
     if (ec) {
-        return app::FileError{"Open directory", location.path, ec};
+        return FileError{"Open directory", location.path, ec};
     }
 
     Listing entries;
 
     while (it != fs::directory_iterator{}) {
         if (stop.stop_requested()) {
-            return app::Cancelled{};
+            return Cancelled{};
         }
         entries.push_back(describe(*it));
         it.increment(ec);
         if (ec) {
-            return app::FileError{"Read directory", location.path, ec};
+            return FileError{"Read directory", location.path, ec};
         }
     }
 
     return entries;
 }
 } // namespace qdc::local
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

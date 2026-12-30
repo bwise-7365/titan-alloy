@@ -1,5 +1,12 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/app/Navigator.hpp>
 #include <algorithm>
+
+using std::optional;
+using std::size_t;
 
 namespace qdc::app {
 using namespace domain;
@@ -25,9 +32,16 @@ void Navigator::notify(Side side) {
     }
 }
 
-void Navigator::open(Side side, Location target, std::optional<EntryKey> highlight) {
+void Navigator::open(Side side, Location target, optional<EntryKey> highlight) {
     const auto& tab = workspace_.tab(side);
-    request(side, target, tab.location == target ? Intent::Refresh : Intent::Open, 0, std::move(highlight));
+    auto intent = Intent::Open;
+
+    // Reading the same folder again keeps the marks and adds no history.
+    if (tab.location == target) {
+        intent = Intent::Refresh;
+    }
+
+    request(side, target, intent, 0, std::move(highlight));
 }
 
 void Navigator::enter(Side side, const Entry& entry) {
@@ -92,7 +106,7 @@ void Navigator::forward(Side side) {
     }
 }
 
-void Navigator::history(Side side, std::size_t index) {
+void Navigator::history(Side side, size_t index) {
     const auto& tab = workspace_.tab(side);
     if ((index < tab.history.size()) && (index != tab.position)) {
         request(side, tab.history[index], Intent::History, index);
@@ -121,6 +135,7 @@ TabState Navigator::cloneCurrent(Side side) {
     clone.pending.reset();
     clone.failed.reset();
     clone.error.reset();
+
     return clone;
 }
 
@@ -132,7 +147,7 @@ void Navigator::cloneTab(Side side) {
     reveal(side);
 }
 
-void Navigator::selectTab(Side side, std::size_t index) {
+void Navigator::selectTab(Side side, size_t index) {
     auto& pane = workspace_.pane(side);
 
     if (index >= pane.tabs.size()) {
@@ -164,7 +179,7 @@ void Navigator::reveal(Side side) {
     }
 }
 
-void Navigator::closeTab(Side side, std::optional<std::size_t> index) {
+void Navigator::closeTab(Side side, optional<size_t> index) {
     auto& pane = workspace_.pane(side);
     const auto closing = index.value_or(pane.selected);
 
@@ -183,6 +198,7 @@ void Navigator::closeTab(Side side, std::optional<std::size_t> index) {
         reveal(side);
     }
     else {
+        // The tabs after the closed one move up by one.
         if (closing < pane.selected) {
             --pane.selected;
         }
@@ -213,8 +229,8 @@ void Navigator::equalize(Side destination) {
     reveal(destination);
 }
 
-void Navigator::request(Side side, Location target, Intent intent, std::size_t index,
-                        std::optional<EntryKey> highlight) {
+void Navigator::request(Side side, Location target, Intent intent, size_t index,
+                        optional<EntryKey> highlight) {
     auto& tab = workspace_.tab(side);
 
     if (auto task = tasks_.extract(tab.id)) {
@@ -239,6 +255,7 @@ void Navigator::request(Side side, Location target, Intent intent, std::size_t i
 }
 
 namespace {
+// Puts a new listing into its tab. The marks survive only a refresh.
 void commit(TabState& tab, const Request& req, Listing entries) {
     if (req.target.parent()) {
         Entry parent;
@@ -287,8 +304,12 @@ void commit(TabState& tab, const Request& req, Listing entries) {
 }
 
 // The tab's own folder, if the request found that it, or a parent of it, is gone.
-std::optional<Location> deletedFolder(const TabState& tab, const Request& req, const FileError& error) {
-    const auto place = tab.location ? tab.location : tab.initial;
+optional<Location> deletedFolder(const TabState& tab, const Request& req, const FileError& error) {
+    auto place = tab.location;
+
+    if (!place) {
+        place = tab.initial;
+    }
 
     if (place && (error.code == std::errc::no_such_file_or_directory) &&
         ((req.target == *place) || req.target.childToward(*place))) {
@@ -304,9 +325,12 @@ void Navigator::receive(const Request& req, ListResult result) {
     for (auto side : {Side::Left, Side::Right}) {
         auto& pane = workspace_.pane(side);
         auto it = std::ranges::find(pane.tabs, req.tab, &TabState::id);
+
+        // Drop the reply if the tab is gone or has asked for something else.
         if ((it == pane.tabs.end()) || (it->pending != req)) {
             continue;
         }
+
         tasks_.erase(req.tab);
         it->pending.reset();
         if (auto entries = std::get_if<Listing>(&result)) {
@@ -339,7 +363,11 @@ void Navigator::readFailed(Side side, TabState& tab, const Request& req, FileErr
 
     if (place) {
         tab.failed->target = *place;
-        tab.failed->intent = tab.location ? Intent::Refresh : Intent::Open;
+        tab.failed->intent = Intent::Open;
+
+        if (tab.location) {
+            tab.failed->intent = Intent::Refresh;
+        }
     }
 
     if (current) {
@@ -351,3 +379,7 @@ void Navigator::readFailed(Side side, TabState& tab, const Request& req, FileErr
     }
 }
 } // namespace qdc::app
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

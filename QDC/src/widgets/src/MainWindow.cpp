@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/ui/MainWindow.hpp>
 #include "PaneWidget.hpp"
 #include "Icons.hpp"
@@ -33,10 +37,26 @@
 #include <map>
 #include <span>
 
+using std::size_t;
+using std::span;
+using std::vector;
+
 using qdc::app::Operation;
 
 namespace qdc::ui {
+using app::IFileTasks;
+using app::ILauncher;
+using app::Navigator;
+using app::Preferences;
+using app::Session;
+using app::Workspace;
+using app::opposite;
+using domain::Location;
+using domain::Path;
+using domain::localPath;
+
 using app::Side;
+
 namespace {
 enum class Command {
     Back, Forward, Up, Home, Refresh, Hidden, EditPath, Switch,
@@ -45,7 +65,7 @@ enum class Command {
     FindFiles, CompareDirectories, Settings, Open, ViewCursor, CreateText, EditExternal, CommandHistory, FocusCommand, InsertName, InsertPath,
     Invert, MarkMask, UnmarkMask, Insert, Space, All, Clear, View, Edit, Copy, CopyAs, CreateArchive, Jobs, Move, Rename, NewFolder, Delete, DeleteAlternate, ClipboardCopy, Paste, RecycleDefault, Terminal, Exit
 };
-constexpr auto commandCount = static_cast<std::size_t>(Command::Exit) + 1; // Exit stays last.
+constexpr auto commandCount = static_cast<size_t>(Command::Exit) + 1; // Exit stays last.
 }
 
 struct MainWindow::Impl : QObject {
@@ -63,21 +83,21 @@ struct MainWindow::Impl : QObject {
         Kind kind = Kind::Pane;
     };
 
-    static std::span<const CommandSpec> commandTable();
-    static constexpr bool listsEachCommandOnce(std::span<const CommandSpec> table);
+    static span<const CommandSpec> commandTable();
+    static constexpr bool listsEachCommandOnce(span<const CommandSpec> table);
 
     MainWindow& window;
-    app::Workspace& workspace;
-    app::Navigator& navigator;
+    Workspace& workspace;
+    Navigator& navigator;
     CopyPanel* copies = nullptr;
     QSplitter* splitter;
     QLineEdit* prompt;
     QLineEdit* commandInput;
-    app::IFileTasks* files;
-    app::ILauncher* launcher;
-    app::Preferences preferences;
+    IFileTasks* files;
+    ILauncher* launcher;
+    Preferences preferences;
     MainWindow::PreferencesSaver savePreferences;
-    std::vector<Shortcut> shortcuts;
+    vector<Shortcut> shortcuts;
     std::map<Command, QToolButton*> functionButtons;
     PaneWidget* left;
     PaneWidget* right;
@@ -88,8 +108,8 @@ struct MainWindow::Impl : QObject {
     PaneWidget* active() const { return pane(workspace.active()); }
     const app::TabState& tab() const { return workspace.tab(workspace.active()); }
 
-    Impl(MainWindow& owner, app::Workspace& state, app::Navigator& nav, app::CopyQueue* queue,
-         app::IFileTasks* tasks, app::ILauncher* launch, app::Preferences settings, MainWindow::PreferencesSaver save)
+    Impl(MainWindow& owner, Workspace& state, Navigator& nav, app::CopyQueue* queue,
+         IFileTasks* tasks, ILauncher* launch, Preferences settings, MainWindow::PreferencesSaver save)
         : window(owner), workspace(state), navigator(nav), files(tasks), launcher(launch),
           preferences(std::move(settings)), savePreferences(std::move(save)) {
         const int em = window.fontMetrics().height();
@@ -120,19 +140,20 @@ struct MainWindow::Impl : QObject {
         createBars(layout, em);
         applyShortcuts();
 
-        for (auto* panel : {left, right}) {
-            panel->table->switchPane = [this] { actions.at(Command::Switch)->trigger(); };
+        for (auto side : {Side::Left, Side::Right}) {
+            auto* panel = pane(side);
             auto* table = panel->table;
+            table->switchPane = [this] { actions.at(Command::Switch)->trigger(); };
+
             if (copies) {
                 table->setDragDropMode(QAbstractItemView::DragDrop);
                 table->setDefaultDropAction(Qt::CopyAction);
-                const auto side = panel == left ? Side::Left : Side::Right;
                 table->dragFiles = [this] { return copies->fileUrls(); };
                 table->importFiles = [this, side](const auto& urls, const auto& folder) {
                     copies->importFiles(urls, side, folder);
                 };
             }
-            const auto side = panel == left ? Side::Left : Side::Right;
+
             table->enter = [this, side](const auto& entry) {
                 if (entry.kind != domain::Kind::File) {
                     navigator.enter(side, entry);
@@ -163,7 +184,7 @@ struct MainWindow::Impl : QObject {
             pane(side)->sync();
             updateActions();
         };
-        navigator.driveLost = [this](Side side, const domain::Location& folder) { leaveLostDrive(side, folder); };
+        navigator.driveLost = [this](Side side, const Location& folder) { leaveLostDrive(side, folder); };
         activate(workspace.active());
         active()->table->setFocus();
     }
@@ -176,7 +197,12 @@ struct MainWindow::Impl : QObject {
     bool eventFilter(QObject* watched, QEvent* event) override {
         if ((event->type() == QEvent::MouseButtonPress) || (event->type() == QEvent::FocusIn)) {
             auto* widget = qobject_cast<QWidget*>(watched);
-            const auto side = (widget == left) || left->isAncestorOf(widget) ? Side::Left : Side::Right;
+            auto side = Side::Right;
+
+            if ((widget == left) || left->isAncestorOf(widget)) {
+                side = Side::Left;
+            }
+
             if (side != workspace.active()) {
                 activate(side);
             }
@@ -199,7 +225,11 @@ struct MainWindow::Impl : QObject {
 
         actions.at(Command::Hidden)->setChecked(tab().view.showHidden);
         commandInput->setEnabled(canLaunch());
-        const auto text = tab().location ? displayLocation(*tab().location) + "  >" : QString{};
+        QString text;
+
+        if (tab().location) {
+            text = displayLocation(*tab().location) + "  >";
+        }
 
         if (text != prompt->text()) {
             prompt->setText(text);
@@ -225,7 +255,7 @@ struct MainWindow::Impl : QObject {
 
     // The source may be an archive, but the destination has to be on disk.
     bool canCopy() const {
-        return copies && tab().ready() && workspace.tab(app::opposite(workspace.active())).readyLocal();
+        return copies && tab().ready() && workspace.tab(opposite(workspace.active())).readyLocal();
     }
 
     bool canMove() const { return canCopy() && tab().readyLocal(); }
@@ -244,7 +274,7 @@ struct MainWindow::Impl : QObject {
     }
 
     void switchPane() {
-        activate(app::opposite(workspace.active()));
+        activate(opposite(workspace.active()));
         active()->table->setFocus();
     }
 
@@ -254,7 +284,13 @@ struct MainWindow::Impl : QObject {
     }
 
     void markByMask(bool marked) {
-        const auto title = actions.at(marked ? Command::MarkMask : Command::UnmarkMask)->text();
+        auto id = Command::UnmarkMask;
+
+        if (marked) {
+            id = Command::MarkMask;
+        }
+
+        const auto title = actions.at(id)->text();
         const auto mask = QInputDialog::getText(&window, title,
             tr("Filename patterns separated by ;   (e.g. *.cpp;*.hpp)"), QLineEdit::Normal, "*");
 
@@ -303,10 +339,10 @@ struct MainWindow::Impl : QObject {
     void findFiles() {
         const auto side = workspace.active();
 
-        searchFiles(&window, *files, *tab().location, tab().view.showHidden, [this, side](domain::Path path) {
+        searchFiles(&window, *files, *tab().location, tab().view.showHidden, [this, side](Path path) {
             activate(side);
             pane(side)->table->setFocus();
-            navigator.open(side, domain::localPath(path.parent_path()), path.filename());
+            navigator.open(side, localPath(path.parent_path()), path.filename());
         });
     }
 
@@ -315,7 +351,7 @@ struct MainWindow::Impl : QObject {
         const auto& rightTab = workspace.tab(Side::Right);
 
         showComparison(&window, *files, {*leftTab.location, *rightTab.location},
-                       [this](Side destination, const domain::Path& path, bool hidden) {
+                       [this](Side destination, const Path& path, bool hidden) {
             window.raise();
             window.activateWindow();
             activate(destination);
@@ -349,8 +385,8 @@ struct MainWindow::Impl : QObject {
         }
     }
 
-    void leaveLostDrive(Side side, const domain::Location& folder) {
-        const auto home = domain::localPath(QDir::home().filesystemPath());
+    void leaveLostDrive(Side side, const Location& folder) {
+        const auto home = localPath(QDir::home().filesystemPath());
         const bool onlyTab = workspace.pane(side).tabs.size() == 1;
 
         // With home on the lost drive as well, the tab stays and shows the error.
@@ -389,7 +425,7 @@ struct MainWindow::Impl : QObject {
 
     void showPreview(bool cursorOnly) {
         const auto proposal = workspace.proposeCopy(true, cursorOnly);
-        std::vector<domain::Path> paths;
+        vector<Path> paths;
 
         if (const auto* plan = std::get_if<app::CopyPlan>(&proposal)) {
             for (const auto& item : plan->items) {
@@ -440,7 +476,7 @@ struct MainWindow::Impl : QObject {
     }
 
     // The file under the cursor, whatever is marked.
-    std::optional<domain::Path> currentFile() const {
+    std::optional<Path> currentFile() const {
         const auto proposal = workspace.proposeCopy(true, true);
         const auto* plan = std::get_if<app::CopyPlan>(&proposal);
 
@@ -457,17 +493,17 @@ struct MainWindow::Impl : QObject {
         return plan->source.path / item.name;
     }
 
-    void openExternalEditor(const domain::Path& path) {
+    void openExternalEditor(const Path& path) {
         if (!launcher || !launcher->editor(preferences.externalEditor, path)) {
             launchError(tr("Could not start the external editor. Check Settings."));
         }
     }
 
-    void openEditor(const domain::Path& path, bool create) {
+    void openEditor(const Path& path, bool create) {
         editFile(&window, *files, path, create, [this](const auto& saved) { refreshFolder(saved.parent_path()); });
     }
 
-    void refreshFolder(const domain::Path& folder) {
+    void refreshFolder(const Path& folder) {
         for (auto side : {Side::Left, Side::Right}) {
             const auto visible = workspace.tab(side).readyLocal();
             if (visible && (visible->location().path == folder)) {
@@ -550,7 +586,7 @@ struct MainWindow::Impl : QObject {
         }
     }
 
-    bool applyPreferences(const app::Preferences& draft, bool recycle) {
+    bool applyPreferences(const Preferences& draft, bool recycle) {
         auto saved = window.session();
         saved.preferences = draft;
         saved.recycleByDefault = recycle;
@@ -591,8 +627,13 @@ struct MainWindow::Impl : QObject {
         for (const auto& [id, button] : functionButtons) {
             auto* action = actions.at(id);
             const auto key = action->shortcut().toString(QKeySequence::NativeText);
-            const auto title = action->text();
-            action->setIconText(key.isEmpty() ? title : key + "  " + title);
+            auto caption = action->text();
+
+            if (!key.isEmpty()) {
+                caption.prepend(key + "  ");
+            }
+
+            action->setIconText(caption);
             button->setToolTip(action->iconText());
         }
     }
@@ -646,17 +687,21 @@ struct MainWindow::Impl : QObject {
                 group->addAction(actions.at(id));
             }
         };
+
         menu("&Files", {Command::Open, Command::View, Command::ViewCursor, Command::Edit, Command::CreateText,
                         Command::EditExternal, Command::Copy, Command::CopyAs, Command::CreateArchive, Command::Move,
                         Command::Rename, Command::NewFolder, Command::Delete, Command::DeleteAlternate,
                         Command::ClipboardCopy, Command::Paste, Command::RecycleDefault, Command::Exit});
+
         menu("&Mark", {Command::Insert, Command::Space, Command::All, Command::Clear,
                        Command::Invert, Command::MarkMask, Command::UnmarkMask});
+
         menu("&Commands", {Command::Back, Command::Forward, Command::Up, Command::Home,
                            Command::EditPath, Command::Switch, Command::Exchange, Command::Equalize,
                            Command::History, Command::Hotlist, Command::LeftDrive, Command::RightDrive,
                            Command::Jobs, Command::FindFiles, Command::CompareDirectories, Command::Terminal, Command::CommandHistory,
                            Command::FocusCommand, Command::InsertName, Command::InsertPath});
+
         menu("C&onfiguration", {Command::Settings});
         menu("&Tabs", {Command::NewTab, Command::CloseTab, Command::NextTab, Command::PrevTab});
         menu("&Show", {Command::Refresh, Command::Hidden, Command::Search, Command::Filter,
@@ -667,6 +712,7 @@ struct MainWindow::Impl : QObject {
         toolbar->setMovable(false);
         toolbar->setIconSize(QSize(em, em));
         toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+
         for (auto id : {Command::Back, Command::Forward, Command::Up, Command::Home,
                         Command::Refresh, Command::Hidden, Command::Switch, Command::Exchange}) {
             if ((id == Command::Refresh) || (id == Command::Switch)) {
@@ -674,9 +720,11 @@ struct MainWindow::Impl : QObject {
             }
             toolbar->addAction(actions.at(id));
         }
+
         auto* spacer = new QWidget(toolbar);
         spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         toolbar->addWidget(spacer);
+
         if (copies) {
             toolbar->addAction(actions.at(Command::Jobs));
         }
@@ -687,8 +735,10 @@ struct MainWindow::Impl : QObject {
         prompt->setObjectName("activePrompt");
         prompt->setAccessibleName(tr("Active directory"));
         prompt->setToolTip(tr("Working directory for the command"));
+
         auto* commandBar = new QHBoxLayout;
         commandBar->addWidget(prompt, 2);
+
         commandInput = new QLineEdit;
         commandInput->setObjectName("commandInput");
         commandInput->setMaxLength(8192);
@@ -698,14 +748,19 @@ struct MainWindow::Impl : QObject {
         commandInput->setPlaceholderText(tr("Shell command"));
 #endif
         commandInput->setToolTip(tr("Enter runs the typed command in a terminal. Alt+F8 shows history."));
+
         connect(commandInput, &QLineEdit::returnPressed, this, &Impl::runCommand);
         commandBar->addWidget(commandInput, 3);
+
         if (!launcher) {
             commandInput->hide();
         }
+
         layout->addLayout(commandBar);
+
         auto* strip = new QHBoxLayout();
         strip->setSpacing(em / 5);
+
         for (auto id : {Command::View, Command::Edit, Command::Copy, Command::Move,
                         Command::NewFolder, Command::Delete, Command::Terminal, Command::Exit}) {
             auto* action = actions.at(id);
@@ -719,15 +774,16 @@ struct MainWindow::Impl : QObject {
             button->setMinimumHeight(2 * em);
             strip->addWidget(button, id == Command::Move ? 3 : 2);
         }
+
         layout->addLayout(strip);
     }
 };
 
-constexpr bool MainWindow::Impl::listsEachCommandOnce(std::span<const CommandSpec> table) {
+constexpr bool MainWindow::Impl::listsEachCommandOnce(span<const CommandSpec> table) {
     std::array<bool, commandCount> seen{};
 
     for (const auto& spec : table) {
-        auto& listed = seen[static_cast<std::size_t>(spec.id)];
+        auto& listed = seen[static_cast<size_t>(spec.id)];
         if (listed) {
             return false;
         }
@@ -741,7 +797,7 @@ constexpr bool MainWindow::Impl::listsEachCommandOnce(std::span<const CommandSpe
 // does, then an icon and a kind where they differ from the usual. To add a
 // command, add its name to Command and a row here. Settings lists the
 // shortcuts in this order.
-std::span<const MainWindow::Impl::CommandSpec> MainWindow::Impl::commandTable() {
+span<const MainWindow::Impl::CommandSpec> MainWindow::Impl::commandTable() {
     static constexpr CommandSpec table[] = {
         {Command::Back, "Back", {"Alt+Left"}, &Impl::canBack,
          [](Impl& m) { m.navigator.back(m.workspace.active()); }, Glyph::Back},
@@ -750,7 +806,7 @@ std::span<const MainWindow::Impl::CommandSpec> MainWindow::Impl::commandTable() 
         {Command::Up, "Up", {"Backspace", "Ctrl+PgUp"}, &Impl::hasParent,
          [](Impl& m) { m.navigator.up(m.workspace.active()); }, Glyph::Up},
         {Command::Home, "Home", {"Alt+Home"}, &Impl::always,
-         [](Impl& m) { m.navigator.open(m.workspace.active(), domain::localPath(QDir::home().filesystemPath())); }, Glyph::Home},
+         [](Impl& m) { m.navigator.open(m.workspace.active(), localPath(QDir::home().filesystemPath())); }, Glyph::Home},
         {Command::Refresh, "Refresh", {"Ctrl+R"}, &Impl::canRefresh,
          [](Impl& m) { m.refresh(); }, Glyph::Refresh},
         {Command::Hidden, "Hidden files", {"Ctrl+."}, &Impl::always,
@@ -786,7 +842,7 @@ std::span<const MainWindow::Impl::CommandSpec> MainWindow::Impl::commandTable() 
         {Command::Exchange, "Exchange", {"Ctrl+U"}, &Impl::always,
          [](Impl& m) { m.navigator.exchange(); }},
         {Command::Equalize, "Match inactive pane", {"Alt+Z"}, &Impl::hasLocation,
-         [](Impl& m) { m.navigator.equalize(app::opposite(m.workspace.active())); }},
+         [](Impl& m) { m.navigator.equalize(opposite(m.workspace.active())); }},
         {Command::Stack, "Stack panes", {}, &Impl::always,
          [](Impl& m) { m.orientPanes(); }, {}, Kind::Toggle},
         {Command::Search, "Quick search", {"Ctrl+S"}, &Impl::always,
@@ -863,19 +919,21 @@ std::span<const MainWindow::Impl::CommandSpec> MainWindow::Impl::commandTable() 
         {Command::Exit, "Exit", {"Alt+X"}, &Impl::always,
          [](Impl& m) { m.window.close(); }, {}, Kind::Window},
     };
+
     static_assert(listsEachCommandOnce(table), "Every command needs exactly one row");
+
     return table;
 }
 
-MainWindow::MainWindow(app::Workspace& workspace, app::Navigator& navigator,
-                       domain::Location left, domain::Location right)
-    : MainWindow(workspace, navigator, app::Session{}) {
+MainWindow::MainWindow(Workspace& workspace, Navigator& navigator,
+                       Location left, Location right)
+    : MainWindow(workspace, navigator, Session{}) {
     navigator.open(Side::Left, std::move(left));
     navigator.open(Side::Right, std::move(right));
 }
 
-MainWindow::MainWindow(app::Workspace& workspace, app::Navigator& navigator, const app::Session& saved,
-                       app::CopyQueue* copies, app::IFileTasks* files, app::ILauncher* launcher,
+MainWindow::MainWindow(Workspace& workspace, Navigator& navigator, const Session& saved,
+                       app::CopyQueue* copies, IFileTasks* files, ILauncher* launcher,
                        PreferencesSaver savePreferences)
     : impl_(std::make_unique<Impl>(*this, workspace, navigator, copies, files, launcher, saved.preferences,
                                    std::move(savePreferences))) {
@@ -889,23 +947,23 @@ MainWindow::MainWindow(app::Workspace& workspace, app::Navigator& navigator, con
 
     impl_->actions.at(Command::Stack)->setChecked(saved.stacked);
     impl_->actions.at(Command::RecycleDefault)->setChecked(saved.recycleByDefault);
-    impl_->splitter->setOrientation(saved.stacked ? Qt::Vertical : Qt::Horizontal);
+    impl_->orientPanes();
     const auto first = qRound(saved.split * 10000);
     impl_->splitter->setSizes({first, 10000 - first});
 
     for (auto side : {Side::Left, Side::Right}) {
         auto* table = impl_->pane(side)->table;
-        table->restoreColumnWidths(saved.panes[static_cast<std::size_t>(side)].widths);
+        table->restoreColumnWidths(saved.panes[static_cast<size_t>(side)].widths);
         navigator.selectTab(side, workspace.pane(side).selected);
     }
 }
 
-void MainWindow::setDrives(const std::vector<app::Drive>& drives) {
+void MainWindow::setDrives(const vector<app::Drive>& drives) {
     impl_->left->setDrives(drives);
     impl_->right->setDrives(drives);
 }
 
-app::Session MainWindow::session() const {
+Session MainWindow::session() const {
     auto saved = impl_->workspace.snapshot();
     saved.preferences = impl_->preferences;
     saved.recycleByDefault = impl_->actions.at(Command::RecycleDefault)->isChecked();
@@ -918,7 +976,7 @@ app::Session MainWindow::session() const {
     }
 
     for (auto side : {Side::Left, Side::Right}) {
-        saved.panes[static_cast<std::size_t>(side)].widths = impl_->pane(side)->table->columnWidths();
+        saved.panes[static_cast<size_t>(side)].widths = impl_->pane(side)->table->columnWidths();
     }
 
     return saved;
@@ -940,3 +998,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 
 MainWindow::~MainWindow() = default;
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

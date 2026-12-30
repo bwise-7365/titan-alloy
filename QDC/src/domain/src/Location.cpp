@@ -1,6 +1,12 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/domain/Location.hpp>
 #include <string_view>
 #include <algorithm>
+
+using std::optional;
 
 namespace qdc::domain {
 namespace {
@@ -11,7 +17,12 @@ bool isRoot(const Path& path) {
     std::wstring_view text = path.native();
 
     if (text.starts_with(L"\\\\")) {
-        const auto start = text.starts_with(L"\\\\?\\UNC\\") ? 8u : 2u;
+        std::size_t start = 2;
+
+        if (text.starts_with(L"\\\\?\\UNC\\")) {
+            start = 8;
+        }
+
         const auto serverEnd = text.find(L'\\', start);
         return (serverEnd == text.npos) || (text.find(L'\\', serverEnd + 1) == text.npos);
     }
@@ -23,19 +34,25 @@ bool isRoot(const Path& path) {
 
 Location localPath(Path path) {
     path.make_preferred();
+
+    // The separator belongs to a root such as C:\, and is dropped elsewhere.
     if (path.has_relative_path() && !path.has_filename()) {
         path = path.parent_path();
     }
     return {path};
 }
 
-std::optional<ArchiveFormat> archiveFormat(const Path& name) {
+optional<ArchiveFormat> archiveFormat(const Path& name) {
     // Only ASCII letters matter here, whatever the locale.
     auto lower = [](const Path& path) {
         auto text = path.native();
-        std::ranges::transform(text, text.begin(), [](auto ch) {
-            return (ch >= 'A') && (ch <= 'Z') ? static_cast<decltype(ch)>(ch - 'A' + 'a') : ch;
-        });
+
+        for (auto& ch : text) {
+            if ((ch >= 'A') && (ch <= 'Z')) {
+                ch += 'a' - 'A';
+            }
+        }
+
         return Path(text);
     };
     const auto extension = lower(name.extension());
@@ -80,7 +97,7 @@ Path Location::leaf() const {
     return path.filename();
 }
 
-std::optional<Location> Location::parent() const {
+optional<Location> Location::parent() const {
     if (archive && (!archive->directory.empty() || !archive->containers.empty())) {
         auto result = *this;
         auto& position = *result.archive;
@@ -101,7 +118,7 @@ std::optional<Location> Location::parent() const {
     return Location{path.parent_path()};
 }
 
-std::optional<Path> Location::childToward(const Location& descendant) const {
+optional<Path> Location::childToward(const Location& descendant) const {
     auto child = descendant;
 
     while (auto up = child.parent()) {
@@ -114,3 +131,7 @@ std::optional<Path> Location::childToward(const Location& descendant) const {
     return {};
 }
 } // namespace qdc::domain
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

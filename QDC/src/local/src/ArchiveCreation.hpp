@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include "TransferJob.hpp"
@@ -7,3 +11,7 @@ namespace qdc::local::transfer {
 // bad item stops the job.
 void createArchive(TransferJob&, const Path& name);
 } // namespace qdc::local::transfer
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

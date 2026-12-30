@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include <qdc/app/Navigator.hpp>
@@ -5,6 +9,8 @@
 #include <QTimer>
 
 namespace qdc::runtime {
+// Refreshes a pane when its folder changes on disk, and tries again now and then
+// while the folder cannot be read. Only the current tab of each pane is watched.
 class DirectoryWatch {
 public:
     DirectoryWatch(app::Workspace&, app::Navigator&);
@@ -15,7 +21,7 @@ private:
         QFileSystemWatcher watcher;
         QTimer debounce;
         QTimer retry;
-        QString path;
+        QString path; // What the watcher is meant to watch. Empty for nothing.
         app::TabId id{};
     };
     void sync(app::Side);
@@ -26,3 +32,7 @@ private:
     app::Navigator& navigator_;
 };
 } // namespace qdc::runtime
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

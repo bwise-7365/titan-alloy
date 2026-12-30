@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/platform/Trash.hpp>
 #include <stdexcept>
 
@@ -10,16 +14,19 @@
 #include <QFile>
 #endif
 
+using std::runtime_error;
+
 namespace qdc::platform {
 #ifdef _WIN32
 namespace {
 void require(HRESULT result) {
     if (FAILED(result)) {
-        throw std::runtime_error("Windows Recycle Bin operation failed (HRESULT " +
+        throw runtime_error("Windows Recycle Bin operation failed (HRESULT " +
                                  std::to_string(static_cast<unsigned long>(result)) + ")");
     }
 }
 
+// The shell's COM objects work only between these two calls.
 struct Apartment {
     Apartment() { require(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)); }
     ~Apartment() { CoUninitialize(); }
@@ -35,7 +42,7 @@ void Trash::recycle(const domain::Path& path) const {
 
     // On other drives, Windows may delete the item for good.
     if (!GetVolumePathNameW(path.c_str(), volume, MAX_PATH) || (GetDriveTypeW(volume) != DRIVE_FIXED)) {
-        throw std::runtime_error("The Recycle Bin is unavailable on this volume");
+        throw runtime_error("The Recycle Bin is unavailable on this volume");
     }
 
     const Apartment apartment;
@@ -55,15 +62,19 @@ void Trash::recycle(const domain::Path& path) const {
     require(work->GetAnyOperationsAborted(&aborted));
 
     if (aborted) {
-        throw std::runtime_error("The Recycle Bin did not accept the item");
+        throw runtime_error("The Recycle Bin did not accept the item");
     }
 }
 #else
 void Trash::recycle(const domain::Path& path) const {
     QFile file(path);
     if (!file.moveToTrash()) {
-        throw std::runtime_error("Move to Trash failed: " + file.errorString().toLocal8Bit().toStdString());
+        throw runtime_error("Move to Trash failed: " + file.errorString().toLocal8Bit().toStdString());
     }
 }
 #endif
 } // namespace qdc::platform
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

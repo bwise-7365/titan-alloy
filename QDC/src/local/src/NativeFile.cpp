@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "NativeFile.hpp"
 #include <algorithm>
 #include <cwctype>
@@ -27,6 +31,16 @@
 #endif
 #endif
 
+using std::exchange;
+using std::int64_t;
+using std::optional;
+using std::runtime_error;
+using std::size_t;
+using std::span;
+using std::system_error;
+using std::to_string;
+using std::uint64_t;
+
 namespace qdc::local::native {
 using domain::Kind;
 
@@ -35,13 +49,13 @@ void validateName(const Path& name) {
 
     if (text.empty() || name.has_parent_path() || (name == ".") || (name == "..") ||
         (text.find(Path::value_type{}) != text.npos)) {
-        throw std::runtime_error("Expected a single non-empty file name");
+        throw runtime_error("Expected a single non-empty file name");
     }
 #ifdef _WIN32
 
     if ((text.back() == L'.') || (text.back() == L' ') || (text.find_first_of(L"<>:\"/\\|?*") != text.npos) ||
         std::ranges::any_of(text, [](wchar_t ch) { return ch < 32; })) {
-        throw std::runtime_error("Invalid Windows file name");
+        throw runtime_error("Invalid Windows file name");
     }
 
     auto base = text.substr(0, text.find(L'.'));
@@ -56,7 +70,7 @@ void validateName(const Path& name) {
         (base == L"CONIN$") || (base == L"CONOUT$") ||
         ((base.size() == 4) && (base.starts_with(L"COM") || base.starts_with(L"LPT")) &&
          (std::wstring_view(L"0123456789¹²³").find(base.back()) != std::wstring_view::npos))) {
-        throw std::runtime_error("Reserved Windows device name");
+        throw runtime_error("Reserved Windows device name");
     }
 #endif
 }
@@ -64,7 +78,7 @@ void validateName(const Path& name) {
 #ifdef _WIN32
 namespace {
 [[noreturn]] void fail(const char* operation, DWORD error = GetLastError()) {
-    throw std::system_error(static_cast<int>(error), std::system_category(), operation);
+    throw system_error(static_cast<int>(error), std::system_category(), operation);
 }
 
 FileStamp info(HANDLE handle) {
@@ -75,18 +89,23 @@ FileStamp info(HANDLE handle) {
     }
 
     if (data.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE)) {
-        throw std::runtime_error("Links, junctions and device files are unsupported");
+        throw runtime_error("Links, junctions and device files are unsupported");
     }
 
-    auto join = [](DWORD high, DWORD low) { return (std::uint64_t(high) << 32) | low; };
-    return {data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ? Kind::Directory : Kind::File,
-            data.dwVolumeSerialNumber, join(data.nFileIndexHigh, data.nFileIndexLow),
+    auto kind = Kind::File;
+
+    if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+        kind = Kind::Directory;
+    }
+
+    auto join = [](DWORD high, DWORD low) { return (uint64_t(high) << 32) | low; };
+    return {kind, data.dwVolumeSerialNumber, join(data.nFileIndexHigh, data.nFileIndexLow),
             join(data.nFileSizeHigh, data.nFileSizeLow),
             join(data.ftLastWriteTime.dwHighDateTime, data.ftLastWriteTime.dwLowDateTime)};
 }
 }
 
-std::optional<FileStamp> inspect(const Path& path) {
+optional<FileStamp> inspect(const Path& path) {
     HANDLE handle = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
@@ -133,13 +152,13 @@ File::~File() { closeQuietly(); }
 
 void File::closeQuietly() noexcept {
     if (handle_) {
-        CloseHandle(std::exchange(handle_, nullptr));
+        CloseHandle(exchange(handle_, nullptr));
     }
 }
 
 FileStamp File::stamp() const { return info(handle_); }
 
-std::size_t File::read(std::span<char> buffer) {
+size_t File::read(span<char> buffer) {
     DWORD count{};
     if (!ReadFile(handle_, buffer.data(), static_cast<DWORD>(buffer.size()), &count, nullptr)) {
         fail("Read source");
@@ -147,7 +166,7 @@ std::size_t File::read(std::span<char> buffer) {
     return count;
 }
 
-std::int64_t File::seek(std::int64_t offset, int origin) {
+int64_t File::seek(int64_t offset, int origin) {
     LARGE_INTEGER position{}, result{};
     position.QuadPart = offset;
     DWORD from = FILE_END;
@@ -166,7 +185,7 @@ std::int64_t File::seek(std::int64_t offset, int origin) {
     return result.QuadPart;
 }
 
-void File::write(std::span<const char> buffer) {
+void File::write(span<const char> buffer) {
     DWORD count{};
 
     if (!WriteFile(handle_, buffer.data(), static_cast<DWORD>(buffer.size()), &count, nullptr)) {
@@ -174,7 +193,7 @@ void File::write(std::span<const char> buffer) {
     }
 
     if (count != buffer.size()) {
-        throw std::runtime_error("Short write to staging file");
+        throw runtime_error("Short write to staging file");
     }
 }
 
@@ -185,13 +204,19 @@ void File::flush() {
 }
 
 void File::close() {
-    if (!CloseHandle(std::exchange(handle_, nullptr))) {
+    if (!CloseHandle(exchange(handle_, nullptr))) {
         fail("Close file");
     }
 }
 
 bool rename(const Path& source, const Path& target, bool replace) {
-    if (MoveFileExW(source.c_str(), target.c_str(), replace ? MOVEFILE_REPLACE_EXISTING : 0)) {
+    DWORD flags = 0;
+
+    if (replace) {
+        flags = MOVEFILE_REPLACE_EXISTING;
+    }
+
+    if (MoveFileExW(source.c_str(), target.c_str(), flags)) {
         return true;
     }
 
@@ -225,9 +250,10 @@ void requirePlainData(const Path& path) {
 
     do {
         if (std::wstring_view(data.cStreamName) != L"::$DATA") {
-            throw std::runtime_error("Replacing this file would lose alternate data streams");
+            throw runtime_error("Replacing this file would lose alternate data streams");
         }
     } while (FindNextStreamW(handle, &data));
+
     if (GetLastError() != ERROR_HANDLE_EOF) {
         fail("Inspect source data streams");
     }
@@ -276,7 +302,7 @@ void remove(const Path& path, const FileStamp& expected) {
     const auto actual = info(handle);
 
     if (!expected.sameObject(actual) || ((actual.kind == Kind::File) && (actual != expected))) {
-        throw std::runtime_error("Source changed before removal");
+        throw runtime_error("Source changed before removal");
     }
 
     FILE_DISPOSITION_INFO disposition{TRUE};
@@ -288,18 +314,18 @@ void remove(const Path& path, const FileStamp& expected) {
 
 void publish(const Path& temporary, const Path& target, bool replace) {
     if (!rename(temporary, target, replace)) {
-        throw std::runtime_error("Staging file and destination are on different volumes");
+        throw runtime_error("Staging file and destination are on different volumes");
     }
 }
 #else
 namespace {
 [[noreturn]] void fail(const char* operation) {
-    throw std::system_error(errno, std::generic_category(), operation);
+    throw system_error(errno, std::generic_category(), operation);
 }
 
 FileStamp info(const struct stat& s) {
     if (!S_ISDIR(s.st_mode) && !S_ISREG(s.st_mode)) {
-        throw std::runtime_error("Links and special files are unsupported");
+        throw runtime_error("Links and special files are unsupported");
     }
 #ifdef __APPLE__
 
@@ -308,12 +334,12 @@ FileStamp info(const struct stat& s) {
     const auto time = s.st_mtim;
 #endif
     return {S_ISDIR(s.st_mode) ? Kind::Directory : Kind::File,
-            std::uint64_t(s.st_dev), std::uint64_t(s.st_ino), std::uint64_t(s.st_size),
-            std::uint64_t(time.tv_sec) * 1000000000u + time.tv_nsec};
+            uint64_t(s.st_dev), uint64_t(s.st_ino), uint64_t(s.st_size),
+            uint64_t(time.tv_sec) * 1000000000u + time.tv_nsec};
 }
 }
 
-std::optional<FileStamp> inspect(const Path& path) {
+optional<FileStamp> inspect(const Path& path) {
     struct stat s{};
 
     if (lstat(path.c_str(), &s) == 0) {
@@ -343,7 +369,7 @@ File::~File() { closeQuietly(); }
 
 void File::closeQuietly() noexcept {
     if (handle_ >= 0) {
-        ::close(std::exchange(handle_, -1));
+        ::close(exchange(handle_, -1));
     }
 }
 
@@ -355,20 +381,21 @@ FileStamp File::stamp() const {
     return info(s);
 }
 
-std::size_t File::read(std::span<char> buffer) {
+size_t File::read(span<char> buffer) {
     ssize_t n;
 
     do {
         n = ::read(handle_, buffer.data(), buffer.size());
-    } while (n < 0 && errno == EINTR);
+    } while ((n < 0) && (errno == EINTR));
+
     if (n < 0) {
         fail("Read source");
     }
 
-    return static_cast<std::size_t>(n);
+    return static_cast<size_t>(n);
 }
 
-std::int64_t File::seek(std::int64_t offset, int origin) {
+int64_t File::seek(int64_t offset, int origin) {
     const auto result = lseek(handle_, offset, origin);
     if (result < 0) {
         fail("Seek in file");
@@ -376,17 +403,17 @@ std::int64_t File::seek(std::int64_t offset, int origin) {
     return result;
 }
 
-void File::write(std::span<const char> buffer) {
+void File::write(span<const char> buffer) {
     while (!buffer.empty()) {
         const auto n = ::write(handle_, buffer.data(), buffer.size());
-        if (n < 0 && errno == EINTR) {
+        if ((n < 0) && (errno == EINTR)) {
             continue;
         }
         if (n < 0) {
             fail("Write staging file");
         }
         if (!n) {
-            throw std::runtime_error("Short write to staging file");
+            throw runtime_error("Short write to staging file");
         }
         buffer = buffer.subspan(n);
     }
@@ -399,7 +426,7 @@ void File::flush() {
 }
 
 void File::close() {
-    if (::close(std::exchange(handle_, -1))) {
+    if (::close(exchange(handle_, -1))) {
         fail("Close file");
     }
 }
@@ -439,12 +466,12 @@ void requirePlainData(const Path& path) {
     const auto size = llistxattr(path.c_str(), nullptr, 0);
 #endif
 
-    if (size < 0 && errno != ENOTSUP) {
+    if ((size < 0) && (errno != ENOTSUP)) {
         fail("Inspect source extended attributes");
     }
 
     if (size > 0) {
-        throw std::runtime_error("Replacing this file would lose extended attributes");
+        throw runtime_error("Replacing this file would lose extended attributes");
     }
 #else
 
@@ -457,8 +484,8 @@ bool caseAlias(const Path&, const Path&) { return false; }
 void remove(const Path& path, const FileStamp& expected) {
     const auto actual = required(path);
 
-    if (!expected.sameObject(actual) || (actual.kind == Kind::File && actual != expected)) {
-        throw std::runtime_error("Source changed before removal");
+    if (!expected.sameObject(actual) || ((actual.kind == Kind::File) && (actual != expected))) {
+        throw runtime_error("Source changed before removal");
     }
 
     const int result = expected.kind == Kind::Directory ? rmdir(path.c_str()) : unlink(path.c_str());
@@ -473,11 +500,11 @@ void publish(const Path& temporary, const Path& target, bool replace) {
         if (rename(temporary, target, replace)) {
             return;
         }
-        throw std::runtime_error("Staging file and destination are on different volumes");
+        throw runtime_error("Staging file and destination are on different volumes");
     }
-    catch (const std::system_error& error) {
+    catch (const system_error& error) {
         const auto code = error.code().value();
-        if (replace || (code != ENOSYS && code != EINVAL && code != EOPNOTSUPP)) {
+        if (replace || ((code != ENOSYS) && (code != EINVAL) && (code != EOPNOTSUPP))) {
             throw;
         }
     }
@@ -493,8 +520,8 @@ void publish(const Path& temporary, const Path& target, bool replace) {
 namespace {
 Path temporaryName(const Path& parent) {
     std::random_device random;
-    return parent / (".qdc-" + std::to_string(random()) + "-" + std::to_string(random()) +
-                     "-" + std::to_string(random()) + ".tmp");
+    return parent / (".qdc-" + to_string(random()) + "-" + to_string(random()) +
+                     "-" + to_string(random()) + ".tmp");
 }
 }
 
@@ -515,11 +542,11 @@ StagedFile::~StagedFile() {
     }
 }
 
-std::optional<std::uint64_t> mountId(const Path& path) {
+optional<uint64_t> mountId(const Path& path) {
 #if defined(__linux__) && defined(SYS_statx) && defined(STATX_MNT_ID)
     struct statx result{};
 
-    if (syscall(SYS_statx, AT_FDCWD, path.c_str(), AT_SYMLINK_NOFOLLOW, STATX_MNT_ID, &result) == 0 &&
+    if ((syscall(SYS_statx, AT_FDCWD, path.c_str(), AT_SYMLINK_NOFOLLOW, STATX_MNT_ID, &result) == 0) &&
         (result.stx_mask & STATX_MNT_ID)) {
         return result.stx_mnt_id;
     }
@@ -534,17 +561,17 @@ FileStamp required(const Path& path) {
     if (auto stamp = inspect(path)) {
         return *stamp;
     }
-    throw std::runtime_error("Path no longer exists");
+    throw runtime_error("Path no longer exists");
 }
 
 FileStamp directory(const Path& path) {
     if (!path.is_absolute() || (path.native().find(Path::value_type{}) != Path::string_type::npos)) {
-        throw std::runtime_error("An absolute directory path is required");
+        throw runtime_error("An absolute directory path is required");
     }
 #ifdef _WIN32
 
     if (path.native().starts_with(L"\\\\?\\") || path.native().starts_with(L"\\\\.\\")) {
-        throw std::runtime_error("Windows device paths are unsupported");
+        throw runtime_error("Windows device paths are unsupported");
     }
 #endif
 
@@ -552,7 +579,7 @@ FileStamp directory(const Path& path) {
     // silently follow a junction or symlink in an intermediate component.
     std::vector<Path> chain;
 
-    for (auto current = std::optional{domain::localPath(path)}; current; current = current->parent()) {
+    for (auto current = optional{domain::localPath(path)}; current; current = current->parent()) {
         if (current->parent()) {
             validateName(current->path.filename());
         }
@@ -564,10 +591,14 @@ FileStamp directory(const Path& path) {
     for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
         stamp = required(*it);
         if (stamp.kind != Kind::Directory) {
-            throw std::runtime_error("Expected a directory");
+            throw runtime_error("Expected a directory");
         }
     }
 
     return stamp;
 }
 } // namespace qdc::local::native
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

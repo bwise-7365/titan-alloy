@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/platform/Launcher.hpp>
 #include <QFile>
 #include <QProcess>
@@ -8,11 +12,14 @@
 #endif
 
 namespace qdc::platform {
+using domain::Location;
+using domain::Path;
+
 namespace {
-QString name(const domain::Path& path) { return QFile(path).fileName(); }
+QString name(const Path& path) { return QFile(path).fileName(); }
 
 #ifdef _WIN32
-bool console(const QStringList& args, const domain::Location& folder) {
+bool console(const QStringList& args, const Location& folder) {
     const auto root = qEnvironmentVariable("SystemRoot");
 
     if (root.isEmpty()) {
@@ -47,7 +54,7 @@ QString encodedCommand(const std::string& input) {
     return QString::fromLatin1(bytes.toBase64());
 }
 #else
-bool console(const QStringList& command, const domain::Location& folder) {
+bool console(const QStringList& command, const Location& folder) {
     for (const auto candidate : {"x-terminal-emulator", "konsole", "xterm"}) {
         const auto executable = QStandardPaths::findExecutable(candidate);
         if (executable.isEmpty()) {
@@ -65,7 +72,7 @@ bool console(const QStringList& command, const domain::Location& folder) {
 #endif
 }
 
-bool Launcher::open(const domain::Path& path) const {
+bool Launcher::open(const Path& path) const {
 #ifdef _WIN32
     const auto parent = path.parent_path();
     const auto result = ShellExecuteW(nullptr, L"open", path.c_str(), nullptr,
@@ -80,12 +87,12 @@ bool Launcher::open(const domain::Path& path) const {
 #endif
 }
 
-bool Launcher::editor(const domain::Path& program, const domain::Path& file) const {
+bool Launcher::editor(const Path& program, const Path& file) const {
     return program.is_absolute() &&
            QProcess::startDetached(name(program), {name(file)}, name(file.parent_path()));
 }
 
-bool Launcher::terminal(const domain::Location& folder) const {
+bool Launcher::terminal(const Location& folder) const {
 #ifdef _WIN32
     return console({"-NoLogo", "-NoProfile"}, folder);
 #else
@@ -93,7 +100,7 @@ bool Launcher::terminal(const domain::Location& folder) const {
 #endif
 }
 
-bool Launcher::command(const domain::Location& folder, const std::string& text) const {
+bool Launcher::command(const Location& folder, const std::string& text) const {
 #ifdef _WIN32
     return console({"-NoLogo", "-NoProfile", "-NoExit", "-EncodedCommand", encodedCommand(text)}, folder);
 #else
@@ -106,3 +113,7 @@ bool Launcher::command(const domain::Location& folder, const std::string& text) 
 #endif
 }
 } // namespace qdc::platform
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

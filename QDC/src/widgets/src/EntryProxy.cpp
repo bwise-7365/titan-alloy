@@ -1,13 +1,19 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "EntryProxy.hpp"
 
 namespace qdc::ui {
+using domain::Kind;
+
 namespace {
-int groupOf(domain::Kind kind) {
-    if (kind == domain::Kind::Parent) {
+int groupOf(Kind kind) {
+    if (kind == Kind::Parent) {
         return 0;
     }
 
-    if (kind == domain::Kind::Directory) {
+    if (kind == Kind::Directory) {
         return 1;
     }
 
@@ -44,7 +50,7 @@ void EntryProxy::setFilter(bool enabled, const QString& text) {
 
 bool EntryProxy::filterAcceptsRow(int row, const QModelIndex&) const {
     const auto& entry = model_.entry(row);
-    return (entry.kind == domain::Kind::Parent) ||
+    return (entry.kind == Kind::Parent) ||
         ((hidden_ || !entry.hidden) && model_.name(row).contains(text_, Qt::CaseInsensitive));
 }
 
@@ -91,3 +97,7 @@ bool EntryProxy::lessThan(const QModelIndex& left, const QModelIndex& right) con
     return x.name < y.name;
 }
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

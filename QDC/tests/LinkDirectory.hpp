@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include <algorithm>
@@ -56,3 +60,7 @@ inline bool linkDirectory(const std::filesystem::path& target, const std::filesy
 #endif
 
 } // namespace qdc::test
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

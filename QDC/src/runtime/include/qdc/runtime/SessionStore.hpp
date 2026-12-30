@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include <qdc/app/Workspace.hpp>
@@ -40,3 +44,7 @@ private:
     std::set<QString> protected_; // Names of bad files that are still in place.
 };
 } // namespace qdc::runtime
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

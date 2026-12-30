@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "TreeCopy.hpp"
 #include "NativeFile.hpp"
 #include <stdexcept>
@@ -218,3 +222,7 @@ void copyItems(TransferJob& job, const app::CopyAction& action) {
     TreeCopy(job, source, tree.identities(), action.verify).copyAll(items);
 }
 } // namespace qdc::local::transfer
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

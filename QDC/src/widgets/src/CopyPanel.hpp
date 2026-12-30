@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include <qdc/app/Copy.hpp>
@@ -16,6 +20,8 @@ class QPushButton;
 class QTimer;
 
 namespace qdc::ui {
+// Starts file operations and shows how they are doing. It asks the queue for its
+// state ten times a second while a job is live, and never waits for a job.
 class CopyPanel final : public QWidget {
 public:
     CopyPanel(app::CopyQueue&, app::Workspace&, app::Navigator&, QWidget* parent);
@@ -23,7 +29,7 @@ public:
     QList<QUrl> fileUrls() const;
     void importFiles(const QList<QUrl>&, app::Side, const std::optional<domain::EntryKey>& folder = {});
     void showJobs();
-    bool allowClose();
+    bool allowClose(); // Asks the user first if a job is live.
     std::function<void()> selectionChanged;
 
 private:
@@ -61,7 +67,7 @@ private:
     QTimer* timer_;
     QPointer<QDialog> conflict_;
     std::pair<app::JobId, std::uint64_t> asked_{};
-    std::set<app::JobId> processed_;
+    std::set<app::JobId> processed_; // Finished jobs that the panes already show.
     app::JobId current_{};
     bool closing_ = false;
     bool prompting_ = false;
@@ -73,3 +79,7 @@ private:
     std::shared_ptr<const app::CopyReport> displayed_;
 };
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

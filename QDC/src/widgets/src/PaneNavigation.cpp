@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "PaneWidget.hpp"
 #include "Icons.hpp"
 #include "PathText.hpp"
@@ -12,13 +16,15 @@
 #include <algorithm>
 
 namespace qdc::ui {
+using domain::Location;
+
 namespace {
-QString caption(const domain::Location& location) {
+QString caption(const Location& location) {
     // A menu takes a single & as the mark of a shortcut key.
     return displayLocation(location).replace("&", "&&");
 }
 
-domain::Location rootOf(domain::Location location) {
+Location rootOf(Location location) {
     if (location.archive) {
         location.archive->directory.clear();
         return location;
@@ -29,6 +35,16 @@ domain::Location rootOf(domain::Location location) {
     }
 
     return location;
+}
+}
+
+namespace {
+bool holds(const app::Drive& disk, const Location& place) {
+#ifdef Q_OS_WIN
+    return displayPath(place.path).startsWith(displayPath(disk.root.path), Qt::CaseInsensitive);
+#else
+    return (disk.root == place) || disk.root.childToward(place).has_value();
+#endif
 }
 }
 
@@ -49,24 +65,29 @@ QHBoxLayout* PaneWidget::navigationBar() {
         bar->addWidget(control);
         return control;
     };
+
     drive_ = button(tr("Drives"), tr("Choose drive"), [this] { showDrives(); });
     drive_->setObjectName(objectName() + "Drive");
+
     free_ = new QLabel(this);
     free_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     bar->addWidget(free_, 1);
     button({}, tr("Home"), [this] {
         navigator_.open(side_, domain::localPath(QDir::home().filesystemPath()));
     })->setIcon(icon(Glyph::Home));
+
     button({}, tr("Parent"), [this] { navigator_.up(side_); })->setIcon(icon(Glyph::Up));
     button("/", tr("Root"), [this] {
         if (auto path = tab().path()) {
             navigator_.open(side_, rootOf(*path));
         }
     });
+
     favorites_ = button("★", tr("Directory hotlist"), [this] { showHotlist(); });
     favorites_->setObjectName(objectName() + "Hotlist");
     button("=", tr("Match the other pane"), [this] { navigator_.equalize(side_); })
         ->setObjectName(objectName() + "Equal");
+
     return bar;
 }
 
@@ -90,15 +111,17 @@ void PaneWidget::updateDrive() {
         if (best && (best->root.path.native().size() >= disk.root.path.native().size())) {
             continue;
         }
-#ifdef Q_OS_WIN
-        if (displayPath(path->path).startsWith(displayPath(disk.root.path), Qt::CaseInsensitive))
-#else
-        if (disk.root == *path || disk.root.childToward(*path))
-#endif
+        if (holds(disk, *path)) {
             best = &disk;
+        }
     }
 
-    const auto root = best ? best->root : rootOf(domain::localPath(path->path));
+    auto root = rootOf(domain::localPath(path->path));
+
+    if (best) {
+        root = best->root;
+    }
+
     drive_->setText(fontMetrics().elidedText(caption(root), Qt::ElideMiddle, fontMetrics().height() * 6) + " ▾");
 
     if (best && best->available) {
@@ -185,12 +208,14 @@ void PaneWidget::showHotlist() {
 void PaneWidget::updateCrumbs() {
     ancestors_.clear();
     const auto current = tab().location;
-    path_->setToolTip(current ? displayLocation(*current) : QString{});
 
     if (!current) {
+        path_->setToolTip({});
         path_->setText(tr("Right-click to enter a path"));
         return;
     }
+
+    path_->setToolTip(displayLocation(*current));
 
     QString html;
     const int maxWidth = std::max(1, path_->width() - path_->margin() * 2);
@@ -199,7 +224,13 @@ void PaneWidget::updateCrumbs() {
 
     while (location) {
         const auto parent = location->parent();
-        auto label = displayPath(parent ? location->leaf() : location->path);
+        auto label = displayPath(location->path);
+
+        // Only the root shows its whole path.
+        if (parent) {
+            label = displayPath(location->leaf());
+        }
+
         if (html.isEmpty()) {
             label = fontMetrics().elidedText(label, Qt::ElideMiddle, maxWidth);
         }
@@ -210,10 +241,14 @@ void PaneWidget::updateCrumbs() {
             }
             break;
         }
-        const auto crumb = QString("<a href='%1' style='color:%2;text-decoration:none'>%3</a>")
+
+        if (!html.isEmpty()) {
+            html.prepend("  ›  ");
+        }
+
+        html.prepend(QString("<a href='%1' style='color:%2;text-decoration:none'>%3</a>")
             .arg(ancestors_.size()).arg(path_->palette().color(QPalette::WindowText).name(),
-                                        label.toHtmlEscaped().replace(" ", "&nbsp;"));
-        html = crumb + (html.isEmpty() ? QString{} : "  ›  " + html);
+                                        label.toHtmlEscaped().replace(" ", "&nbsp;")));
         ancestors_.push_back(*location);
         location = parent;
     }
@@ -239,11 +274,19 @@ void PaneWidget::updateTabs() {
 
     for (int i = 0; i < tabs_->count(); ++i) {
         const auto target = pane_.tabs[i].path();
-        const auto full = target ? displayLocation(*target) : QString{};
-        auto title = target ? displayPath(target->leaf()) : tr("Directory");
+        QString full;
+        auto title = tr("Directory");
+
+        if (target) {
+            full = displayLocation(*target);
+            title = displayPath(target->leaf());
+        }
+
+        // The root of a drive has no name of its own.
         if (title.isEmpty()) {
             title = full;
         }
+
         tabs_->setTabText(i, title.replace("&", "&&"));
         tabs_->setTabToolTip(i, full);
     }
@@ -252,3 +295,7 @@ void PaneWidget::updateTabs() {
     tabs_->setCurrentIndex(static_cast<int>(pane_.selected));
 }
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

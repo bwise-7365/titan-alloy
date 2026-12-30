@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "Extraction.hpp"
 #include "Archive.hpp"
 #include "NativeFile.hpp"
@@ -23,6 +27,8 @@ private:
     ArchiveStream& stream_;
 };
 
+// The members of an archive. Their stamps carry only a kind and a size, because
+// the identity that matters is that of the archive file.
 class ArchiveSource final : public TransferSource {
 public:
     ArchiveSource(const domain::Location& archive, ArchiveCheckpoint checkpoint)
@@ -160,3 +166,7 @@ void extractItems(TransferJob& job, const LocalDirectoryReader* reader) {
     Extraction(job, source, sources, true).extract(items);
 }
 } // namespace qdc::local::transfer
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

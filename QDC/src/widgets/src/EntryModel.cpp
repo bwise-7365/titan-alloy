@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "EntryModel.hpp"
 #include "Icons.hpp"
 #include "PathText.hpp"
@@ -12,7 +16,11 @@ EntryModel::EntryModel(const app::PaneState& pane, QObject* owner)
       parent_(icon(Glyph::Parent)), marked_(icon(Glyph::Check)) {}
 
 int EntryModel::rowCount(const QModelIndex& parent) const {
-    return parent.isValid() || !entries_ ? 0 : static_cast<int>(entries_->size());
+    if (parent.isValid() || !entries_) {
+        return 0;
+    }
+
+    return static_cast<int>(entries_->size());
 }
 
 int EntryModel::columnCount(const QModelIndex& parent) const {
@@ -159,8 +167,14 @@ void EntryModel::reload() {
 
     for (int i = 0; i < rowCount(); ++i) {
         const auto& item = entry(i);
+        QString extension;
+
+        if (item.kind == Kind::File) {
+            extension = displayPath(item.name.extension()).mid(1);
+        }
+
         names_.append(displayPath(item.name));
-        extensions_.append(item.kind == Kind::File ? displayPath(item.name.extension()).mid(1) : QString{});
+        extensions_.append(extension);
     }
 
     endResetModel();
@@ -173,3 +187,7 @@ void EntryModel::marksChanged() {
     }
 }
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

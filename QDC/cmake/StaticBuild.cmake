@@ -1,3 +1,5 @@
+# Copyright Ben Paul Wise. All Rights Reserved.
+
 # Settings for QDC_STATIC. Included before project(), since they choose the compiler.
 # docs/static-build.md tells how to build the static Qt.
 if(NOT CMAKE_HOST_WIN32)
@@ -22,3 +24,5 @@ endif()
 
 set(CMAKE_PREFIX_PATH "${QDC_QT_STATIC_DIR}")
 add_link_options(-static "$<$<CONFIG:Release>:-s>")
+
+# Copyright Ben Paul Wise. All Rights Reserved.

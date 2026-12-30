@@ -1,0 +1,48 @@
+# Copyright Ben Paul Wise. All Rights Reserved.
+
+# Describes the layout that QDC's code already has. CLAUDE.md holds the rules that
+# a formatter cannot express.
+---
+Language: Cpp
+BasedOnStyle: LLVM
+Standard: c++20
+IndentWidth: 4
+ColumnLimit: 120
+PointerAlignment: Left
+AccessModifierOffset: -4
+NamespaceIndentation: None
+FixNamespaceComments: false
+CompactNamespaces: false
+
+# The order of the includes is kept, since some Windows headers depend on it.
+SortIncludes: Never
+SortUsingDeclarations: false
+
+# An opening brace ends its line. else and catch start a new one.
+BreakBeforeBraces: Custom
+BraceWrapping:
+  BeforeElse: true
+  BeforeCatch: true
+
+InsertBraces: true
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortBlocksOnASingleLine: Empty
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortLambdasOnASingleLine: All
+
+AlignAfterOpenBracket: Align
+AlignOperands: DontAlign
+AlignTrailingComments:
+  Kind: Never
+BinPackArguments: true
+BinPackParameters: true
+BreakConstructorInitializers: BeforeColon
+PackConstructorInitializers: BinPack
+Cpp11BracedListStyle: true
+LambdaBodyIndentation: OuterScope
+ReflowComments: false
+KeepEmptyLinesAtTheStartOfBlocks: true
+MaxEmptyLinesToKeep: 1
+...

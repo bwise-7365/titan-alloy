@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "CopyNames.hpp"
 #include "PathText.hpp"
 #include <set>
@@ -75,3 +79,7 @@ optional<Path> replacementName(const QString& text, const Path& current) {
     return name;
 }
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

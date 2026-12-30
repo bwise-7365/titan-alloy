@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/local/LocalDirectoryReader.hpp>
 #include <qdc/runtime/QtExecutor.hpp>
 #include <qdc/runtime/SessionStore.hpp>
@@ -31,6 +35,10 @@
 #include <algorithm>
 #include <cmath>
 
+using std::abs;
+using std::size_t;
+using std::string;
+
 using namespace qdc;
 using namespace qdc::app;
 
@@ -59,6 +67,7 @@ QImage drawCell(QTableView& table) {
     option.font = table.font();
     table.itemDelegate()->paint(&painter, option, table.model()->index(0, 0));
     painter.end();
+
     return image;
 }
 }
@@ -99,7 +108,7 @@ private slots:
 
         QVERIFY(put(file, bad));
         const auto loaded = store.load();
-        QCOMPARE(loaded.problems.size(), std::size_t{1});
+        QCOMPARE(loaded.problems.size(), size_t{1});
         QCOMPARE(loaded.problems[0].file, file);
         QCOMPARE(loaded.problems[0].kept, firstKept);
         QVERIFY(loaded.problems[0].fault == fault);
@@ -113,7 +122,7 @@ private slots:
         // A second bad file must not replace the first.
         QVERIFY(put(file, "{again"));
         const auto again = store.load();
-        QCOMPARE(again.problems.size(), std::size_t{1});
+        QCOMPARE(again.problems.size(), size_t{1});
         QCOMPARE(again.problems[0].kept, secondKept);
         QVERIFY(contents(firstKept) == bad);
         QCOMPARE(contents(secondKept), QByteArray("{again"));
@@ -141,7 +150,7 @@ private slots:
         QFile open(file); // Windows does not rename a file that is open.
         QVERIFY(open.open(QIODevice::ReadOnly));
         auto loaded = store.load();
-        QCOMPARE(loaded.problems.size(), std::size_t{1});
+        QCOMPARE(loaded.problems.size(), size_t{1});
         QVERIFY(loaded.problems[0].kept.isEmpty());
         QVERIFY(runtime::describe(loaded.problems).contains("could not be renamed"));
         open.close();
@@ -152,7 +161,7 @@ private slots:
         QCOMPARE(contents(file), bad);
         const auto next = store.load();
         QVERIFY(next.session.hotlist == loaded.session.hotlist);
-        QCOMPARE(next.problems.size(), std::size_t{1});
+        QCOMPARE(next.problems.size(), size_t{1});
         QCOMPARE(contents(next.problems[0].kept), bad);
     }
 
@@ -200,7 +209,7 @@ private slots:
         QVERIFY(legacy.preferences.fileListFont == FileListFont{});
         QCOMPARE(legacy.preferences.externalEditor, session.preferences.externalEditor);
         QVERIFY(legacy.preferences.preferExternalEditor);
-        QCOMPARE(legacy.preferences.shortcuts.at("View"), std::string("F11"));
+        QCOMPARE(legacy.preferences.shortcuts.at("View"), string("F11"));
 
         json["filePanels"] = QJsonObject{{"horizontalLines", true}, {"verticalLines", "yes"},
                                         {"inactiveBackground", "invalid"}, {"activeColor", "#zzzzzz"},
@@ -274,8 +283,8 @@ private slots:
         const auto orange = right->palette().color(QPalette::Base);
         QVERIFY(teal.green() - teal.red() > base.green() - base.red());
         QVERIFY(orange.red() - orange.blue() > base.red() - base.blue());
-        QVERIFY(std::abs(teal.lightness() - base.lightness()) <= 30);
-        QVERIFY(std::abs(orange.lightness() - base.lightness()) <= 30);
+        QVERIFY(abs(teal.lightness() - base.lightness()) <= 30);
+        QVERIFY(abs(orange.lightness() - base.lightness()) <= 30);
 
         const auto contrast = [](const QColor& a, const QColor& b) {
             const auto luminance = [](const QColor& color) {
@@ -292,7 +301,7 @@ private slots:
             const auto colors = pane->palette();
             QVERIFY(pane->alternatingRowColors());
             QVERIFY(colors.color(QPalette::AlternateBase) != colors.color(QPalette::Base));
-            QVERIFY(std::abs(colors.color(QPalette::AlternateBase).lightness() -
+            QVERIFY(abs(colors.color(QPalette::AlternateBase).lightness() -
                              colors.color(QPalette::Base).lightness()) <= 16);
             QVERIFY(colors.color(QPalette::Highlight) != colors.color(QPalette::Base));
             QVERIFY(colors.color(QPalette::Highlight) != colors.color(QPalette::AlternateBase));
@@ -532,7 +541,7 @@ private slots:
         QCOMPARE(applied.fileListFont.style, FileListFontStyle::Italic);
         QVERIFY(applied.filePanels == (FilePanelPreferences{true, true, true, true, InactiveBackground::Muted}));
         QCOMPARE(applied.externalEditor, initial.preferences.externalEditor);
-        QCOMPARE(applied.shortcuts.at("View"), std::string("F11"));
+        QCOMPARE(applied.shortcuts.at("View"), string("F11"));
         QCOMPARE(contents(config + "/session.json"), oldSession);
 
         window.activateWindow();
@@ -562,7 +571,7 @@ private slots:
         QTest::keyClick(right, Qt::Key_Period, Qt::ControlModifier);
         QVERIFY(!workspace.tab(Side::Right).view.showHidden);
         QTest::keyClick(right, Qt::Key_T, Qt::ControlModifier);
-        QTRY_COMPARE(workspace.pane(Side::Right).tabs.size(), std::size_t{2});
+        QTRY_COMPARE(workspace.pane(Side::Right).tabs.size(), size_t{2});
         QVERIFY(!workspace.tab(Side::Right).view.showHidden);
 
         bool dismissed = false;
@@ -581,7 +590,7 @@ private slots:
             auto* apply = dialog->findChild<QPushButton*>("settingsApply");
             auto* dismiss = dialog->findChild<QPushButton*>("settingsDismiss");
             QVERIFY(defaults && cancel && apply && dismiss);
-            QVERIFY(defaults->x() < cancel->x() && cancel->x() < apply->x() && apply->x() < dismiss->x());
+            QVERIFY((defaults->x() < cancel->x()) && (cancel->x() < apply->x()) && (apply->x() < dismiss->x()));
 
             tabs->setCurrentIndex(2);
             editor->setText("relative-editor");
@@ -616,7 +625,7 @@ private slots:
             cancel->click();
             QCOMPARE((*viewKey)->keySequence(), QKeySequence(Qt::Key_F11));
             QCOMPARE(view->shortcut(), QKeySequence(Qt::Key_F11));
-            QCOMPARE(store.load().session.preferences.shortcuts.at("View"), std::string("F11"));
+            QCOMPARE(store.load().session.preferences.shortcuts.at("View"), string("F11"));
             QVERIFY(!store.load().session.recycleByDefault);
 
             tabs->setCurrentIndex(0);
@@ -655,3 +664,7 @@ private slots:
 
 QTEST_MAIN(Settings)
 #include "Settings.moc"
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

@@ -1,7 +1,13 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/local/LocalDirectoryReader.hpp>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <algorithm>
+
+using std::holds_alternative;
 
 using namespace qdc;
 
@@ -29,14 +35,18 @@ private slots:
         QVERIFY(found->size && (*found->size == 7));
         QVERIFY(found->modified.has_value());
         const auto missing = reader.list({dir.path / "nonexistent"}, {});
-        QVERIFY(std::holds_alternative<app::FileError>(missing));
+        QVERIFY(holds_alternative<app::FileError>(missing));
         const auto regular = reader.list({file.filesystemFileName()}, {});
-        QVERIFY(std::holds_alternative<app::FileError>(regular));
+        QVERIFY(holds_alternative<app::FileError>(regular));
         std::stop_source stop;
         stop.request_stop();
-        QVERIFY(std::holds_alternative<app::Cancelled>(reader.list(dir, stop.get_token())));
+        QVERIFY(holds_alternative<app::Cancelled>(reader.list(dir, stop.get_token())));
     }
 };
 
 QTEST_GUILESS_MAIN(ReaderTest)
 #include "Reader.moc"
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

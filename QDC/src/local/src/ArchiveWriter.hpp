@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include <qdc/domain/Location.hpp>
@@ -6,6 +10,8 @@
 #include <span>
 
 namespace qdc::local {
+// Turns files into the bytes of an archive. Call header() for each item, then
+// write() for its contents if it is a file, and finish() once at the end.
 class ArchiveWriter {
 public:
     using Output = std::function<void(std::span<const char>)>;
@@ -21,3 +27,7 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 } // namespace qdc::local
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

@@ -1,3 +1,5 @@
+# Copyright Ben Paul Wise. All Rights Reserved.
+
 function(qdc_test target source)
     add_executable(${target} ${source})
     target_link_libraries(${target} PRIVATE ${ARGN})
@@ -45,3 +47,5 @@ if(WIN32)
     set_property(TEST calculation_tests copy_tests local_tests widget_tests daily_tests copy_ui_tests local_features_tests archive_tests comparison_tests settings_tests APPEND PROPERTY ENVIRONMENT_MODIFICATION
         "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Test>")
 endif()
+
+# Copyright Ben Paul Wise. All Rights Reserved.

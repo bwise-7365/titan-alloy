@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/local/LocalCopy.hpp>
 #include <qdc/local/LocalDirectoryReader.hpp>
 #include <qdc/runtime/QtExecutor.hpp>
@@ -16,6 +20,10 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QtTest>
+
+using std::make_unique;
+using std::size_t;
+using std::unique_ptr;
 
 using namespace qdc;
 using namespace qdc::app;
@@ -38,9 +46,9 @@ struct Browser {
     runtime::QtExecutor executor;
     local::LocalCopy engine;
     CopyQueue queue{engine};
-    std::unique_ptr<Workspace> state;
-    std::unique_ptr<Navigator> nav;
-    std::unique_ptr<ui::MainWindow> window;
+    unique_ptr<Workspace> state;
+    unique_ptr<Navigator> nav;
+    unique_ptr<ui::MainWindow> window;
     QTableView* left{};
     QTableView* right{};
 
@@ -53,9 +61,9 @@ struct Browser {
 
         session.setStart(Side::Left, domain::localPath(QDir(path("left")).filesystemAbsolutePath()));
         session.setStart(Side::Right, domain::localPath(QDir(path("right")).filesystemAbsolutePath()));
-        state = std::make_unique<Workspace>(session);
-        nav = std::make_unique<Navigator>(*state, reader, executor);
-        window = std::make_unique<ui::MainWindow>(*state, *nav, session, &queue);
+        state = make_unique<Workspace>(session);
+        nav = make_unique<Navigator>(*state, reader, executor);
+        window = make_unique<ui::MainWindow>(*state, *nav, session, &queue);
         left = window->findChild<QTableView*>("leftTable");
         right = window->findChild<QTableView*>("rightTable");
         window->show();
@@ -137,10 +145,10 @@ private slots:
         QTest::keyClick(b.left, Qt::Key_Insert);
         QTest::keyClick(b.left, Qt::Key_Space);
         const auto& marks = b.state->tab(Side::Left).selection.marks;
-        QCOMPARE(marks.size(), std::size_t{2});
+        QCOMPARE(marks.size(), size_t{2});
         QVERIFY(b.confirm(false, false, 2));
         QVERIFY(b.queue.snapshots().empty());
-        QCOMPARE(marks.size(), std::size_t{2});
+        QCOMPARE(marks.size(), size_t{2});
         QVERIFY(QDir(b.path("right")).isEmpty());
         QTRY_VERIFY(b.ready());
         QVERIFY(b.confirm(false, true, 2));
@@ -355,7 +363,7 @@ private slots:
         QTRY_VERIFY(b.ready());
         QTest::keyClick(b.left, Qt::Key_Down);
         QTest::keyClick(b.left, Qt::Key_Space);
-        QCOMPARE(b.state->tab(Side::Left).selection.marks.size(), std::size_t{1});
+        QCOMPARE(b.state->tab(Side::Left).selection.marks.size(), size_t{1});
         b.window->findChild<QLineEdit*>("leftFilter")->setText("b.txt");
         QTRY_VERIFY(b.state->tab(Side::Left).hiddenMarks == 1);
         QVERIFY(messageAfterCopy().startsWith("Some marks are hidden."));
@@ -383,3 +391,7 @@ private slots:
 
 QTEST_MAIN(CopyWorkflow)
 #include "CopyWorkflow.moc"
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

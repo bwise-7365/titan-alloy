@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/runtime/SessionStore.hpp>
 #include <QCoreApplication>
 #include <QFile>
@@ -10,10 +14,18 @@
 #include <charconv>
 #include <variant>
 
+using std::optional;
 using std::string;
+using std::uint32_t;
 using std::vector;
 
 namespace qdc::runtime {
+using app::FileListFont;
+using app::FileListFontStyle;
+using app::InactiveBackground;
+using app::Side;
+using domain::Location;
+
 namespace {
 constexpr int version = 1;
 constexpr int maxBytes = 4 * 1024 * 1024;
@@ -86,7 +98,9 @@ QString faultText(SettingsFault fault) {
     return {};
 }
 
-std::optional<domain::Location> location(const QJsonValue& value) {
+// Accepts only an absolute path to a place on disk. A path that starts with a
+// colon would be one of Qt's built-in resources.
+optional<Location> location(const QJsonValue& value) {
     const auto text = value.toString();
 
     if (text.isEmpty() || (text.size() > 32767) || text.contains(QChar::Null) ||
@@ -107,18 +121,19 @@ std::optional<domain::Location> location(const QJsonValue& value) {
     return domain::localPath(QDir(QDir::cleanPath(text)).filesystemPath());
 }
 
-QString path(const domain::Location& value) {
+QString path(const Location& value) {
     return QDir(value.path).path();
 }
 
-std::optional<std::uint32_t> readColor(const QJsonValue& value) {
+// Colors are written as #rrggbb.
+optional<uint32_t> readColor(const QJsonValue& value) {
     const auto hex = value.toString();
     if ((hex.size() != 7) || !hex.startsWith('#')) {
         return {};
     }
 
     const auto digits = hex.mid(1).toLatin1();
-    std::uint32_t rgb = 0;
+    uint32_t rgb = 0;
     const auto [end, error] = std::from_chars(digits.begin(), digits.end(), rgb, 16);
     if ((error != std::errc{}) || (end != digits.end())) {
         return {};
@@ -126,7 +141,7 @@ std::optional<std::uint32_t> readColor(const QJsonValue& value) {
     return rgb;
 }
 
-QJsonValue colorJson(std::optional<std::uint32_t> color) {
+QJsonValue colorJson(optional<uint32_t> color) {
     if (!color) {
         return QJsonValue::Null;
     }
@@ -134,8 +149,6 @@ QJsonValue colorJson(std::optional<std::uint32_t> color) {
 }
 
 app::FilePanelPreferences readFilePanels(const QJsonObject& value) {
-    using app::InactiveBackground;
-
     // Legacy profiles saved "theme" for the previous default.
     auto background = InactiveBackground::PaleOrange;
     const auto name = value["inactiveBackground"].toString();
@@ -152,9 +165,8 @@ app::FilePanelPreferences readFilePanels(const QJsonObject& value) {
             readColor(value["activeColor"]), readColor(value["inactiveColor"])};
 }
 
-app::FileListFont readFileListFont(const QJsonObject& value) {
-    using app::FileListFontStyle;
-    app::FileListFont font;
+FileListFont readFileListFont(const QJsonObject& value) {
+    FileListFont font;
     const auto family = value["family"].toString().trimmed();
 
     if ((family.size() <= 256) && !family.contains(QChar::Null)) {
@@ -229,8 +241,8 @@ app::Preferences readOptions(const QJsonObject& value) {
     return options;
 }
 
-vector<domain::Location> readHotlist(const QJsonArray& values) {
-    vector<domain::Location> hotlist;
+vector<Location> readHotlist(const QJsonArray& values) {
+    vector<Location> hotlist;
 
     for (const auto& value : values) {
         if (auto target = location(value)) {
@@ -308,7 +320,6 @@ app::SavedPane readPane(const QJsonObject& value, bool showHidden) {
 }
 
 QJsonObject filePanelsJson(const app::FilePanelPreferences& panels) {
-    using app::InactiveBackground;
     QString background = "paleOrange";
 
     if (panels.inactiveBackground == InactiveBackground::MatchActive) {
@@ -326,23 +337,29 @@ QJsonObject filePanelsJson(const app::FilePanelPreferences& panels) {
             {"inactiveColor", colorJson(panels.inactiveColor)}};
 }
 
-QJsonObject fileListFontJson(const app::FileListFont& font) {
+QJsonObject fileListFontJson(const FileListFont& font) {
     QString style = "normal";
 
-    if (font.style == app::FileListFontStyle::Bold) {
+    if (font.style == FileListFontStyle::Bold) {
         style = "bold";
     }
-    else if (font.style == app::FileListFontStyle::Italic) {
+    else if (font.style == FileListFontStyle::Italic) {
         style = "italic";
     }
 
+    QJsonValue pointSize(QJsonValue::Null);
+
+    if (font.pointSize) {
+        pointSize = *font.pointSize;
+    }
+
     return {{"family", QString::fromStdString(font.family)},
-            {"pointSize", font.pointSize ? QJsonValue(*font.pointSize) : QJsonValue(QJsonValue::Null)},
+            {"pointSize", pointSize},
             {"style", style},
             {"textColor", colorJson(font.textColor)}};
 }
 
-constexpr auto sides = std::array{"left", "right"};
+constexpr auto sides = std::array{"left", "right"}; // In the order of app::Side.
 }
 
 QString describe(const vector<SettingsProblem>& problems) {
@@ -391,6 +408,8 @@ bool SessionStore::write(const QString& name, QJsonObject object) const {
 
     object["version"] = version;
     const auto data = QJsonDocument(object).toJson(QJsonDocument::Indented);
+
+    // QSaveFile replaces the old file only at the end, and only if all went well.
     QSaveFile file(directory_.filePath(name));
     return (data.size() <= maxBytes) && file.open(QIODevice::WriteOnly)
         && (file.write(data) == data.size()) && file.commit();
@@ -409,7 +428,12 @@ LoadedSession SessionStore::load() {
     session.hotlist = readHotlist(preferences["hotlist"].toArray());
 
     const auto saved = readOrSetAside("session.json", loaded.problems);
-    session.active = saved["active"].toString() == "right" ? app::Side::Right : app::Side::Left;
+    session.active = Side::Left;
+
+    if (saved["active"].toString() == "right") {
+        session.active = Side::Right;
+    }
+
     session.stacked = saved["stacked"].toBool();
     session.split = readSplit(saved["split"]);
     session.geometry = readGeometry(saved["geometry"]);
@@ -426,7 +450,7 @@ LoadedSession SessionStore::load() {
 
 bool SessionStore::save(const app::Session& session) const {
     QJsonObject saved;
-    saved["active"] = session.active == app::Side::Right ? "right" : "left";
+    saved["active"] = sides.at(static_cast<std::size_t>(session.active));
     saved["geometry"] = QString::fromLatin1(QByteArray::fromStdString(session.geometry).toBase64());
     saved["stacked"] = session.stacked;
     saved["split"] = session.split;
@@ -486,3 +510,7 @@ bool SessionStore::savePreferences(const app::Session& session) const {
     return write("preferences.json", preferences);
 }
 } // namespace qdc::runtime
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

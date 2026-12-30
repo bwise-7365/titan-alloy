@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "../LinkDirectory.hpp"
 #include <qdc/local/FileTools.hpp>
 #include <qdc/local/LocalDirectoryReader.hpp>
@@ -13,6 +17,12 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <algorithm>
+
+using std::get;
+using std::get_if;
+using std::size_t;
+using std::stop_source;
+using std::string;
 
 using namespace qdc;
 using namespace qdc::app;
@@ -31,9 +41,9 @@ const ComparisonRow* find(const ComparisonResults& results, const QString& name)
 }
 
 struct PendingTasks : IFileTasks {
-    std::vector<std::pair<Reply, std::stop_source>> pending;
-    std::stop_source submit(FileTask, Reply reply) override {
-        pending.emplace_back(std::move(reply), std::stop_source{});
+    std::vector<std::pair<Reply, stop_source>> pending;
+    stop_source submit(FileTask, Reply reply) override {
+        pending.emplace_back(std::move(reply), stop_source{});
         return pending.back().second;
     }
 };
@@ -72,11 +82,11 @@ private slots:
         local::FileTools tools;
         CompareDirectories request{{path(tree.filePath("left"))}, {path(tree.filePath("right"))}};
         const auto quick = tools.run(request, {});
-        if (const auto* message = std::get_if<std::string>(&quick)) {
+        if (const auto* message = get_if<string>(&quick)) {
             QFAIL(message->c_str());
         }
-        const auto& metadata = std::get<ComparisonResults>(quick);
-        QCOMPARE(metadata.matchingFiles, std::size_t{2});
+        const auto& metadata = get<ComparisonResults>(quick);
+        QCOMPARE(metadata.matchingFiles, size_t{2});
         QVERIFY(!metadata.limited);
         QVERIFY(find(metadata, "sub/.contents") == nullptr);
         for (const auto& [name, difference] : {
@@ -90,11 +100,11 @@ private slots:
 
         request.sha256 = true;
         const auto checked = tools.run(request, {});
-        if (const auto* message = std::get_if<std::string>(&checked)) {
+        if (const auto* message = get_if<string>(&checked)) {
             QFAIL(message->c_str());
         }
-        const auto& hashes = std::get<ComparisonResults>(checked);
-        QCOMPARE(hashes.matchingFiles, std::size_t{2});
+        const auto& hashes = get<ComparisonResults>(checked);
+        QCOMPARE(hashes.matchingFiles, size_t{2});
         QVERIFY(find(hashes, "sub/time") == nullptr);
         const auto* row = find(hashes, "sub/.contents");
         QVERIFY(row);
@@ -105,11 +115,11 @@ private slots:
         QVERIFY(source.open(QIODevice::ReadOnly));
         QCOMPARE(source.readAll(), original);
 
-        std::stop_source stop;
+        stop_source stop;
         stop.request_stop();
         QVERIFY(std::holds_alternative<Cancelled>(tools.run(request, stop.get_token())));
         request.right.path = path(tree.filePath("missing"));
-        QVERIFY(std::holds_alternative<std::string>(tools.run(request, {})));
+        QVERIFY(std::holds_alternative<string>(tools.run(request, {})));
     }
 
     void linksAreSkipped() {
@@ -124,12 +134,12 @@ private slots:
         const CompareDirectories request{{path(tree.filePath("left"))}, {path(tree.filePath("right"))}, true};
         const auto reply = tools.run(request, {});
 
-        if (const auto* message = std::get_if<std::string>(&reply)) {
+        if (const auto* message = get_if<string>(&reply)) {
             QFAIL(message->c_str());
         }
 
-        const auto& results = std::get<ComparisonResults>(reply);
-        QCOMPARE(results.differences.size(), std::size_t{1});
+        const auto& results = get<ComparisonResults>(reply);
+        QCOMPARE(results.differences.size(), size_t{1});
         const auto* link = find(results, "link");
         QVERIFY(link);
         QCOMPARE(link->difference, Difference::Unavailable);
@@ -226,11 +236,11 @@ private slots:
         auto* table = comparison->findChild<QTableView*>("comparisonResults");
         QVERIFY(start && stop && table);
         start->click();
-        QCOMPARE(tasks.pending.size(), std::size_t{1});
+        QCOMPARE(tasks.pending.size(), size_t{1});
         stop->click();
         QVERIFY(tasks.pending[0].second.stop_requested());
         start->click();
-        QCOMPARE(tasks.pending.size(), std::size_t{2});
+        QCOMPARE(tasks.pending.size(), size_t{2});
         tasks.pending[0].first(ComparisonResults{{{"stale", Difference::LeftOnly, ComparedEntry::Visible, ComparedEntry::Missing}}});
         QCOMPARE(table->model()->rowCount(), 0);
         tasks.pending[1].first(ComparisonResults{{{"current", Difference::LeftOnly, ComparedEntry::Visible, ComparedEntry::Missing}}});
@@ -241,3 +251,7 @@ private slots:
 
 QTEST_MAIN(Comparison)
 #include "Comparison.moc"
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

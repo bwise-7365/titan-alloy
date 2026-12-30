@@ -1,7 +1,13 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "CopyNames.hpp"
 #include "PaneColors.hpp"
 #include "PathText.hpp"
 #include <QtTest>
+
+using std::get;
 
 using namespace qdc;
 using namespace qdc::ui;
@@ -87,6 +93,7 @@ private slots:
         const auto base = [&](bool active) {
             return paneColors(systemColors(false), panels, {}, active).color(QPalette::Base);
         };
+
         QCOMPARE(base(true), QColor("#102030"));
         QVERIFY(base(false) != QColor("#102030"));
         panels.inactiveBackground = InactiveBackground::MatchActive;
@@ -102,6 +109,7 @@ private slots:
         const auto text = [&](std::uint32_t color) {
             return paneColors(systemColors(false), panels, color, true).color(QPalette::Text);
         };
+
         QCOMPARE(text(0x000080), QColor("#000080"));
         QCOMPARE(text(0xeeeeee), QColor(Qt::black));
         panels.activeColor = 0x000000;
@@ -126,11 +134,11 @@ private slots:
     }
 
     void acceptsNames() {
-        const auto unchanged = std::get<CopyNames>(checkNames(plan(), shown(folder("to")), {"a.txt", "b.txt"}));
+        const auto unchanged = get<CopyNames>(checkNames(plan(), shown(folder("to")), {"a.txt", "b.txt"}));
         QVERIFY(unchanged.destination == folder("to"));
         QVERIFY((unchanged.targets == std::vector<domain::Path>{"a.txt", "b.txt"}));
 
-        const auto changed = std::get<CopyNames>(checkNames(plan(), shown(folder("other")), {"b.txt", "c.txt"}));
+        const auto changed = get<CopyNames>(checkNames(plan(), shown(folder("other")), {"b.txt", "c.txt"}));
         QVERIFY(changed.destination == folder("other"));
         QVERIFY((changed.targets == std::vector<domain::Path>{"b.txt", "c.txt"}));
 
@@ -179,7 +187,7 @@ private slots:
         const domain::Path name("x\xff");
         const app::CopyPlan odd{{}, folder("from"), folder("to"), {{name, name, {}}}};
         const auto checked = checkNames(odd, shown(folder("to")), {displayPath(name)});
-        QVERIFY(std::get<CopyNames>(checked).targets.front() == name);
+        QVERIFY(get<CopyNames>(checked).targets.front() == name);
 #endif
     }
 
@@ -206,3 +214,7 @@ private slots:
 
 QTEST_GUILESS_MAIN(Calculations)
 #include "Calculations.moc"
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

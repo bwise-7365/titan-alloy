@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include <qdc/app/FileTools.hpp>
@@ -5,6 +9,8 @@
 #include <QThreadPool>
 
 namespace qdc::runtime {
+// Runs the file tools on threads of their own, so that a long search does not
+// keep a folder from opening.
 class QtFileTasks final : public QObject, public app::IFileTasks {
 public:
     explicit QtFileTasks(const app::IFileTools&);
@@ -16,3 +22,7 @@ private:
     QThreadPool pool_;
 };
 } // namespace qdc::runtime
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

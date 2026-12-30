@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "ComparisonWindow.hpp"
 #include "PathText.hpp"
 #include <QAbstractTableModel>
@@ -58,6 +62,7 @@ public:
     int rowCount(const QModelIndex& parent) const override {
         return parent.isValid() ? 0 : static_cast<int>(rows_.size());
     }
+
     int columnCount(const QModelIndex& parent) const override { return parent.isValid() ? 0 : 3; }
 
     QVariant data(const QModelIndex& index, int role) const override {
@@ -103,6 +108,7 @@ public:
         setWindowTitle(tr("Compare directories"));
         const auto em = fontMetrics().height();
         resize(64 * em, 29 * em);
+
         auto* layout = new QVBoxLayout(this);
         auto* roots = new QFormLayout;
         roots->addRow(tr("Left folder"), plainLabel(displayPath(request_.left.path)));
@@ -115,10 +121,12 @@ public:
         sha_->setChecked(request_.sha256);
         sha_->setToolTip(tr("Read equal-size files and compare their digests. Use content equality regardless of modification time."));
         controls->addWidget(sha_, 1);
+
         start_ = new QPushButton(tr("Compare"));
         start_->setObjectName("startComparison");
         start_->setDefault(true);
         controls->addWidget(start_);
+
         stopButton_ = new QPushButton(tr("Stop"));
         stopButton_->setObjectName("stopComparison");
         stopButton_->setAutoDefault(false);
@@ -127,6 +135,7 @@ public:
         layout->addLayout(controls);
 
         model_ = new ComparisonModel(this);
+
         results_ = new QTableView;
         results_->setObjectName("comparisonResults");
         results_->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -144,15 +153,20 @@ public:
         status_ = plainLabel();
         status_->setObjectName("comparisonStatus");
         layout->addWidget(status_);
+
         auto* actions = new QHBoxLayout;
         goLeft_ = new QPushButton(tr("Go to &left"));
         goLeft_->setObjectName("comparisonGoLeft");
+
         goRight_ = new QPushButton(tr("Go to &right"));
         goRight_->setObjectName("comparisonGoRight");
+
         auto* close = new QPushButton(tr("Close"));
+
         for (auto* button : {goLeft_, goRight_, close}) {
             button->setAutoDefault(false);
         }
+
         actions->addWidget(goLeft_);
         actions->addWidget(goRight_);
         actions->addStretch();
@@ -168,13 +182,23 @@ public:
             setRunning(false);
             status_->setText(tr("Comparison cancelled."));
         });
+
         connect(close, &QPushButton::clicked, this, &QDialog::close);
         connect(goLeft_, &QPushButton::clicked, this, [this] { open(Side::Left); });
         connect(goRight_, &QPushButton::clicked, this, [this] { open(Side::Right); });
         connect(results_->selectionModel(), &QItemSelectionModel::currentChanged, this, [this] { updateJump(); });
         connect(results_, &QTableView::activated, this, [this](const auto& index) {
-            if (const auto* row = model_->at(index)) {
-                open(row->left != ComparedEntry::Missing ? Side::Left : Side::Right);
+            const auto* row = model_->at(index);
+
+            if (!row) {
+                return;
+            }
+
+            if (row->left != ComparedEntry::Missing) {
+                open(Side::Left);
+            }
+            else {
+                open(Side::Right);
             }
         });
     }
@@ -193,7 +217,14 @@ private:
         model_->replace({});
         updateJump();
         request_.sha256 = sha_->isChecked();
-        status_->setText(request_.sha256 ? tr("Comparing folder contents…") : tr("Comparing sizes and modification times…"));
+
+        if (request_.sha256) {
+            status_->setText(tr("Comparing folder contents…"));
+        }
+        else {
+            status_->setText(tr("Comparing sizes and modification times…"));
+        }
+
         setRunning(true);
         stop_ = tasks_.submit(request_, [guard = QPointer(this), revision = ++revision_](FileReply reply) {
             if (!guard || (guard->revision_ != revision)) {
@@ -215,8 +246,13 @@ private:
     void showResults(ComparisonResults found) {
         const auto count = found.differences.size();
         const auto method = request_.sha256 ? tr("SHA-256") : tr("Size and modification time");
-        auto text = (count == 0) && !found.limited ? tr("No differences found.")
-            : tr("%n result(s).", nullptr, static_cast<int>(count));
+        auto text = tr("%n result(s).", nullptr, static_cast<int>(count));
+
+        // A comparison that stopped early cannot say that the folders are equal.
+        if ((count == 0) && !found.limited) {
+            text = tr("No differences found.");
+        }
+
         text += tr(" %1 matching files. %2.").arg(found.matchingFiles).arg(method);
 
         if (found.limited) {
@@ -247,15 +283,19 @@ private:
             return;
         }
 
-        const bool left = side == Side::Left;
-        const auto present = left ? row->left : row->right;
+        auto present = row->left;
+        auto root = request_.left.path;
+
+        if (side == Side::Right) {
+            present = row->right;
+            root = request_.right.path;
+        }
 
         if (present == ComparedEntry::Missing) {
             return;
         }
 
-        const auto& root = left ? request_.left : request_.right;
-        jump_(side, root.path / row->relative, present == ComparedEntry::Hidden);
+        jump_(side, root / row->relative, present == ComparedEntry::Hidden);
     }
 
     IFileTasks& tasks_;
@@ -271,8 +311,12 @@ private:
 };
 }
 
-void showComparison(QWidget* parent, app::IFileTasks& tasks, app::CompareDirectories roots,
-                    std::function<void(app::Side, const domain::Path&, bool hidden)> jump) {
+void showComparison(QWidget* parent, IFileTasks& tasks, CompareDirectories roots,
+                    std::function<void(Side, const domain::Path&, bool hidden)> jump) {
     (new ComparisonWindow(parent, tasks, std::move(roots), std::move(jump)))->show();
 }
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

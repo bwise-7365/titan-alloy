@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 #include <cstdlib>
 #include <iostream>
@@ -7,3 +11,7 @@
     std::cerr << __FILE__ << ':' << __LINE__ << ": " #expr " failed\n"; \
     std::exit(EXIT_FAILURE); \
 } } while (false)
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

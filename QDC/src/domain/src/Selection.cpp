@@ -1,8 +1,13 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/domain/Selection.hpp>
 #include <algorithm>
 
 namespace qdc::domain {
 namespace {
+// The way up is a row as well, but nothing may be done to it.
 bool valid(const EntryKey& key) {
     return !key.empty() && (key != "..") && (key != ".") && !key.has_parent_path();
 }
@@ -22,6 +27,8 @@ void Selection::click(const EntryKey& key, Click mode, std::span<const EntryKey>
     if ((mode == Click::Shift) && anchor) {
         auto first = std::ranges::find(order, *anchor);
         auto last = std::ranges::find(order, key);
+
+        // A filter may have hidden the anchor. Then this is an ordinary click.
         if ((first != order.end()) && (last != order.end())) {
             if (last < first) {
                 std::swap(first, last);
@@ -80,3 +87,7 @@ std::vector<EntryKey> Selection::operands() const {
     return {};
 }
 } // namespace qdc::domain
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/app/Navigator.hpp>
 #include <qdc/local/LocalDirectoryReader.hpp>
 #include <qdc/runtime/QtExecutor.hpp>
@@ -235,3 +239,7 @@ private slots:
 
 QTEST_MAIN(BrowserTest)
 #include "Browser.moc"
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

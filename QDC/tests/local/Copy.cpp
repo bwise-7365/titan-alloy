@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "../LinkDirectory.hpp"
 #include <qdc/local/LocalCopy.hpp>
 #include <qdc/local/LocalDirectoryReader.hpp>
@@ -11,6 +15,11 @@
 #include <windows.h>
 #include <winioctl.h>
 #endif
+
+using std::function;
+using std::get;
+using std::runtime_error;
+using std::uintmax_t;
 
 using namespace qdc;
 using namespace qdc::app;
@@ -31,7 +40,6 @@ QByteArray readFile(const Path& path) {
     return QByteArray::fromStdString(std::string(std::istreambuf_iterator<char>(input), {}));
 }
 
-
 struct Tree {
     QTemporaryDir temporary;
     Path root;
@@ -41,7 +49,7 @@ struct Tree {
 
     Tree() {
         if (!temporary.isValid()) {
-            throw std::runtime_error("Could not create test directory");
+            throw runtime_error("Could not create test directory");
         }
 
         root = QDir(temporary.path()).filesystemAbsolutePath();
@@ -54,12 +62,12 @@ struct Tree {
     CopyPlan plan(std::initializer_list<Path> names) const {
         CopyPlan result{TabId{1}, {from}, {to}, {}};
         const auto listing = local::LocalDirectoryReader{}.list(result.source, {});
-        const auto& entries = std::get<domain::Listing>(listing);
+        const auto& entries = get<domain::Listing>(listing);
 
         for (const auto& name : names) {
             const auto it = std::ranges::find(entries, name, &domain::Entry::name);
             if (it == entries.end()) {
-                throw std::runtime_error("Test entry not found");
+                throw runtime_error("Test entry not found");
             }
             result.items.push_back({name, name, it->stamp});
         }
@@ -83,10 +91,10 @@ struct Control : CopyControl {
     int questions = 0;
     bool stop = false;
     Progress last;
-    std::function<void()> duringWrite;
-    std::function<void()> duringDecision;
-    std::function<void()> onCheckpoint;
-    std::function<void(const Progress&)> duringVerification;
+    function<void()> duringWrite;
+    function<void()> duringDecision;
+    function<void()> onCheckpoint;
+    function<void(const Progress&)> duringVerification;
     bool checkpoint() override { if (onCheckpoint) { onCheckpoint(); } return !stop; }
     void progress(const Progress& progress) override {
         last = progress;
@@ -141,7 +149,7 @@ struct FakeTrash : ITrash {
     void recycle(const Path& path) const override {
         ++calls;
         if (!available) {
-            throw std::runtime_error("Trash unavailable");
+            throw runtime_error("Trash unavailable");
         }
         fs::rename(path, bin / path.filename());
     }
@@ -169,8 +177,8 @@ private slots:
         QCOMPARE(readFile(t.to / unicode), data);
         QCOMPARE(readFile(t.to / "dir/.hidden"), QByteArray("a\0b", 3));
         QVERIFY(fs::is_directory(t.to / "dir/empty"));
-        QCOMPARE(fs::file_size(t.to / "dir/zero"), std::uintmax_t{0});
-        QCOMPARE(control.last.transferred, std::uintmax_t{900004});
+        QCOMPARE(fs::file_size(t.to / "dir/zero"), uintmax_t{0});
+        QCOMPARE(control.last.transferred, uintmax_t{900004});
         QCOMPARE(control.last.total, control.last.transferred);
         auto within = t.plan({"dir"});
         within.destination = within.source;
@@ -332,7 +340,7 @@ private slots:
         QVERIFY(put(t.from / "a", payload));
         QVERIFY(put(t.to / "a", "existing"));
         auto plan = t.plan({"a"});
-        QVERIFY(std::get<CopyAction>(plan.action).verify);
+        QVERIFY(get<CopyAction>(plan.action).verify);
         plan.action = CopyAction{.verify = verified};
         Control control;
         control.response = {Choice::Overwrite, {}, false};
@@ -363,10 +371,10 @@ private slots:
 
         if (exhausted) {
             QVERIFY(report.items.front().detail.starts_with("SHA-256 verification failed"));
-            QCOMPARE(control.last.transferred, std::uintmax_t{0});
+            QCOMPARE(control.last.transferred, uintmax_t{0});
         }
         else {
-            QCOMPARE(control.last.transferred, std::uintmax_t(payload.size()));
+            QCOMPARE(control.last.transferred, uintmax_t(payload.size()));
         }
 
         QCOMPARE(readFile(t.to / "a"), exhausted ? QByteArray("existing") : payload);
@@ -384,6 +392,7 @@ private slots:
                 control.stop = true;
             }
         };
+
         QCOMPARE(t.engine.run(t.plan({"a"}), control).phase(), Phase::Cancelled);
         QCOMPARE(readFile(t.to / "a"), QByteArray("existing"));
         QVERIFY(t.clean());
@@ -437,7 +446,7 @@ private slots:
         QVERIFY(!fs::exists(t.from / "ONE.TXT"));
         QCOMPARE(readFile(t.to / "ONE.TXT"), QByteArray("original"));
         const auto listing = local::LocalDirectoryReader{}.list({t.to}, {});
-        QVERIFY(std::get<domain::Listing>(listing).front().stamp->sameObject(expected));
+        QVERIFY(get<domain::Listing>(listing).front().stamp->sameObject(expected));
 
         QVERIFY(fs::create_directories(t.from / "tree/child"));
         QVERIFY(put(t.from / "tree/child/data", "nested"));
@@ -476,7 +485,7 @@ private slots:
         QVERIFY(put(target / "identity", "probe"));
         const auto listing = local::LocalDirectoryReader{}.list({target}, {});
         auto plan = t.plan({"tree"});
-        if (std::get<domain::Listing>(listing).front().stamp->volume == plan.items.front().expected->volume) {
+        if (get<domain::Listing>(listing).front().stamp->volume == plan.items.front().expected->volume) {
             QSKIP("Build and system temporary directories use the same filesystem volume");
         }
         plan.destination = {target};
@@ -656,6 +665,7 @@ private slots:
         QCOMPARE(pausedJob.phase, Phase::Paused);
         QVERIFY((pausedJob.progress.transferred > 0) &&
                 (pausedJob.progress.transferred < pausedJob.progress.total));
+
         QVERIFY(!t.clean());
         QCOMPARE(readFile(t.to / "big"), QByteArray("keep"));
         QVERIFY(cancel ? queue.cancel(id) : queue.pause(id, false));
@@ -668,3 +678,7 @@ private slots:
 
 QTEST_GUILESS_MAIN(CopyTests)
 #include "Copy.moc"
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

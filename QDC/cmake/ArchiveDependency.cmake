@@ -1,3 +1,5 @@
+# Copyright Ben Paul Wise. All Rights Reserved.
+
 if(NOT WIN32)
     find_package(LibArchive 3.6 REQUIRED)
     add_library(qdc_archive_dependency INTERFACE)
@@ -54,3 +56,5 @@ function(qdc_bundled_archive)
 endfunction()
 
 qdc_bundled_archive()
+
+# Copyright Ben Paul Wise. All Rights Reserved.

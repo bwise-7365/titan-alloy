@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include <qdc/app/Workspace.hpp>
@@ -23,3 +27,7 @@ CheckedNames checkNames(const app::CopyPlan&, const QString& folder, const QStri
 std::optional<domain::Path> archivePath(const QString& text);
 std::optional<domain::Path> replacementName(const QString& text, const domain::Path& current);
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

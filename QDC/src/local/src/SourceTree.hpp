@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include "TransferJob.hpp"
@@ -5,6 +9,8 @@
 
 namespace qdc::local::transfer {
 using Identity = std::pair<std::uint64_t, std::uint64_t>;
+
+// Two paths with the same key are one item, as hard links are.
 inline Identity key(const FileStamp& stamp) { return {stamp.volume, stamp.index}; }
 
 // A source file or directory as the scan found it.
@@ -12,8 +18,8 @@ struct Node {
     Path source;
     FileStamp stamp;
     std::vector<Node> children;
-    std::uintmax_t bytes = 0;
-    std::optional<std::size_t> archiveOrdinal{};
+    std::uintmax_t bytes = 0; // Including everything below.
+    std::optional<std::size_t> archiveOrdinal{}; // Only for a member of an archive.
 };
 
 struct SelectedItem {
@@ -64,3 +70,7 @@ private:
     std::size_t entries_ = 0;
 };
 } // namespace qdc::local::transfer
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

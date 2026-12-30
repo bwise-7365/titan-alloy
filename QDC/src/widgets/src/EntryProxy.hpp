@@ -1,9 +1,14 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include "EntryModel.hpp"
 #include <QSortFilterProxyModel>
 
 namespace qdc::ui {
+// Sorts and filters the rows. The way up always comes first, then the folders.
 class EntryProxy final : public QSortFilterProxyModel {
 public:
     EntryProxy(EntryModel&, QObject*);
@@ -21,3 +26,7 @@ private:
     bool hidden_ = false;
 };
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

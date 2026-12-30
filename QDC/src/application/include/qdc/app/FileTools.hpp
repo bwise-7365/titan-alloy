@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include <qdc/app/Ports.hpp>
@@ -7,10 +11,12 @@ inline constexpr std::size_t previewLimit = 256 * 1024;
 inline constexpr std::size_t editorLimit = 4 * 1024 * 1024;
 inline constexpr std::size_t searchLimit = 1000;
 
+// A file as it was read. Saving checks both stamps, so that it does not
+// overwrite someone else's change.
 struct Document {
     domain::Path path;
     domain::FileStamp parent;
-    std::optional<domain::FileStamp> stamp;
+    std::optional<domain::FileStamp> stamp; // Empty for a file that does not exist yet.
     std::string bytes;
     bool truncated = false;
 };
@@ -28,20 +34,20 @@ struct SaveDocument {
 
 struct SearchFiles {
     domain::Location root;
-    std::string pattern;
+    std::string pattern; // A file name mask. Empty finds everything.
     bool hidden = false;
 };
 
 struct SearchResults {
     std::vector<domain::Path> matches;
-    std::size_t unreadable = 0;
-    bool limited = false;
+    std::size_t unreadable = 0; // Folders that had to be left out.
+    bool limited = false; // Stopped early, so there may be more.
 };
 
 struct CompareDirectories {
     domain::Location left;
     domain::Location right;
-    bool sha256 = false;
+    bool sha256 = false; // Compare the contents instead of the modification times.
 };
 
 enum class Difference { LeftOnly, RightOnly, Type, Size, Modified, Contents, Unavailable };
@@ -76,6 +82,7 @@ struct IFileTasks {
     virtual std::stop_source submit(FileTask, Reply) = 0;
 };
 
+// Starts other programs. False means that the program did not start.
 struct ILauncher {
     virtual ~ILauncher() = default;
     virtual bool open(const domain::Path&) const = 0;
@@ -84,3 +91,7 @@ struct ILauncher {
     virtual bool command(const domain::Location&, const std::string& text) const = 0;
 };
 } // namespace qdc::app
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

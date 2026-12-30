@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "DirectoryComparison.hpp"
 #include "NativeFile.hpp"
 #include <qdc/local/LocalDirectoryReader.hpp>
@@ -6,36 +10,59 @@
 #include <array>
 #include <stdexcept>
 
+using std::exception;
 using std::runtime_error;
+using std::size_t;
+using std::stop_token;
 
 namespace qdc::local {
 namespace {
 using namespace app;
 using namespace domain;
 
-constexpr std::size_t comparisonEntryLimit = 250000;
-constexpr std::size_t comparisonResultLimit = 25000;
+constexpr size_t comparisonEntryLimit = 250000;
+constexpr size_t comparisonResultLimit = 25000;
 constexpr unsigned comparisonDepthLimit = 128;
 
 ComparedEntry presence(const Entry* entry) {
     if (!entry) {
         return ComparedEntry::Missing;
     }
-    return entry->hidden ? ComparedEntry::Hidden : ComparedEntry::Visible;
+
+    if (entry->hidden) {
+        return ComparedEntry::Hidden;
+    }
+
+    return ComparedEntry::Visible;
 }
 
 Difference missingSide(const Entry* left) {
-    return left ? Difference::LeftOnly : Difference::RightOnly;
+    if (left) {
+        return Difference::LeftOnly;
+    }
+
+    return Difference::RightOnly;
 }
 
+bool isFolder(const Entry* entry) {
+    return entry && (entry->kind == Kind::Directory);
+}
+
+// Links are not followed, since they may lead out of the tree or back into it.
 bool unsupported(const Entry* entry) {
     return entry && (entry->link || ((entry->kind != Kind::File) && (entry->kind != Kind::Directory)));
 }
 
+// Goes through both trees side by side. Side 0 is the left one and side 1 the
+// right one.
 class DirectoryComparison {
 public:
-    DirectoryComparison(const CompareDirectories& request, std::stop_token stop)
-        : request_(request), stop_(stop), buffer_(request.sha256 ? 256 * 1024 : 0) {}
+    DirectoryComparison(const CompareDirectories& request, stop_token stop)
+        : request_(request), stop_(stop) {
+        if (request.sha256) {
+            buffer_.resize(256 * 1024);
+        }
+    }
 
     ComparisonResults run() {
         if (!request_.left.local() || !request_.right.local()) {
@@ -52,11 +79,11 @@ public:
 
 private:
     const CompareDirectories& request_;
-    std::stop_token stop_;
+    stop_token stop_;
     LocalDirectoryReader reader_;
     ComparisonResults result_;
-    std::size_t examined_ = 0;
-    std::array<std::vector<FileStamp>, 2> ancestors_;
+    size_t examined_ = 0;
+    std::array<std::vector<FileStamp>, 2> ancestors_; // Open folders, to notice a loop.
     std::vector<char> buffer_;
 
     void check() const {
@@ -75,10 +102,14 @@ private:
         result_.differences.push_back({relative, reason, presence(left), presence(right), std::move(detail)});
     }
 
-    Listing list(std::size_t side, const Path& relative, const FileStamp& expected) {
+    Listing list(size_t side, const Path& relative, const FileStamp& expected) {
         check();
-        const auto& root = side == 0 ? request_.left : request_.right;
-        const auto location = relative.empty() ? root : localPath(root.path / relative);
+        const std::array roots{&request_.left, &request_.right};
+        auto location = *roots.at(side);
+
+        if (!relative.empty()) {
+            location = localPath(location.path / relative);
+        }
 
         try {
             if (std::ranges::any_of(ancestors_[side], [&](const auto& parent) { return parent.sameObject(expected); })) {
@@ -90,7 +121,11 @@ private:
             auto reply = reader_.list(location, stop_);
             check();
             if (const auto* error = std::get_if<FileError>(&reply)) {
-                throw runtime_error(error->detail.empty() ? error->code.message() : error->detail);
+                if (error->detail.empty()) {
+                    throw runtime_error(error->code.message());
+                }
+
+                throw runtime_error(error->detail);
             }
             if (native::directory(location.path) != expected) {
                 throw runtime_error("Folder changed while it was being listed");
@@ -101,18 +136,21 @@ private:
             std::ranges::sort(entries, {}, &Entry::name);
             return entries;
         }
-        catch (const std::exception& error) {
-            throw runtime_error(std::string(side == 0 ? "Left folder could not be read. " :
-                                                             "Right folder could not be read. ") + error.what());
+        catch (const exception& error) {
+            constexpr std::array messages{"Left folder could not be read. ", "Right folder could not be read. "};
+            throw runtime_error(std::string(messages.at(side)) + error.what());
         }
     }
 
+    // An entry is null where that side has nothing by this name.
     void folders(const Path& relative, const Entry* left, const Entry* right, unsigned depth) {
         if (depth > comparisonDepthLimit) {
             add(relative, Difference::Unavailable, left, right, "Folder depth limit reached");
             return;
         }
+
         Listing leftEntries, rightEntries;
+
         try {
             if (left) {
                 leftEntries = list(0, relative, *left->stamp);
@@ -121,7 +159,7 @@ private:
                 rightEntries = list(1, relative, *right->stamp);
             }
         }
-        catch (const std::exception& error) {
+        catch (const exception& error) {
             if (relative.empty()) {
                 throw;
             }
@@ -132,14 +170,18 @@ private:
         if (!left || !right) {
             add(relative, missingSide(left), left, right);
         }
+
         if (left) {
             ancestors_[0].push_back(*left->stamp);
         }
+
         if (right) {
             ancestors_[1].push_back(*right->stamp);
         }
+
         auto li = leftEntries.begin();
         auto ri = rightEntries.begin();
+
         while (!result_.limited && ((li != leftEntries.end()) || (ri != rightEntries.end()))) {
             if ((ri == rightEntries.end()) || ((li != leftEntries.end()) && (li->name < ri->name))) {
                 entry(relative / li->name, &*li, nullptr, depth + 1);
@@ -155,9 +197,11 @@ private:
                 ++ri;
             }
         }
+
         if (right) {
             ancestors_[1].pop_back();
         }
+
         if (left) {
             ancestors_[0].pop_back();
         }
@@ -180,7 +224,7 @@ private:
         else if (left && right && (left->kind != right->kind)) {
             add(relative, Difference::Type, left, right);
         }
-        else if ((left ? left : right)->kind == Kind::Directory) {
+        else if (isFolder(left) || isFolder(right)) {
             folders(relative, left, right, depth);
         }
         else if (!left || !right) {
@@ -229,7 +273,7 @@ private:
                 ++result_.matchingFiles;
             }
         }
-        catch (const std::exception& error) {
+        catch (const exception& error) {
             add(relative, Difference::Unavailable, &left, &right, error.what());
         }
     }
@@ -268,7 +312,11 @@ private:
 };
 }
 
-app::ComparisonResults compareDirectories(const app::CompareDirectories& request, std::stop_token stop) {
+ComparisonResults compareDirectories(const CompareDirectories& request, stop_token stop) {
     return DirectoryComparison(request, stop).run();
 }
 } // namespace qdc::local
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

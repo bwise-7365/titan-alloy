@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "../Check.hpp"
 #include <qdc/app/Navigator.hpp>
 #include <deque>
@@ -290,3 +294,7 @@ int main() {
     executor.finish();
     CHECK(changes == atShutdown);
 }
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

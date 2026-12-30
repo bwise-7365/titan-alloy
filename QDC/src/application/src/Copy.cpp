@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/app/Copy.hpp>
 #include <algorithm>
 #include <condition_variable>
@@ -7,8 +11,10 @@
 #include <utility>
 
 using std::lock_guard;
+using std::unique_lock;
 
 namespace qdc::app {
+// A merged directory changes nothing by itself, so it does not count as committed.
 Phase CopyReport::phase() const {
     bool committed = false, failed = false, skipped = false;
 
@@ -19,15 +25,19 @@ Phase CopyReport::phase() const {
         skipped |= item.result == Result::Skipped;
     }
 
-    if (cancelled) {
-        return committed ? Phase::Partial : Phase::Cancelled;
+    if (cancelled && !committed) {
+        return Phase::Cancelled;
     }
 
     if (failed && !committed) {
         return Phase::Failed;
     }
 
-    return failed || skipped ? Phase::Partial : Phase::Completed;
+    if (cancelled || failed || skipped) {
+        return Phase::Partial;
+    }
+
+    return Phase::Completed;
 }
 
 struct CopyQueue::Impl {
@@ -45,7 +55,7 @@ struct CopyQueue::Impl {
         }
 
         bool checkpoint() override {
-            std::unique_lock lock(queue.mutex);
+            unique_lock lock(queue.mutex);
             queue.wake.wait(lock, [&] { return status.phase != Phase::Paused; });
             return status.phase != Phase::Cancelling;
         }
@@ -59,9 +69,10 @@ struct CopyQueue::Impl {
         }
 
         Answer decide(const Conflict& conflict) override {
-            std::unique_lock lock(queue.mutex);
+            unique_lock lock(queue.mutex);
             queue.wake.wait(lock, [&] { return status.phase != Phase::Paused; });
 
+            // An empty answer means to cancel.
             if (status.phase == Phase::Cancelling) {
                 return {};
             }
@@ -89,6 +100,7 @@ struct CopyQueue::Impl {
         }
 
         void cancel() {
+            // A job that has not begun can end here. The worker ends the others.
             if (status.phase == Phase::Queued) {
                 finish({{}, true});
             }
@@ -131,7 +143,7 @@ struct CopyQueue::Impl {
     }
 
     void run() {
-        std::unique_lock lock(mutex);
+        unique_lock lock(mutex);
 
         while (!stopping) {
             auto pending = std::ranges::find_if(jobs, [](const auto& job) {
@@ -196,7 +208,12 @@ bool CopyQueue::pause(JobId id, bool pause) {
         status.phase = Phase::Paused;
     }
     else if (!pause && (status.phase == Phase::Paused)) {
-        status.phase = status.progress.planning ? Phase::Planning : Phase::Running;
+        // The job goes on where it stopped.
+        status.phase = Phase::Running;
+
+        if (status.progress.planning) {
+            status.phase = Phase::Planning;
+        }
     }
     else {
         return false;
@@ -246,3 +263,7 @@ void CopyQueue::clearFinished() {
     std::erase_if(impl_->jobs, [](const auto& job) { return !job->status.live(); });
 }
 } // namespace qdc::app
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

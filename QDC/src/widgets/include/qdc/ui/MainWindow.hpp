@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include <qdc/app/Navigator.hpp>
@@ -8,6 +12,8 @@
 #include <memory>
 
 namespace qdc::ui {
+// The window with the two panes, the menus and the command line. It leaves out
+// the features whose service is null.
 class MainWindow final : public QMainWindow {
 public:
     using PreferencesSaver = std::function<bool(const app::Session&)>;
@@ -27,3 +33,7 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/local/FileTools.hpp>
 #include <qdc/local/LocalDirectoryReader.hpp>
 #include "NativeFile.hpp"
@@ -9,7 +13,11 @@
 #include <set>
 #include <stdexcept>
 
+using std::is_same_v;
+using std::min;
 using std::runtime_error;
+using std::size_t;
+using std::stop_token;
 
 namespace qdc::local {
 namespace {
@@ -17,7 +25,7 @@ using namespace app;
 using namespace domain;
 namespace fs = std::filesystem;
 
-void check(std::stop_token stop) {
+void check(stop_token stop) {
     if (stop.stop_requested()) {
         throw Cancelled{};
     }
@@ -28,7 +36,9 @@ FileStamp parentOf(const Path& path) {
     return native::directory(path.parent_path());
 }
 
-Document load(const ReadDocument& request, std::stop_token stop) {
+// Reads the whole file, or the first part of it for a preview. Fails if the file
+// changes meanwhile, so the result is never a mixture.
+Document load(const ReadDocument& request, stop_token stop) {
     Document file{request.path, parentOf(request.path), native::inspect(request.path), {}};
 
     if (request.create) {
@@ -42,7 +52,12 @@ Document load(const ReadDocument& request, std::stop_token stop) {
         throw runtime_error("Select an ordinary file");
     }
 
-    const auto limit = request.preview ? previewLimit : editorLimit;
+    auto limit = editorLimit;
+
+    if (request.preview) {
+        limit = previewLimit;
+    }
+
     file.truncated = file.stamp->size > limit;
 
     if (file.truncated && !request.preview) {
@@ -55,12 +70,12 @@ Document load(const ReadDocument& request, std::stop_token stop) {
         throw runtime_error("The file changed before it was opened");
     }
 
-    file.bytes.resize(static_cast<std::size_t>(std::min<std::uintmax_t>(limit, file.stamp->size)));
+    file.bytes.resize(static_cast<size_t>(min<std::uintmax_t>(limit, file.stamp->size)));
     auto remaining = std::span(file.bytes);
 
     while (!remaining.empty()) {
         check(stop);
-        const auto bytes = input.read(remaining.first(std::min<std::size_t>(remaining.size(), 65536)));
+        const auto bytes = input.read(remaining.first(min<size_t>(remaining.size(), 65536)));
         if (!bytes) {
             throw runtime_error("The file ended before the expected size");
         }
@@ -75,7 +90,9 @@ Document load(const ReadDocument& request, std::stop_token stop) {
     return file;
 }
 
-Document save(const SaveDocument& request, std::stop_token stop) {
+// Writes a new file beside the old one, and replaces the old one only at the
+// end. A failure leaves the old file as it was.
+Document save(const SaveDocument& request, stop_token stop) {
     const auto& original = request.original;
 
     if ((request.bytes.size() > editorLimit) || original.truncated) {
@@ -100,7 +117,7 @@ Document save(const SaveDocument& request, std::stop_token stop) {
 
     while (!remaining.empty()) {
         check(stop);
-        auto block = remaining.first(std::min<std::size_t>(remaining.size(), 65536));
+        auto block = remaining.first(min<size_t>(remaining.size(), 65536));
         staged.file.write(block);
         remaining = remaining.subspan(block.size());
     }
@@ -138,10 +155,14 @@ QString nameOf(const Path& path) {
 #endif
 }
 
-SearchResults search(const SearchFiles& request, std::stop_token stop) {
+SearchResults search(const SearchFiles& request, stop_token stop) {
     const auto root = native::directory(request.root.path);
-    const auto text = QString::fromStdString(request.pattern);
-    const auto pattern = text.isEmpty() ? QStringLiteral("*") : text;
+    auto pattern = QString::fromStdString(request.pattern);
+
+    if (pattern.isEmpty()) {
+        pattern = "*";
+    }
+
     const QRegularExpression matcher(QRegularExpression::wildcardToRegularExpression(pattern),
                                      QRegularExpression::CaseInsensitiveOption);
 
@@ -154,12 +175,14 @@ SearchResults search(const SearchFiles& request, std::stop_token stop) {
     std::vector<Pending> pending{{request.root, root}};
     SearchResults result;
     LocalDirectoryReader reader;
-    std::size_t inspected = 0;
+    size_t inspected = 0;
 
     while (!pending.empty()) {
         check(stop);
         auto next = std::move(pending.back());
         pending.pop_back();
+
+        // Something else may be at this path by now, such as a link to elsewhere.
         try {
             if (!next.stamp.sameObject(native::directory(next.path.path))) {
                 ++result.unreadable;
@@ -204,18 +227,18 @@ SearchResults search(const SearchFiles& request, std::stop_token stop) {
 }
 }
 
-app::FileReply FileTools::run(const app::FileTask& request, std::stop_token stop) const {
+FileReply FileTools::run(const FileTask& request, stop_token stop) const {
     try {
         check(stop);
-        return std::visit([stop](const auto& task) -> app::FileReply {
+        return std::visit([stop](const auto& task) -> FileReply {
             using Task = std::decay_t<decltype(task)>;
-            if constexpr (std::is_same_v<Task, app::ReadDocument>) {
+            if constexpr (is_same_v<Task, ReadDocument>) {
                 return load(task, stop);
             }
-            else if constexpr (std::is_same_v<Task, app::SaveDocument>) {
+            else if constexpr (is_same_v<Task, SaveDocument>) {
                 return save(task, stop);
             }
-            else if constexpr (std::is_same_v<Task, app::SearchFiles>) {
+            else if constexpr (is_same_v<Task, SearchFiles>) {
                 return search(task, stop);
             }
             else {
@@ -223,7 +246,7 @@ app::FileReply FileTools::run(const app::FileTask& request, std::stop_token stop
             }
         }, request);
     }
-    catch (const app::Cancelled& error) {
+    catch (const Cancelled& error) {
         return error;
     }
     catch (const std::exception& error) {
@@ -231,3 +254,7 @@ app::FileReply FileTools::run(const app::FileTask& request, std::stop_token stop
     }
 }
 } // namespace qdc::local
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

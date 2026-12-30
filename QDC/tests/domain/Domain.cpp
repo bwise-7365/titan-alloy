@@ -1,5 +1,11 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "../Check.hpp"
 #include <qdc/domain/Selection.hpp>
+
+using std::vector;
 
 using namespace qdc::domain;
 
@@ -24,11 +30,11 @@ int main() {
     selection.toggle("..");
     CHECK(selection.operands().empty());
     selection.moveTo("actual.name.txt");
-    CHECK(selection.operands() == std::vector<EntryKey>{"actual.name.txt"});
+    CHECK(selection.operands() == vector<EntryKey>{"actual.name.txt"});
     selection.toggle("other");
-    CHECK(selection.operands() == std::vector<EntryKey>{"other"});
+    CHECK(selection.operands() == vector<EntryKey>{"other"});
 
-    const std::vector<EntryKey> order{"..", "first", "second", "third"};
+    const vector<EntryKey> order{"..", "first", "second", "third"};
     selection.click("first", Click::Plain, order);
     CHECK(selection.marks.empty());
     selection.click("third", Click::Control, order);
@@ -41,3 +47,7 @@ int main() {
     selection.retain({});
     CHECK(selection.marks.empty() && !selection.cursor);
 }
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

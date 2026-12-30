@@ -1,3 +1,5 @@
+# Copyright Ben Paul Wise. All Rights Reserved.
+
 qt_add_executable(qdc WIN32 main.cpp)
 set(qdc_icon "${PROJECT_SOURCE_DIR}/images/qdc.png")
 set(qdc_icon_resources "${qdc_icon}")
@@ -68,3 +70,5 @@ elseif(UNIX AND NOT APPLE)
     install(FILES "${PROJECT_SOURCE_DIR}/resources/qdc.desktop" DESTINATION share/applications)
     install(FILES "${qdc_icon}" DESTINATION share/icons/hicolor/256x256/apps)
 endif()
+
+# Copyright Ben Paul Wise. All Rights Reserved.

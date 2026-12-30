@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "PaneWidget.hpp"
 #include "Icons.hpp"
 #include "PathText.hpp"
@@ -17,6 +21,8 @@
 #include <QVBoxLayout>
 
 namespace qdc::ui {
+using app::Side;
+
 namespace {
 QLabel* label(QWidget* parent) {
     auto* result = new QLabel(parent);
@@ -27,21 +33,53 @@ QLabel* label(QWidget* parent) {
 
 // The directory itself, or the one that holds the archive file.
 QString displayFolder(const domain::Location& location) {
-    return displayPath(location.local() ? location.path : location.path.parent_path());
+    if (location.local()) {
+        return displayPath(location.path);
+    }
+
+    return displayPath(location.path.parent_path());
+}
+
+// Counts files and folders, and the bytes that they take up.
+struct Tally {
+    int files = 0;
+    int folders = 0;
+    qulonglong bytes = 0;
+
+    void add(const domain::Entry& item) {
+        if (item.kind == domain::Kind::Directory) {
+            ++folders;
+        }
+        else {
+            ++files;
+        }
+
+        bytes += item.size.value_or(0);
+    }
+};
+
+Qt::SortOrder sortOrder(bool descending) {
+    if (descending) {
+        return Qt::DescendingOrder;
+    }
+
+    return Qt::AscendingOrder;
 }
 }
 
-PaneWidget::PaneWidget(app::Side side, app::Workspace& workspace, app::Navigator& navigator, QWidget* parent)
+PaneWidget::PaneWidget(Side side, app::Workspace& workspace, app::Navigator& navigator, QWidget* parent)
     : QWidget(parent), side_(side), workspace_(workspace), pane_(workspace.pane(side)), navigator_(navigator) {
-    const QString prefix = side == app::Side::Left ? "left" : "right";
+    const QString prefix = side == Side::Left ? "left" : "right";
     setObjectName(prefix);
     const int em = fontMetrics().height();
     setMinimumWidth(14 * em);
+
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
     layout->addLayout(navigationBar());
+
     auto* tabRow = new QHBoxLayout;
     tabs_ = new QTabBar(this);
     tabs_->setObjectName(prefix + "Tabs");
@@ -50,15 +88,18 @@ PaneWidget::PaneWidget(app::Side side, app::Workspace& workspace, app::Navigator
     tabs_->setElideMode(Qt::ElideMiddle);
     tabs_->setFocusPolicy(Qt::NoFocus);
     tabRow->addWidget(tabs_, 1);
+
     auto* add = new QToolButton(this);
     add->setText("+");
     add->setAutoRaise(true);
     add->setFocusPolicy(Qt::NoFocus);
     add->setToolTip(tr("Clone tab (Ctrl+T)"));
+
     connect(add, &QToolButton::clicked, this, [this] {
         table->setFocus();
         navigator_.cloneTab(side_);
     });
+
     tabRow->addWidget(add);
     layout->addLayout(tabRow);
 
@@ -69,8 +110,10 @@ PaneWidget::PaneWidget(app::Side side, app::Workspace& workspace, app::Navigator
     path_->setObjectName(prefix + "Crumbs");
     path_->setTextFormat(Qt::RichText);
     path_->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
+
     click_ = new QTimer(this);
     click_->setSingleShot(true);
+
     connect(path_, &QLabel::linkActivated, this, [this](const QString& link) {
         auto index = link.toUInt();
         if (index < ancestors_.size()) {
@@ -79,12 +122,15 @@ PaneWidget::PaneWidget(app::Side side, app::Workspace& workspace, app::Navigator
             click_->start(QApplication::doubleClickInterval());
         }
     });
+
     connect(click_, &QTimer::timeout, this, [this] {
         if (clicked_ && (clicked_ != tab().location)) {
             navigator_.open(side_, *clicked_);
         }
     });
+
     path_->installEventFilter(this);
+
     editor_ = new QLineEdit(header_);
     editor_->setObjectName(prefix + "Path");
     editor_->setPlaceholderText(tr("Enter a directory"));
@@ -99,27 +145,29 @@ PaneWidget::PaneWidget(app::Side side, app::Workspace& workspace, app::Navigator
     search_->setObjectName(prefix + "Search");
     filter_->setPlaceholderText(tr("Filter by name   ·   Esc to clear"));
     search_->setPlaceholderText(tr("Find by name   ·   ↑ ↓ to cycle"));
+
     for (auto* input : {filter_, search_}) {
         input->setClearButtonEnabled(true);
         input->installEventFilter(this);
         input->hide();
         layout->addWidget(input);
     }
+
     auto* noticeBar = new QHBoxLayout();
     notice_ = label(this);
     notice_->setObjectName(prefix + "Notice");
     notice_->setMargin(em / 3);
+
     retry_ = new QToolButton(this);
     retry_->setText(tr("Retry"));
     noticeBar->addWidget(notice_, 1);
     noticeBar->addWidget(retry_);
 
-
     model_ = new EntryModel(pane_, this);
     proxy_ = new EntryProxy(*model_, this);
     table = new FileTableView(*proxy_, pane_, this);
     table->setObjectName(prefix + "Table");
-    table->setAccessibleName(side == app::Side::Left ? tr("Left files") : tr("Right files"));
+    table->setAccessibleName(side == Side::Left ? tr("Left files") : tr("Right files"));
     layout->addWidget(table, 1);
     layout->addLayout(noticeBar);
     totals_ = label(this);
@@ -132,23 +180,28 @@ PaneWidget::PaneWidget(app::Side side, app::Workspace& workspace, app::Navigator
         model_->marksChanged();
         updateTotals();
     };
+
     table->quickSearch = [this](QString text) { search(text); };
     table->escape = [this] { return dismiss(); };
+
     connect(table->horizontalHeader(), &QHeaderView::sortIndicatorChanged, this,
             [this](int column, Qt::SortOrder order) {
         tab().view.sortColumn = column;
         tab().view.descending = order == Qt::DescendingOrder;
     });
+
     connect(filter_, &QLineEdit::textChanged, this, &PaneWidget::applyFilter);
     connect(search_, &QLineEdit::textChanged, this, [this](const auto& text) { table->findText(text, 0); });
     connect(tabs_, &QTabBar::currentChanged, this, [this](int index) {
         table->setFocus();
         navigator_.selectTab(side_, index);
     });
+
     connect(tabs_, &QTabBar::tabCloseRequested, this, [this](int index) {
         table->setFocus();
         navigator_.closeTab(side_, index);
     });
+
     connect(tabs_, &QTabBar::tabBarClicked, table, [this] { table->setFocus(); });
     connect(editor_, &QLineEdit::returnPressed, this, [this] {
         const auto text = editor_->text();
@@ -156,14 +209,21 @@ PaneWidget::PaneWidget(app::Side side, app::Workspace& workspace, app::Navigator
         if (text.isEmpty()) {
             return;
         }
-        const auto base = tab().location ? displayFolder(*tab().location) : QDir::homePath();
+        auto base = QDir::homePath();
+
+        if (tab().location) {
+            base = displayFolder(*tab().location);
+        }
+
         const auto path = QDir::cleanPath(QDir(base).absoluteFilePath(text));
         navigator_.open(side_, domain::localPath(QDir(path).filesystemPath()));
     });
+
     connect(retry_, &QToolButton::clicked, this, [this] {
         table->setFocus();
         navigator_.retry(side_);
     });
+
     sync();
 }
 
@@ -186,8 +246,20 @@ void PaneWidget::setActive(bool active) {
 
 void PaneWidget::editPath() {
     click_->stop();
-    const auto place = tab().failed ? std::optional{tab().failed->target} : tab().location;
-    editor_->setText(place ? displayFolder(*place) : QString{});
+    auto place = tab().location;
+
+    // After a failure, offer the path that failed, so that it can be corrected.
+    if (tab().failed) {
+        place = tab().failed->target;
+    }
+
+    QString text;
+
+    if (place) {
+        text = displayFolder(*place);
+    }
+
+    editor_->setText(text);
     header_->setCurrentWidget(editor_);
     editor_->setFocus();
     editor_->selectAll();
@@ -296,6 +368,7 @@ bool PaneWidget::editorEvent(QEvent* event) {
 void PaneWidget::sync() {
     const bool switched = displayed_ != tab().id;
     const bool moved = displayedPath_ != tab().location;
+
     if (switched || moved) {
         displayed_ = tab().id;
         displayedPath_ = tab().location;
@@ -305,33 +378,63 @@ void PaneWidget::sync() {
         filter_->setText(QString::fromStdString(tab().filter));
         filter_->setVisible(!tab().filter.empty());
     }
+
     if (switched || model_->needsReset()) {
         table->rebind([this] {
             model_->reload();
             proxy_->setFilter(tab().view.showHidden, QString::fromStdString(tab().filter));
-            table->sortByColumn(tab().view.sortColumn,
-                tab().view.descending ? Qt::DescendingOrder : Qt::AscendingOrder);
+            table->sortByColumn(tab().view.sortColumn, sortOrder(tab().view.descending));
         });
     }
+
     updateTabs();
     updateDrive();
     updateCrumbs();
 
-    QString message;
-    if (tab().error) {
-        const auto error = tab().error->detail.empty()
-            ? QString::fromLocal8Bit(tab().error->code.message().c_str())
-            : QString::fromStdString(tab().error->detail);
-        message = tr("Cannot open %1 — %2").arg(displayLocation(tab().failed->target), error);
-    }
-    else if (const auto ready = tab().ready(); ready && (proxy_->rowCount() == (ready->location().parent() ? 1 : 0))) {
-        message = proxy_->rowCount() == model_->rowCount() ? tr("Empty directory") : tr("No visible entries");
-    }
+    const auto message = noticeText();
     notice_->setText(message);
     notice_->setToolTip(message);
     notice_->setVisible(!message.isEmpty());
     retry_->setVisible(tab().error.has_value());
     updateTotals();
+}
+
+// Says why the list is empty or could not be read. Empty when there are files to see.
+QString PaneWidget::noticeText() const {
+    const auto& tab = pane_.current();
+
+    if (tab.error) {
+        auto reason = QString::fromStdString(tab.error->detail);
+
+        if (reason.isEmpty()) {
+            reason = QString::fromLocal8Bit(tab.error->code.message().c_str());
+        }
+
+        return tr("Cannot open %1 — %2").arg(displayLocation(tab.failed->target), reason);
+    }
+
+    const auto ready = tab.ready();
+
+    if (!ready) {
+        return {};
+    }
+
+    // The way up is a row too, but not a file.
+    int files = proxy_->rowCount();
+
+    if (ready->location().parent()) {
+        --files;
+    }
+
+    if (files != 0) {
+        return {};
+    }
+
+    if (proxy_->rowCount() == model_->rowCount()) {
+        return tr("Empty directory");
+    }
+
+    return tr("No visible entries");
 }
 
 void PaneWidget::toggleHidden() {
@@ -360,7 +463,7 @@ void PaneWidget::revealItem(const domain::Path& path, bool hidden) {
 void PaneWidget::sort(int column) {
     const auto& view = tab().view;
     const bool descending = (view.sortColumn == column) && !view.descending;
-    table->sortByColumn(column, descending ? Qt::DescendingOrder : Qt::AscendingOrder);
+    table->sortByColumn(column, sortOrder(descending));
 }
 
 void PaneWidget::search(QString text) {
@@ -417,27 +520,23 @@ void PaneWidget::applyFilter(const QString& text) {
 }
 
 void PaneWidget::updateTotals() {
-    int files = 0, folders = 0, markedFiles = 0, markedFolders = 0;
-    qulonglong bytes = 0, markedBytes = 0;
+    Tally all, marked;
 
     for (int i = 0; i < proxy_->rowCount(); ++i) {
         const auto& item = proxy_->entry(i);
         if (!item.markable()) {
             continue;
         }
-        const bool folder = item.kind == domain::Kind::Directory;
-        ++(folder ? folders : files);
-        bytes += item.size.value_or(0);
+        all.add(item);
         if (tab().selection.marks.contains(item.name)) {
-            ++(folder ? markedFolders : markedFiles);
-            markedBytes += item.size.value_or(0);
+            marked.add(item);
         }
     }
 
     QString text = tr("%1 / %2 files    ·    %3 / %4 folders    ·    %5 / %6 bytes")
-        .arg(markedFiles).arg(files).arg(markedFolders).arg(folders)
-        .arg(QLocale().toString(markedBytes), QLocale().toString(bytes));
-    const auto hidden = tab().selection.marks.size() - markedFiles - markedFolders;
+        .arg(marked.files).arg(all.files).arg(marked.folders).arg(all.folders)
+        .arg(QLocale().toString(marked.bytes), QLocale().toString(all.bytes));
+    const auto hidden = tab().selection.marks.size() - marked.files - marked.folders;
     tab().hiddenMarks = hidden;
 
     if (hidden) {
@@ -453,3 +552,7 @@ void PaneWidget::updateTotals() {
     totals_->setToolTip(text);
 }
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

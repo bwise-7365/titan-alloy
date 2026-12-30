@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "ArchiveCreation.hpp"
 #include "ArchiveWriter.hpp"
 #include "FileCopier.hpp"
@@ -114,7 +118,11 @@ private:
 
     Answer askAbout(const Path& path, const FileStamp& existing) {
         const bool file = existing.kind == Kind::File;
-        const auto type = file ? Collision::File : Collision::DifferentKind;
+        auto type = Collision::DifferentKind;
+
+        if (file) {
+            type = Collision::File;
+        }
 
         // The old archive may itself be among the files being packed.
         const bool allowReplace = file && !tree_.identities().contains(key(existing));
@@ -270,3 +278,7 @@ void createArchive(TransferJob& job, const Path& name) {
     ArchiveCreation(job).run(name);
 }
 } // namespace qdc::local::transfer
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

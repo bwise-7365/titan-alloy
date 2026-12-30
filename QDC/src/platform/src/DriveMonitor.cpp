@@ -1,13 +1,21 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/platform/DriveMonitor.hpp>
 #include <QDir>
 #include <QStorageInfo>
 
+using std::vector;
+
 namespace qdc::platform {
+using app::Drive;
+
 namespace {
-std::vector<app::Drive> drives() {
-    std::vector<app::Drive> result;
+vector<Drive> drives() {
+    vector<Drive> result;
     auto append = [&](const QString& root, const QStorageInfo& disk) {
-        app::Drive drive{domain::localPath(QDir(root).filesystemPath()), {}};
+        Drive drive{domain::localPath(QDir(root).filesystemPath()), {}};
         if (disk.isReady() && (disk.bytesAvailable() >= 0)) {
             drive.available = disk.bytesAvailable();
         }
@@ -22,7 +30,7 @@ std::vector<app::Drive> drives() {
 #else
 
     for (const auto& disk : QStorageInfo::mountedVolumes()) {
-        if (disk.isRoot() || (disk.isReady() && disk.bytesTotal() > 0)) {
+        if (disk.isRoot() || (disk.isReady() && (disk.bytesTotal() > 0))) {
             append(disk.rootPath(), disk);
         }
     }
@@ -32,7 +40,7 @@ std::vector<app::Drive> drives() {
 }
 }
 
-DriveMonitor::DriveMonitor(std::function<void(std::vector<app::Drive>)> deliver)
+DriveMonitor::DriveMonitor(std::function<void(vector<Drive>)> deliver)
     : deliver_(std::move(deliver)) {
     pool_.setMaxThreadCount(1);
     connect(&timer_, &QTimer::timeout, this, &DriveMonitor::scan);
@@ -55,3 +63,7 @@ void DriveMonitor::scan() {
     });
 }
 } // namespace qdc::platform
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

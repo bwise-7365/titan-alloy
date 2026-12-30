@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/local/LocalDirectoryReader.hpp>
 #include <qdc/platform/DriveMonitor.hpp>
 #include <qdc/runtime/DirectoryWatch.hpp>
@@ -19,6 +23,8 @@
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QtTest>
+
+using std::size_t;
 
 using namespace qdc;
 using app::Side;
@@ -89,6 +95,7 @@ void mask(QTableView* table, Qt::Key key, const QString& pattern) {
             dialog->accept();
         }
     });
+
     QTest::keyClick(table, key, Qt::KeypadModifier);
     resumeWindow(table);
     QTRY_VERIFY(table->hasFocus());
@@ -122,11 +129,11 @@ private slots:
         QTest::keyClick(search, Qt::Key_Escape);
         QVERIFY(table->hasFocus());
         mask(table, Qt::Key_Plus, "*.txt");
-        QCOMPARE(tab.selection.marks.size(), std::size_t{2});
+        QCOMPARE(tab.selection.marks.size(), size_t{2});
         mask(table, Qt::Key_Minus, "a?pha.*");
         QVERIFY((tab.selection.marks.size() == 1) && tab.selection.marks.contains("Beta.TXT"));
         QTest::keyClick(table, Qt::Key_Asterisk, Qt::KeypadModifier);
-        QCOMPARE(tab.selection.marks.size(), std::size_t{3});
+        QCOMPARE(tab.selection.marks.size(), size_t{3});
         QVERIFY(!tab.selection.marks.contains(".."));
         QTest::keyClick(table, Qt::Key_Asterisk, Qt::KeypadModifier);
         QTest::keyClick(table, Qt::Key_F6, Qt::ControlModifier);
@@ -404,7 +411,7 @@ private slots:
         reader.plugged = false;
         nav.refresh(left);
         nav.refresh(right);
-        QTRY_COMPARE(state.pane(left).tabs.size(), std::size_t{1});
+        QTRY_COMPARE(state.pane(left).tabs.size(), size_t{1});
         QTRY_VERIFY((state.tab(left).location == safe) && !state.tab(left).pending);
         QTRY_VERIFY((state.tab(right).location == home) && !state.tab(right).error);
 
@@ -466,8 +473,8 @@ private slots:
         saved.recycleByDefault = false;
         QVERIFY(store.save(saved));
         QVERIFY(!store.load().session.recycleByDefault);
-        QCOMPARE(saved.panes[0].selected, std::size_t{1});
-        QCOMPARE(saved.panes[0].tabs.size(), std::size_t{2});
+        QCOMPARE(saved.panes[0].selected, size_t{1});
+        QCOMPARE(saved.panes[0].tabs.size(), size_t{2});
         QVERIFY(saved.stacked && !saved.geometry.empty() && (saved.split < 0.49));
         QCOMPARE(saved.panes[0].widths[1], 123);
         QVERIFY((saved.hotlist.size() == 1) && (saved.hotlist[0] == f.a));
@@ -506,3 +513,7 @@ private slots:
 
 QTEST_MAIN(Daily)
 #include "Daily.moc"
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

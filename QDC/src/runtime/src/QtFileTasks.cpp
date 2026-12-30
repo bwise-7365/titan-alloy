@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/runtime/QtFileTasks.hpp>
 
 namespace qdc::runtime {
@@ -18,6 +22,11 @@ std::stop_source QtFileTasks::submit(app::FileTask task, Reply reply) {
             reply(std::move(result));
         }, Qt::QueuedConnection);
     });
+
     return stop;
 }
 } // namespace qdc::runtime
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

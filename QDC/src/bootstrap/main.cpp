@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/app/Navigator.hpp>
 #include <qdc/local/LocalDirectoryReader.hpp>
 #include <qdc/local/LocalCopy.hpp>
@@ -86,3 +90,7 @@ int main(int argc, char** argv) {
     }
     return application.exec();
 }
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

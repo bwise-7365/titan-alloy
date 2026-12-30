@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "FileTableView.hpp"
 #include "PaneColors.hpp"
 #include "PathText.hpp"
@@ -18,6 +22,9 @@
 #include <algorithm>
 
 namespace qdc::ui {
+using app::ColumnWidths;
+using app::FilePanelPreferences;
+
 using namespace domain;
 
 QFont resolvedFileListFont(const app::FileListFont& settings) {
@@ -41,13 +48,13 @@ namespace {
 // Name is appended so the first four widths retain their meaning in saved sessions.
 constexpr std::array savedColumns{EntryModel::Extension, EntryModel::Size, EntryModel::Date,
                                   EntryModel::Attributes, EntryModel::Name};
-static_assert(savedColumns.size() == app::ColumnWidths{}.size());
+static_assert(savedColumns.size() == ColumnWidths{}.size());
 
 // Paint one continuous cursor across the five cells. Native Windows 11
 // otherwise draws an independent selection pill and focus bar in each cell.
 class RowDelegate final : public QStyledItemDelegate {
 public:
-    RowDelegate(const app::FilePanelPreferences& appearance, QObject* parent)
+    RowDelegate(const FilePanelPreferences& appearance, QObject* parent)
         : QStyledItemDelegate(parent), appearance_(appearance) {}
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
@@ -109,7 +116,7 @@ protected:
     }
 
 private:
-    const app::FilePanelPreferences& appearance_;
+    const FilePanelPreferences& appearance_;
 };
 }
 
@@ -118,7 +125,7 @@ void FileTableView::setActive(bool active) {
     setPalette(paneColors(parentWidget()->palette(), appearance_, fileListFont_.textColor, active));
 }
 
-void FileTableView::setAppearance(const app::FilePanelPreferences& panels, const app::FileListFont& font) {
+void FileTableView::setAppearance(const FilePanelPreferences& panels, const app::FileListFont& font) {
     const bool fontChanged = fileListFont_ != font;
     appearance_ = panels;
     fileListFont_ = font;
@@ -157,6 +164,7 @@ FileTableView::FileTableView(EntryProxy& proxy, app::PaneState& pane, QWidget* p
             pane_.current().scrollAnchor = proxy_.entry(row).name;
         }
     });
+
     setItemDelegate(new RowDelegate(appearance_, this));
     setEditTriggers(NoEditTriggers);
     setSelectionBehavior(SelectRows);
@@ -256,25 +264,29 @@ void FileTableView::showEvent(QShowEvent* event) {
     if (!fitNameOnShow_) {
         return;
     }
+
     fitNameOnShow_ = false;
     int remaining = viewport()->width();
+
     for (int column = 1; column < EntryModel::Count; ++column) {
         remaining -= columnWidth(column);
     }
+
     setColumnWidth(EntryModel::Name, std::max(fontMetrics().height() * 6, remaining));
 }
 
-void FileTableView::restoreColumnWidths(const app::ColumnWidths& widths) {
+void FileTableView::restoreColumnWidths(const ColumnWidths& widths) {
     for (std::size_t i = 0; i < savedColumns.size(); ++i) {
         if (widths[i] > 0) {
             setColumnWidth(savedColumns[i], widths[i]);
         }
     }
+
     fitNameOnShow_ = widths.back() == 0;
 }
 
-app::ColumnWidths FileTableView::columnWidths() const {
-    app::ColumnWidths widths{};
+ColumnWidths FileTableView::columnWidths() const {
+    ColumnWidths widths{};
     std::ranges::transform(savedColumns, widths.begin(), [this](auto column) { return columnWidth(column); });
     return widths;
 }
@@ -409,11 +421,16 @@ void FileTableView::findText(const QString& text, int step) {
         return;
     }
 
-    int row = std::max(0, currentIndex().row());
+    const int row = std::max(0, currentIndex().row());
+    int direction = 1;
+
+    if (step < 0) {
+        direction = -1;
+    }
 
     for (int i = 0; i < count; ++i) {
         // Adding count keeps the index from becoming negative.
-        const int index = (row + count + step + (step < 0 ? -i : i)) % count;
+        const int index = (row + count + step + direction * i) % count;
         const auto& item = proxy_.entry(index);
         if (item.markable() && displayPath(item.name).contains(text, Qt::CaseInsensitive)) {
             move(index);
@@ -498,3 +515,7 @@ void FileTableView::mousePressEvent(QMouseEvent* event) {
     marksChanged();
 }
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/local/LocalCopy.hpp>
 #include "ArchiveCreation.hpp"
 #include "Extraction.hpp"
@@ -78,8 +82,18 @@ void perform(TransferJob& job, const app::ITrash* trash, const LocalDirectoryRea
 
 // Names the file in progress if it is known, or else the whole item.
 void reportCurrent(TransferJob& job, Result result, std::string detail) {
-    job.add(job.current.empty() ? job.itemSource : job.current,
-            job.currentTarget.empty() ? job.itemTarget : job.currentTarget, result, std::move(detail));
+    auto source = job.current;
+    auto target = job.currentTarget;
+
+    if (source.empty()) {
+        source = job.itemSource;
+    }
+
+    if (target.empty()) {
+        target = job.itemTarget;
+    }
+
+    job.add(source, target, result, std::move(detail));
 }
 }
 
@@ -105,3 +119,7 @@ app::CopyReport LocalCopy::run(const app::CopyPlan& plan, app::CopyControl& cont
     return std::move(job.report);
 }
 } // namespace qdc::local
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

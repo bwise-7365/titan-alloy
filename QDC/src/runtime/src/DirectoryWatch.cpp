@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/runtime/DirectoryWatch.hpp>
 #include <QDir>
 #include <QFileInfo>
@@ -8,7 +12,11 @@ using app::Side;
 namespace {
 // An archive is watched through the folder that holds it.
 QString watchedFolder(const domain::Location& place) {
-    return QDir(place.local() ? place.path : place.path.parent_path()).path();
+    if (place.local()) {
+        return QDir(place.path).path();
+    }
+
+    return QDir(place.path.parent_path()).path();
 }
 }
 
@@ -42,8 +50,12 @@ DirectoryWatch::~DirectoryWatch() {
 void DirectoryWatch::sync(Side side) {
     auto& ch = channel(side);
     const auto& tab = workspace_.tab(side);
-    const auto target = tab.location ? tab.location : tab.path();
-    const QString path = target ? watchedFolder(*target) : QString{};
+    const auto target = tab.path();
+    QString path;
+
+    if (target) {
+        path = watchedFolder(*target);
+    }
 
     if ((ch.id != tab.id) || (ch.path != path)) {
         ch.debounce.stop();
@@ -92,7 +104,11 @@ void DirectoryWatch::rescan(Side side) {
         return;
     }
 
-    const auto place = tab.failed ? std::optional{tab.failed->target} : tab.location;
+    auto place = tab.location;
+
+    if (tab.failed) {
+        place = tab.failed->target;
+    }
 
     if (!place || (watchedFolder(*place) != ch.path)) {
         return;
@@ -111,3 +127,7 @@ void DirectoryWatch::rescan(Side side) {
     }
 }
 } // namespace qdc::runtime
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "CopyDialogs.hpp"
 #include "CopyNames.hpp"
 #include "PathText.hpp"
@@ -13,6 +17,8 @@
 #include <QVBoxLayout>
 
 namespace qdc::ui {
+using namespace app;
+
 namespace {
 QLabel* plain(const QString& text) {
     auto* label = new QLabel(text);
@@ -35,7 +41,7 @@ QString copyTitle(bool moving, bool within) {
 }
 
 // The first column shows the names, and the user may edit the second.
-QTableWidget* nameTable(const app::CopyPlan& plan, bool within, int em) {
+QTableWidget* nameTable(const CopyPlan& plan, bool within, int em) {
     auto* items = new QTableWidget(static_cast<int>(plan.items.size()), 2);
     items->setObjectName("copyNames");
     items->setHorizontalHeaderLabels({QObject::tr("Source"), QObject::tr("New name")});
@@ -50,7 +56,14 @@ QTableWidget* nameTable(const app::CopyPlan& plan, bool within, int em) {
         auto* origin = new QTableWidgetItem(name);
         origin->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
         items->setItem(row, 0, origin);
-        items->setItem(row, 1, new QTableWidgetItem(within ? QObject::tr("Copy of %1").arg(name) : name));
+        auto newName = name;
+
+        // A copy in the same folder needs a different name.
+        if (within) {
+            newName = QObject::tr("Copy of %1").arg(name);
+        }
+
+        items->setItem(row, 1, new QTableWidgetItem(newName));
     }
 
     return items;
@@ -67,10 +80,10 @@ QStringList editedNames(const QTableWidget& items) {
 }
 }
 
-bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
+bool confirmCopy(QWidget* parent, CopyPlan& plan, bool within) {
     QDialog dialog(parent);
     dialog.setObjectName("copyConfirmation");
-    auto* copying = std::get_if<app::CopyAction>(&plan.action);
+    auto* copying = std::get_if<CopyAction>(&plan.action);
     const bool moving = !copying;
     dialog.setWindowTitle(copyTitle(moving, within));
     const auto em = dialog.fontMetrics().height();
@@ -92,7 +105,7 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
     verify->setChecked(moving || copying->verify || !plan.source.local());
     verify->setEnabled(plan.source.local());
     verify->setToolTip(QObject::tr("Read back each staged file before publishing. Retry a digest mismatch up to %1 times.")
-                           .arg(app::copyRetryLimit));
+                           .arg(copyRetryLimit));
 
     if (moving) {
         verify->hide();
@@ -154,7 +167,7 @@ bool confirmCopy(QWidget* parent, app::CopyPlan& plan, bool within) {
     return dialog.exec() == QDialog::Accepted;
 }
 
-bool confirmArchive(QWidget* parent, app::CopyPlan& plan) {
+bool confirmArchive(QWidget* parent, CopyPlan& plan) {
     QDialog dialog(parent);
     dialog.setObjectName("archiveConfirmation");
     dialog.setWindowTitle(QObject::tr("Create archive"));
@@ -163,7 +176,13 @@ bool confirmArchive(QWidget* parent, app::CopyPlan& plan) {
     auto* form = new QFormLayout;
     layout->addLayout(form);
     form->addRow(QObject::tr("From"), plain(displayLocation(plan.source)));
-    const auto name = plan.items.size() == 1 ? displayPath(plan.items.front().name) : QObject::tr("Archive");
+    auto name = QObject::tr("Archive");
+
+    // An archive of one item is named after it.
+    if (plan.items.size() == 1) {
+        name = displayPath(plan.items.front().name);
+    }
+
     auto* destination = new QLineEdit(displayPath(plan.destination.path / inputPath(name + ".zip")));
     destination->setObjectName("archiveDestination");
     form->addRow(QObject::tr("Archive file"), destination);
@@ -185,7 +204,7 @@ bool confirmArchive(QWidget* parent, app::CopyPlan& plan) {
         }
 
         plan.destination = domain::localPath(path->parent_path());
-        plan.action = app::CreateArchiveAction{path->filename()};
+        plan.action = CreateArchiveAction{path->filename()};
         dialog.accept();
     });
     destination->setFocus();
@@ -193,8 +212,7 @@ bool confirmArchive(QWidget* parent, app::CopyPlan& plan) {
     return dialog.exec() == QDialog::Accepted;
 }
 
-QDialog* askConflict(QWidget* parent, const app::Conflict& conflict, std::function<void(app::Answer)> send) {
-    using namespace app;
+QDialog* askConflict(QWidget* parent, const Conflict& conflict, std::function<void(Answer)> send) {
     auto* dialog = new QDialog(parent);
     dialog->setObjectName("copyConflict");
     dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -263,3 +281,7 @@ QDialog* askConflict(QWidget* parent, const app::Conflict& conflict, std::functi
     return dialog;
 }
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

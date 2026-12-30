@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/local/FileTools.hpp>
 #include <qdc/local/LocalCopy.hpp>
 #include <qdc/local/LocalDirectoryReader.hpp>
@@ -18,9 +22,12 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+using std::get;
+using std::holds_alternative;
+using std::string;
+
 using namespace qdc;
 using namespace qdc::app;
-using std::string;
 namespace {
 domain::Path path(const QString& text) { return QFile(text).filesystemFileName().make_preferred(); }
 
@@ -77,23 +84,23 @@ private slots:
         QVERIFY(put(binary, QByteArray(previewLimit + 10, '\0')));
         local::FileTools local;
         auto peek = local.run(ReadDocument{path(binary)}, {});
-        const auto& preview = std::get<Document>(peek);
+        const auto& preview = get<Document>(peek);
         QVERIFY(preview.truncated);
         QCOMPARE(preview.bytes.size(), previewLimit);
         auto edit = local.run(ReadDocument{path(target), false}, {});
-        const auto original = std::get<Document>(edit);
+        const auto original = get<Document>(edit);
         QVERIFY(put(target, "changed outside QDC"));
         auto blocked = local.run(SaveDocument{original, "proposed"}, {});
-        QVERIFY(std::holds_alternative<string>(blocked));
+        QVERIFY(holds_alternative<string>(blocked));
         QCOMPARE(read(target), QByteArray("changed outside QDC"));
-        auto create = std::get<Document>(local.run(ReadDocument{path(missing), false, true}, {}));
+        auto create = get<Document>(local.run(ReadDocument{path(missing), false, true}, {}));
         auto created = local.run(SaveDocument{create, "new contents"}, {});
-        QVERIFY(std::holds_alternative<Document>(created));
+        QVERIFY(holds_alternative<Document>(created));
         QCOMPARE(read(missing), QByteArray("new contents"));
-        QVERIFY(std::holds_alternative<string>(local.run(SaveDocument{create, "too late"}, {})));
+        QVERIFY(holds_alternative<string>(local.run(SaveDocument{create, "too late"}, {})));
         std::stop_source stop;
         stop.request_stop();
-        QVERIFY(std::holds_alternative<Cancelled>(local.run(SaveDocument{std::get<Document>(created), "cancel"}, stop.get_token())));
+        QVERIFY(holds_alternative<Cancelled>(local.run(SaveDocument{get<Document>(created), "cancel"}, stop.get_token())));
         QCOMPARE(read(missing), QByteArray("new contents"));
 
         for (const auto& file : QDir(tree.path()).entryList(QDir::Files | QDir::Hidden)) {
@@ -289,3 +296,7 @@ private slots:
 
 QTEST_MAIN(LocalFeatures)
 #include "LocalFeatures.moc"
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

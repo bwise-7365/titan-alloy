@@ -1,10 +1,20 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/app/Workspace.hpp>
 #include <algorithm>
 #include <stdexcept>
 
+using std::get_if;
+using std::optional;
+using std::size_t;
+
 namespace qdc::app {
-void Session::setStart(Side side, domain::Location home, std::optional<domain::Location> overridePath) {
-    auto& pane = panes.at(static_cast<std::size_t>(side));
+using domain::Location;
+
+void Session::setStart(Side side, Location home, optional<Location> overridePath) {
+    auto& pane = panes.at(static_cast<size_t>(side));
 
     if (pane.selected >= pane.tabs.size()) {
         pane.selected = 0;
@@ -21,7 +31,7 @@ void Session::setStart(Side side, domain::Location home, std::optional<domain::L
     }
 }
 
-std::optional<domain::Location> TabState::path() const {
+optional<Location> TabState::path() const {
     if (location) {
         return location;
     }
@@ -37,7 +47,7 @@ std::optional<domain::Location> TabState::path() const {
     return initial;
 }
 
-const domain::Location& ReadyTab::location() const {
+const Location& ReadyTab::location() const {
     return *tab_->location;
 }
 
@@ -58,17 +68,17 @@ std::variant<ReadyTab, NotReady> TabState::readiness() const {
     return ReadyTab(*this);
 }
 
-std::optional<ReadyTab> TabState::ready() const {
+optional<ReadyTab> TabState::ready() const {
     const auto state = readiness();
 
-    if (const auto* tab = std::get_if<ReadyTab>(&state)) {
+    if (const auto* tab = get_if<ReadyTab>(&state)) {
         return *tab;
     }
 
     return {};
 }
 
-std::optional<ReadyTab> TabState::readyLocal() const {
+optional<ReadyTab> TabState::readyLocal() const {
     const auto tab = ready();
 
     if (tab && tab->local()) {
@@ -79,7 +89,7 @@ std::optional<ReadyTab> TabState::readyLocal() const {
 }
 
 Workspace::Workspace(const Session& session) : hotlist(session.hotlist), active_(session.active) {
-    for (std::size_t i = 0; i < panes_.size(); ++i) {
+    for (size_t i = 0; i < panes_.size(); ++i) {
         auto& dest = panes_[i];
         const auto& source = session.panes[i];
         for (const auto& saved : source.tabs) {
@@ -101,7 +111,7 @@ Session Workspace::snapshot() const {
     result.active = active_;
     result.hotlist = hotlist;
 
-    for (std::size_t i = 0; i < panes_.size(); ++i) {
+    for (size_t i = 0; i < panes_.size(); ++i) {
         const auto& source = panes_[i];
         auto& dest = result.panes[i];
         for (const auto& tab : source.tabs) {
@@ -111,8 +121,11 @@ Session Workspace::snapshot() const {
                 }
 
                 // A session stores only folders. For an archive, save the one that holds it.
-                const auto saved = location->local() ? *location : domain::localPath(location->path.parent_path());
-                dest.tabs.push_back({saved, tab.view});
+                if (!location->local()) {
+                    location = domain::localPath(location->path.parent_path());
+                }
+
+                dest.tabs.push_back({*location, tab.view});
             }
         }
     }
@@ -138,18 +151,44 @@ Operation CopyPlan::operation() const {
     return std::visit([](const auto& chosen) { return chosen.operation; }, action);
 }
 
+namespace {
+Refusal sourceRefusal(NotReady reason) {
+    switch (reason) {
+    case NotReady::Loading: return Refusal::SourceLoading;
+    case NotReady::Unavailable: return Refusal::SourceUnavailable;
+    }
+
+    throw std::invalid_argument("Unknown reason for a source that is not ready");
+}
+
+Refusal destinationRefusal(NotReady reason) {
+    switch (reason) {
+    case NotReady::Loading: return Refusal::DestinationLoading;
+    case NotReady::Unavailable: return Refusal::DestinationUnavailable;
+    }
+
+    throw std::invalid_argument("Unknown reason for a destination that is not ready");
+}
+}
+
 Proposal Workspace::proposeCopy(bool within, bool cursorOnly) const {
     const auto& from = tab(active_);
-    const auto& to = within ? from : tab(opposite(active_));
+    auto destinationSide = active_;
+
+    if (!within) {
+        destinationSide = opposite(active_);
+    }
+
+    const auto& to = tab(destinationSide);
     const auto sourceState = from.readiness();
     const auto destinationState = to.readiness();
 
-    if (const auto* problem = std::get_if<NotReady>(&sourceState)) {
-        return *problem == NotReady::Loading ? Refusal::SourceLoading : Refusal::SourceUnavailable;
+    if (const auto* problem = get_if<NotReady>(&sourceState)) {
+        return sourceRefusal(*problem);
     }
 
-    if (const auto* problem = std::get_if<NotReady>(&destinationState)) {
-        return *problem == NotReady::Loading ? Refusal::DestinationLoading : Refusal::DestinationUnavailable;
+    if (const auto* problem = get_if<NotReady>(&destinationState)) {
+        return destinationRefusal(*problem);
     }
 
     const auto& source = std::get<ReadyTab>(sourceState);
@@ -163,9 +202,13 @@ Proposal Workspace::proposeCopy(bool within, bool cursorOnly) const {
         return Refusal::HiddenMarks;
     }
 
-    const auto names = cursorOnly
-        ? domain::Selection{from.selection.cursor, {}, {}}.operands()
-        : from.selection.operands();
+    auto selection = from.selection;
+
+    if (cursorOnly) {
+        selection.marks.clear();
+    }
+
+    const auto names = selection.operands();
 
     if (names.empty()) {
         return Refusal::NothingSelected;
@@ -207,3 +250,7 @@ void Workspace::acceptCopy(const CopyPlan& plan) {
     }
 }
 } // namespace qdc::app
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

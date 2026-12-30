@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include <qdc/local/LocalCopy.hpp>
 #include <qdc/local/LocalDirectoryReader.hpp>
 #include <qdc/runtime/DirectoryWatch.hpp>
@@ -14,6 +18,9 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <algorithm>
+
+using std::holds_alternative;
+using std::size_t;
 
 using namespace qdc;
 namespace {
@@ -161,9 +168,9 @@ private slots:
             QFAIL(error->detail.c_str());
         }
         const auto& entries = std::get<domain::Listing>(result);
-        QCOMPARE(entries.size(), std::size_t{2});
+        QCOMPARE(entries.size(), size_t{2});
         const auto folder = root.child("tree");
-        QCOMPARE(std::get<domain::Listing>(reader.list(folder, {})).size(), std::size_t{6});
+        QCOMPARE(std::get<domain::Listing>(reader.list(folder, {})).size(), size_t{6});
         QVERIFY(folder.parent() == root);
         QVERIFY(root.parent()->childToward(folder) == root.path.filename());
 
@@ -305,7 +312,7 @@ private slots:
         QTest::keyClick(left, Qt::Key_F5, Qt::AltModifier);
         QTRY_VERIFY(QFileInfo::exists(fixture.filePath("right/release.tgz")));
         QCOMPARE(contents(input.fileName()), QByteArray("pack me"));
-        QVERIFY(std::holds_alternative<domain::Listing>(reader.list(
+        QVERIFY(holds_alternative<domain::Listing>(reader.list(
             openArchive(reader, fixture.filePath("right/release.tgz")), {})));
     }
 
@@ -330,7 +337,7 @@ private slots:
         QVERIFY(output.open(QIODevice::WriteOnly));
         QCOMPARE(output.write("invalid"), qint64{7});
         output.close();
-        QVERIFY(std::holds_alternative<app::FileError>(reader.list(openArchive(reader, invalid), {})));
+        QVERIFY(holds_alternative<app::FileError>(reader.list(openArchive(reader, invalid), {})));
     }
 
     void unsafeAndStaleMembers() {
@@ -342,19 +349,19 @@ private slots:
         for (auto hostile : {"../escape", "/rooted", "C:/device", "tree/../escape"}) {
             QVERIFY(writeArchive(path(file), Format::Tar, {{hostile, "bad"}}));
             auto result = reader.list(openArchive(reader, file), {});
-            QVERIFY(std::holds_alternative<app::FileError>(result));
+            QVERIFY(holds_alternative<app::FileError>(result));
         }
         QVERIFY(writeArchive(path(file), Format::Tar, {{"twice", "1"}, {"twice", "2"}}));
-        QVERIFY(std::holds_alternative<app::FileError>(reader.list(openArchive(reader, file), {})));
+        QVERIFY(holds_alternative<app::FileError>(reader.list(openArchive(reader, file), {})));
 
         QVERIFY(writeArchive(path(file), Format::Tar, {{"safe", "old"}}));
         const auto root = openArchive(reader, file);
-        QVERIFY(std::holds_alternative<domain::Listing>(reader.list(root, {})));
+        QVERIFY(holds_alternative<domain::Listing>(reader.list(root, {})));
         QFile output(file);
         QVERIFY(output.open(QIODevice::Append));
         QCOMPARE(output.write("changed"), qint64{7});
         output.close();
-        QVERIFY(std::holds_alternative<app::FileError>(reader.list(root, {})));
+        QVERIFY(holds_alternative<app::FileError>(reader.list(root, {})));
         local::LocalCopy copier(nullptr, &reader);
         Control control;
         const app::CopyPlan plan{app::TabId{1}, root, {path(fixture.filePath("target"))}, {{"safe", "safe", {}}}};
@@ -472,11 +479,11 @@ private slots:
         const auto root = location();
         auto malformed = root;
         malformed.archive->containers.push_back("broken.zip");
-        QVERIFY(std::holds_alternative<app::FileError>(reader.list(malformed, {})));
+        QVERIFY(holds_alternative<app::FileError>(reader.list(malformed, {})));
         auto tooDeep = root;
         tooDeep.archive->containers.assign(4, "inner.tgz");
         const auto limit = reader.list(tooDeep, {});
-        QVERIFY(std::holds_alternative<app::FileError>(limit));
+        QVERIFY(holds_alternative<app::FileError>(limit));
         QVERIFY(QString::fromStdString(std::get<app::FileError>(limit).detail).contains("four archive layers"));
 
         QTest::keyClick(left, Qt::Key_Home);
@@ -485,11 +492,11 @@ private slots:
         QTRY_VERIFY(location().archive->directory == "boxes");
         const auto boxes = location();
         enterLast();
-        QTRY_COMPARE(location().archive->containers.size(), std::size_t{1});
+        QTRY_COMPARE(location().archive->containers.size(), size_t{1});
         const auto middle = location();
         QVERIFY(middle.parent() == boxes);
         enterLast();
-        QTRY_COMPARE(location().archive->containers.size(), std::size_t{2});
+        QTRY_COMPARE(location().archive->containers.size(), size_t{2});
         QCOMPARE(workspace.tab(Left).id, tab);
         const auto deep = location();
         QVERIFY(middle.childToward(deep) == "deep.tar");
@@ -528,7 +535,7 @@ private slots:
         QVERIFY(changed.open(QIODevice::Append));
         QCOMPARE(changed.write("changed"), qint64{7});
         changed.close();
-        QVERIFY(std::holds_alternative<app::FileError>(reader.list(deep, {})));
+        QVERIFY(holds_alternative<app::FileError>(reader.list(deep, {})));
     }
 
     void paneWorkflow() {
@@ -601,3 +608,7 @@ private slots:
 
 QTEST_MAIN(Archives)
 #include "Archives.moc"
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

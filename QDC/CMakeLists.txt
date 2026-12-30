@@ -1,3 +1,5 @@
+# Copyright Ben Paul Wise. All Rights Reserved.
+
 cmake_minimum_required(VERSION 3.24)
 
 option(QDC_STATIC "Link Qt and the compiler runtime into one stand-alone qdc.exe" OFF)
@@ -56,3 +58,5 @@ else()
     set(CPACK_GENERATOR TGZ)
 endif()
 include(CPack)
+
+# Copyright Ben Paul Wise. All Rights Reserved.

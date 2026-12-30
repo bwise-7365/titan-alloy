@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "Removal.hpp"
 #include "NativeFile.hpp"
 #include <functional>
@@ -103,3 +107,7 @@ void recycleItems(TransferJob& job, const app::ITrash* trash) {
     removeItems(job, [&job, trash](const SourceTree&, const Node& node) { recycle(job, node, trash); });
 }
 } // namespace qdc::local::transfer
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

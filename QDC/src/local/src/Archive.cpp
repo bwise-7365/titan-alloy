@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "Archive.hpp"
 #include "NativeFile.hpp"
 #include <archive.h>
@@ -13,10 +17,13 @@
 #include <set>
 #include <stdexcept>
 
-using qdc::local::native::File;
+using std::make_unique;
 using std::runtime_error;
 using std::size_t;
 using std::uintmax_t;
+using std::unique_ptr;
+
+using qdc::local::native::File;
 
 namespace qdc::local {
 using namespace domain;
@@ -25,6 +32,8 @@ namespace {
 constexpr size_t archiveLayerLimit = 4;
 constexpr uintmax_t nestedByteLimit = 1024ull * 1024 * 1024;
 
+// Accepts only a relative path that stays below the archive's root and has a
+// valid file name at every step.
 Path memberPath(archive_entry* entry) {
     const char* raw = archive_entry_pathname_utf8(entry);
 
@@ -62,6 +71,7 @@ Path memberPath(archive_entry* entry) {
     return path;
 }
 
+// An archive may hold a/b/c without ever listing a or a/b.
 void addParents(ArchiveIndex& index, const Path& path) {
     if (path.empty()) {
         return;
@@ -128,14 +138,18 @@ void addMember(ArchiveIndex& index, const Path& path, archive_entry* header, siz
     }
 
     entry.name = path.filename();
-    entry.kind = directory ? Kind::Directory : Kind::File;
     entry.hidden = entry.name.native().front() == '.';
     position = ordinal;
 
-    if (!directory) {
+    if (directory) {
+        entry.kind = Kind::Directory;
+    }
+    else {
         if (!archive_entry_size_is_set(header) || (archive_entry_size(header) < 0)) {
             throw runtime_error("An archive member has an unknown size");
         }
+
+        entry.kind = Kind::File;
         entry.size = expandedSize(header);
     }
 
@@ -161,21 +175,23 @@ void rejectCaseClashes([[maybe_unused]] const ArchiveIndex& index) {
 struct ArchiveStream::Impl {
     Location location;
     ArchiveCheckpoint checkpoint;
-    std::unique_ptr<File> file;
+    unique_ptr<File> file;
     std::optional<QTemporaryDir> scratch;
-    std::unique_ptr<native::StagedFile> stagedMember;
-    std::unique_ptr<File> stagedInput;
+    unique_ptr<native::StagedFile> stagedMember;
+    unique_ptr<File> stagedInput;
     std::array<char, 64 * 1024> buffer;
     std::exception_ptr callbackError;
     struct Free {
         void operator()(archive* reader) const { archive_read_free(reader); }
     };
-    std::unique_ptr<archive, Free> reader;
+    unique_ptr<archive, Free> reader;
     size_t nextOrdinal = 0;
 
     Impl(const Location& where, ArchiveCheckpoint check)
         : location(where), checkpoint(std::move(check)) { reset(); }
 
+    // An exception cannot pass through the library's C code. The callbacks keep
+    // it, and it goes on from here.
     void checkStatus(int status) const {
         if (callbackError) {
             std::rethrow_exception(callbackError);
@@ -183,7 +199,13 @@ struct ArchiveStream::Impl {
 
         if (status != ARCHIVE_OK) {
             const auto* error = archive_error_string(reader.get());
-            throw runtime_error(error ? error : "The archive could not be read");
+
+            // The library does not explain every failure.
+            if (!error) {
+                error = "The archive could not be read";
+            }
+
+            throw runtime_error(error);
         }
     }
 
@@ -197,7 +219,14 @@ struct ArchiveStream::Impl {
         }
     }
 
-    File& input() const { return stagedInput ? *stagedInput : *file; }
+    // The file that the reader works on: the innermost archive.
+    File& input() const {
+        if (stagedInput) {
+            return *stagedInput;
+        }
+
+        return *file;
+    }
 
     void reset() {
         checkpoint();
@@ -210,7 +239,7 @@ struct ArchiveStream::Impl {
         reader.reset();
 
         if (!file) {
-            file = std::make_unique<File>(location.path, File::Mode::Read);
+            file = make_unique<File>(location.path, File::Mode::Read);
         }
 
         recheck();
@@ -252,16 +281,18 @@ struct ArchiveStream::Impl {
         return entry;
     }
 
-    void useMember(std::unique_ptr<native::StagedFile> member, uintmax_t size) {
+    // Goes one layer deeper, to an inner archive that was extracted to a file.
+    void useMember(unique_ptr<native::StagedFile> member, uintmax_t size) {
         member->file.close();
         recheck();
-        auto opened = std::make_unique<File>(member->path, File::Mode::Read);
+        auto opened = make_unique<File>(member->path, File::Mode::Read);
         const auto stamp = opened->stamp();
 
         if (!member->identity.sameObject(stamp) || (stamp.size != size)) {
             throw runtime_error("The temporary inner archive changed");
         }
 
+        // The reader uses the old file, so it has to go first.
         reader.reset();
         stagedInput.reset();
         stagedMember = std::move(member);
@@ -300,21 +331,27 @@ struct ArchiveStream::Impl {
 };
 
 ArchiveStream::ArchiveStream(const Location& location, ArchiveCheckpoint check)
-    : impl_(std::make_unique<Impl>(location, std::move(check))) {
+    : impl_(make_unique<Impl>(location, std::move(check))) {
     const auto& chain = location.archive->containers;
+
     if (chain.empty()) {
         return;
     }
+
     if (chain.size() >= archiveLayerLimit) {
         throw runtime_error("Browsing is limited to four archive layers");
     }
+
     auto& scratch = impl_->scratch.emplace();
+
     if (!scratch.isValid()) {
         throw runtime_error("Cannot create a temporary directory for the inner archive");
     }
+
     const auto tempPath = QFile(scratch.path()).filesystemFileName();
     uintmax_t stagedBytes = 0;
     std::array<char, 64 * 1024> buffer;
+
     for (const auto& nested : chain) {
         const auto enclosing = index();
         const auto entry = enclosing.members.find(nested);
@@ -328,7 +365,7 @@ ArchiveStream::ArchiveStream(const Location& location, ArchiveCheckpoint check)
         }
         stagedBytes += expected;
 
-        auto member = std::make_unique<native::StagedFile>(tempPath);
+        auto member = make_unique<native::StagedFile>(tempPath);
         select(*entry->second.ordinal);
         uintmax_t count = 0;
         while (const auto size = read(buffer)) {
@@ -435,3 +472,7 @@ void ArchiveStream::recheck() const {
     impl_->recheck();
 }
 } // namespace qdc::local
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

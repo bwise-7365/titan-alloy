@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "CopyPanel.hpp"
 #include "CopyDialogs.hpp"
 #include "PathText.hpp"
@@ -15,6 +19,9 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
+
+using std::optional;
+using std::vector;
 
 namespace qdc::ui {
 using namespace app;
@@ -52,7 +59,7 @@ QString outcomeText(Result result) {
     return {};
 }
 
-bool anyLive(const std::vector<JobSnapshot>& jobs) {
+bool anyLive(const vector<JobSnapshot>& jobs) {
     return std::ranges::any_of(jobs, &JobSnapshot::live);
 }
 
@@ -94,8 +101,13 @@ QString refusalText(Refusal refusal) {
 }
 
 QString title(const JobSnapshot& job) {
-    const auto state = (job.phase == Phase::Running) && (job.operation != Operation::Copy)
-        ? QObject::tr("Running") : phaseText(job.phase);
+    auto state = phaseText(job.phase);
+
+    // The usual text for this phase speaks of copying.
+    if ((job.phase == Phase::Running) && (job.operation != Operation::Copy)) {
+        state = QObject::tr("Running");
+    }
+
     return QObject::tr("Job %1 · %2 · %3").arg(static_cast<qulonglong>(job.id))
         .arg(operationText(job.operation), state);
 }
@@ -104,12 +116,15 @@ QString title(const JobSnapshot& job) {
 CopyPanel::CopyPanel(CopyQueue& queue, Workspace& workspace, Navigator& navigator, QWidget* parent)
     : QWidget(parent), queue_(queue), workspace_(workspace), navigator_(navigator) {
     setObjectName("copyPanel");
+
     auto* row = new QHBoxLayout(this);
     row->setContentsMargins(0, 0, 0, 0);
+
     status_ = new QLabel(this);
     status_->setTextFormat(Qt::PlainText);
     status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     row->addWidget(status_, 3);
+
     progress_ = new QProgressBar(this);
     row->addWidget(progress_, 2);
     auto button = [&](const QString& text) {
@@ -118,21 +133,26 @@ CopyPanel::CopyPanel(CopyQueue& queue, Workspace& workspace, Navigator& navigato
         row->addWidget(control);
         return control;
     };
+
     pause_ = button(tr("Pause"));
     pause_->setObjectName("pauseJob");
     cancel_ = button(tr("Cancel job"));
     cancel_->setObjectName("cancelJob");
     auto* viewer = button(tr("Details"));
     dismiss_ = button(tr("Dismiss"));
+
     connect(pause_, &QPushButton::clicked, this, [this] {
         queue_.pause(current_, !pause_->property("paused").toBool());
         poll();
     });
+
     connect(cancel_, &QPushButton::clicked, this, [this] { queue_.cancel(current_); });
     connect(viewer, &QPushButton::clicked, this, &CopyPanel::showJobs);
     connect(dismiss_, &QPushButton::clicked, this, &QWidget::hide);
+
     timer_ = new QTimer(this);
     timer_->setInterval(100);
+
     connect(timer_, &QTimer::timeout, this, &CopyPanel::poll);
     hide();
 }
@@ -146,14 +166,21 @@ void CopyPanel::begin(Operation operation, bool within) {
         return;
     }
 
-    const auto plan = operation == Operation::MakeDirectory ? planDirectory() : planItems(operation, within);
+    optional<CopyPlan> plan;
+
+    if (operation == Operation::MakeDirectory) {
+        plan = planDirectory();
+    }
+    else {
+        plan = planItems(operation, within);
+    }
 
     if (plan) {
         submit(*plan);
     }
 }
 
-std::optional<CopyPlan> CopyPanel::planDirectory() {
+optional<CopyPlan> CopyPanel::planDirectory() {
     const auto& tab = workspace_.tab(workspace_.active());
     const auto ready = tab.ready();
 
@@ -174,7 +201,7 @@ std::optional<CopyPlan> CopyPanel::planDirectory() {
     return plan;
 }
 
-std::optional<CopyPlan> CopyPanel::planItems(Operation operation, bool within) {
+optional<CopyPlan> CopyPanel::planItems(Operation operation, bool within) {
     const auto proposal = proposeItems(operation, within);
 
     if (const auto* refusal = std::get_if<Refusal>(&proposal)) {
@@ -277,7 +304,7 @@ QList<QUrl> CopyPanel::fileUrls() const {
 }
 
 void CopyPanel::importFiles(const QList<QUrl>& urls, Side side,
-                            const std::optional<domain::EntryKey>& folder) {
+                            const optional<domain::EntryKey>& folder) {
     const auto tab = workspace_.tab(side).readyLocal();
 
     if (closing_ || !tab) {
@@ -290,6 +317,7 @@ void CopyPanel::importFiles(const QList<QUrl>& urls, Side side,
         destination.path /= *folder;
     }
 
+    // The files may come from several folders, but a plan has one source.
     std::map<domain::Path, std::set<domain::Path>> sources;
 
     for (const auto& url : urls) {
@@ -302,7 +330,7 @@ void CopyPanel::importFiles(const QList<QUrl>& urls, Side side,
         }
     }
 
-    std::vector<CopyPlan> plans;
+    vector<CopyPlan> plans;
 
     for (const auto& [parent, names] : sources) {
         CopyPlan plan{TabId{}, {parent}, destination, {}};
@@ -333,9 +361,12 @@ void CopyPanel::submit(const CopyPlan& plan) {
     poll();
 }
 
+// Shows the changes at once, without waiting for the directory watch.
 void CopyPanel::refreshAffected(const CopyReport& report) {
     for (auto side : {Side::Left, Side::Right}) {
         const auto& tab = workspace_.tab(side);
+
+        // A refresh would cancel a request to open another folder.
         if (!tab.location || !tab.location->local() || tab.failed || (tab.pending && (tab.pending->intent != Intent::Refresh))) {
             continue;
         }
@@ -376,17 +407,29 @@ void CopyPanel::poll() {
     }
 
     // Show the job at work, or the last one when all are finished.
-    const auto& job = live ? *running : jobs.back();
+    auto job = jobs.back();
+
+    if (live) {
+        job = *running;
+    }
+
     current_ = job.id;
     updateConflict(job);
-    showStatus(live ? liveStatus(job, jobs) : finishedStatus(job, jobs));
+
+    if (live) {
+        showStatus(liveStatus(job, jobs));
+    }
+    else {
+        showStatus(finishedStatus(job, jobs));
+    }
+
     showProgress(job);
     showButtons(job);
     show();
 }
 
 // Each finished job refreshes the panes once.
-void CopyPanel::refreshFinished(const std::vector<JobSnapshot>& jobs) {
+void CopyPanel::refreshFinished(const vector<JobSnapshot>& jobs) {
     for (const auto& job : jobs) {
         if (job.report && processed_.insert(job.id).second) {
             refreshAffected(*job.report);
@@ -412,7 +455,7 @@ void CopyPanel::updateConflict(const JobSnapshot& job) {
     }
 }
 
-QString CopyPanel::liveStatus(const JobSnapshot& job, const std::vector<JobSnapshot>& jobs) const {
+QString CopyPanel::liveStatus(const JobSnapshot& job, const vector<JobSnapshot>& jobs) const {
     const auto& progress = job.progress;
     auto text = title(job);
 
@@ -433,7 +476,7 @@ QString CopyPanel::liveStatus(const JobSnapshot& job, const std::vector<JobSnaps
     return text + " · " + displayPath(progress.current.filename());
 }
 
-QString CopyPanel::finishedStatus(const JobSnapshot& job, const std::vector<JobSnapshot>& jobs) const {
+QString CopyPanel::finishedStatus(const JobSnapshot& job, const vector<JobSnapshot>& jobs) const {
     const auto issues = std::ranges::count_if(jobs, [](const JobSnapshot& item) {
         return (item.phase == Phase::Failed) || (item.phase == Phase::Partial);
     });
@@ -463,12 +506,16 @@ void CopyPanel::showProgress(const JobSnapshot& job) {
 
     const bool measured = !progress.planning && total;
     progress_->setVisible(job.live());
-    progress_->setRange(0, measured ? 1000 : 0); // An empty range shows a busy bar.
 
     if (measured) {
+        progress_->setRange(0, 1000);
         progress_->setValue(int(1000.0 * done / total));
         progress_->setFormat(tr("%1 / %2 · %p%").arg(QLocale().formattedDataSize(done),
                                                      QLocale().formattedDataSize(total)));
+    }
+    else {
+        // An empty range shows a busy bar.
+        progress_->setRange(0, 0);
     }
 }
 
@@ -489,6 +536,7 @@ void CopyPanel::createViewer() {
     viewer_->setWindowTitle(tr("File operations"));
     const int em = fontMetrics().height();
     viewer_->resize(46 * em, 28 * em);
+
     auto* layout = new QVBoxLayout(viewer_);
     jobs_ = new QListWidget;
     details_ = new QPlainTextEdit;
@@ -496,6 +544,7 @@ void CopyPanel::createViewer() {
     details_->setReadOnly(true);
     layout->addWidget(jobs_, 1);
     layout->addWidget(details_, 2);
+
     auto* row = new QHBoxLayout;
     cancelSelected_ = new QPushButton(tr("Cancel selected job"));
     auto* clear = new QPushButton(tr("Clear finished"));
@@ -505,20 +554,24 @@ void CopyPanel::createViewer() {
     row->addStretch();
     row->addWidget(close);
     layout->addLayout(row);
+
     connect(jobs_, &QListWidget::currentRowChanged, this, [this] {
         displayed_.reset();
         showResult();
     });
+
     connect(cancelSelected_, &QPushButton::clicked, this, [this] {
         if (jobs_->currentRow() >= 0) {
             queue_.cancel(history_.at(jobs_->currentRow()).id);
         }
     });
+
     connect(clear, &QPushButton::clicked, this, [this] {
         queue_.clearFinished();
         processed_.clear();
         poll();
     });
+
     connect(close, &QPushButton::clicked, viewer_, &QDialog::close);
 }
 
@@ -533,7 +586,7 @@ void CopyPanel::showJobs() {
     jobs_->setCurrentRow(jobs_->count() - 1);
 }
 
-void CopyPanel::updateViewer(const std::vector<JobSnapshot>& jobs) {
+void CopyPanel::updateViewer(const vector<JobSnapshot>& jobs) {
     history_ = jobs;
     const QSignalBlocker block(jobs_);
 
@@ -583,7 +636,10 @@ void CopyPanel::showResult() {
     for (const auto& item : job.report->items) {
         auto line = outcomeText(item.result) + "   " + displayPath(item.source);
         if (!item.target.empty()) {
-            line += (item.source.empty() ? QString{} : QStringLiteral(" → ")) + displayPath(item.target);
+            if (!item.source.empty()) {
+                line += " → ";
+            }
+            line += displayPath(item.target);
         }
         if (!item.detail.empty()) {
             line += "  ·  " + QString::fromLocal8Bit(item.detail.c_str());
@@ -632,3 +688,7 @@ bool CopyPanel::allowClose() {
     return false;
 }
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

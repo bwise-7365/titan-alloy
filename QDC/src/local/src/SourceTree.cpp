@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "SourceTree.hpp"
 #include "Archive.hpp"
 #include "NativeFile.hpp"
@@ -74,7 +78,13 @@ Node SourceTree::scanItem(const app::CopyItem& item) {
     }
 
     job_.checkSourceFolder();
-    auto node = scan(job_.itemSource, item.expected ? &*item.expected : nullptr);
+    const FileStamp* expected = nullptr;
+
+    if (item.expected) {
+        expected = &*item.expected;
+    }
+
+    auto node = scan(job_.itemSource, expected);
 
     // Items without an identity could not be tested for this before the scan.
     if (rules_.avoidDestination && (node.stamp.kind == Kind::Directory) &&
@@ -200,3 +210,7 @@ void SourceTree::validateChildren(const Node& node, void (SourceTree::*check)(co
     }
 }
 } // namespace qdc::local::transfer
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

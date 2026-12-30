@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "FileCopier.hpp"
 #include "NativeFile.hpp"
 #include <QCryptographicHash>
@@ -174,3 +178,7 @@ bool verifyStaged(TransferJob& job, const Path& path, const FileStamp& staged, c
     return (status.checked == status.total) && (hash.result() == expected);
 }
 } // namespace qdc::local::transfer
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include "SourceTree.hpp"
@@ -64,3 +68,7 @@ private:
 // Reads a staged file back and compares its SHA-256. progress.verification must be set.
 bool verifyStaged(TransferJob&, const Path&, const FileStamp& staged, const QByteArray& expected);
 } // namespace qdc::local::transfer
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

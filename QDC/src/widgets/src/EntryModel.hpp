@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #pragma once
 
 #include <qdc/app/Workspace.hpp>
@@ -7,6 +11,8 @@
 Q_DECLARE_METATYPE(qdc::domain::Path)
 
 namespace qdc::ui {
+// The rows of a file table, in the listing's own order. It keeps the names as
+// text, because sorting and filtering ask for them again and again.
 class EntryModel final : public QAbstractTableModel {
 public:
     enum Column { Name, Extension, Size, Date, Attributes, Count };
@@ -33,8 +39,12 @@ private:
     bool marked(const domain::Entry&) const;
 
     const app::PaneState& pane_;
-    std::shared_ptr<const domain::Listing> entries_;
+    std::shared_ptr<const domain::Listing> entries_; // May be older than the tab's listing.
     QStringList names_, extensions_;
     QIcon folder_, file_, parent_, marked_;
 };
 } // namespace qdc::ui
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------

@@ -1,3 +1,7 @@
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
+
 #include "TransferJob.hpp"
 #include "NativeFile.hpp"
 #include <limits>
@@ -62,3 +66,7 @@ void TransferJob::checkSourceFolder() const {
     unchanged(sourceRoot, native::directory(plan.source.path));
 }
 } // namespace qdc::local::transfer
+
+// ----------------------------------------------
+// Copyright Ben Paul Wise. All Rights Reserved.
+// ----------------------------------------------
