@@ -24,7 +24,7 @@ std::optional<GrammarKind> grammarKind(const base::Path& path) {
     return {};
 }
 
-base::Diagnostics check(const xml::Source& source, const CheckOptions& options) {
+base::Diagnostics check(const xml::Source& source, const CheckOptions& options, const std::stop_token& stop) {
     auto found = xml::checkWellFormed(source, options.access);
 
     if (base::hasErrors(found)) {
@@ -36,6 +36,10 @@ base::Diagnostics check(const xml::Source& source, const CheckOptions& options) 
     };
 
     for (const auto& grammar : options.grammars) {
+        if (stop.stop_requested()) {
+            return found;
+        }
+
         const auto kind = grammarKind(grammar);
 
         if (!kind) {
@@ -52,7 +56,7 @@ base::Diagnostics check(const xml::Source& source, const CheckOptions& options) 
         }
     }
 
-    if (options.declared) {
+    if (options.declared && !stop.stop_requested()) {
         const auto declared = xml::declaredGrammars(source);
 
         if (declared.dtd) {

@@ -1,0 +1,28 @@
+% Processing a document in the xml layer.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}
+\node[data] (source) at (0,0) {\textbf{Source}\nodepart{two}\op{bytes}, \op{path}\\ \op{utf8}};
+\node[data] (access) at (6.0,0) {\textbf{Access}\nodepart{two}\op{external}\\ \op{catalog}};
+\node[cls] (catalog) at (12.0,0) {\textbf{Catalog}\nodepart{two}\op{load(path)}\\ \op{resolve(id, uri)}};
+\node[box, text width=42mm, minimum height=26mm] (ops) at (0,-3.7) {\textbf{Public functions}\\[3pt]
+  \op{checkWellFormed}\\ \op{validateDtd, ...}\\ \op{format}, \op{evaluateXPath}\\ \op{transform}};
+\node[cls] (loader) at (6.0,-3.7) {\textbf{Loader}\nodepart{two}\op{load(uri, publicId)}\\ \remark{decides about every file}};
+\node[cls] (collector) at (12.0,-3.7) {\textbf{Collector}\nodepart{two}\op{add(severity, message)}\\ \op{diagnostics}};
+\node[muted, text width=42mm] (libs) at (0,-7.1) {libxml2, libxslt, Xerces-C};
+\node[muted, text width=42mm] (disk) at (6.0,-7.1) {Local files\\ \remark{never the network}};
+\node[data] (diag) at (12.0,-7.1) {\textbf{Diagnostics}\nodepart{two}\remark{from the} \op{base} \remark{layer}};
+\draw[uses] (source) -- (ops);
+\draw[uses] (access) -- (catalog);
+\draw[uses] (loader) -- (access);
+\draw[uses] (ops) -- node[lab, above=1pt, fill=none]{creates} (loader);
+\draw[uses] (loader) -- node[lab, above=1pt, fill=none]{refusals} (collector);
+\draw[uses] (ops) -- node[lab, right=1pt, fill=none]{call} (libs);
+\draw[uses] (libs) -- node[lab, below right=0pt and 1pt, fill=none]{ask} (loader);
+\draw[uses] (loader) -- node[lab, right=1pt, fill=none]{reads} (disk);
+\draw[uses] (collector) -- node[lab, right=1pt, fill=none]{returns} (diag);
+\end{tikzpicture}
+\end{document}

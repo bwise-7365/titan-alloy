@@ -18,23 +18,39 @@ gtest_discover_tests(base_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
 qxe_test(validate_tests Validate.cpp GTest::gtest_main qxe_app)
 gtest_discover_tests(validate_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
 
+qxe_test(insert_tests Insert.cpp GTest::gtest_main qxe_app)
+gtest_discover_tests(insert_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
+
+qxe_test(complete_tests Complete.cpp GTest::gtest_main qxe_xml)
+gtest_discover_tests(complete_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
+
+qxe_test(search_tests Search.cpp GTest::gtest_main qxe_text)
+gtest_discover_tests(search_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
+
 qxe_test(process_tests Process.cpp GTest::gtest_main qxe_xml)
 gtest_discover_tests(process_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
 
 qxe_test(app_tests About.cpp GTest::gtest_main qxe_app)
+target_sources(app_tests PRIVATE TextFile.cpp)
 gtest_discover_tests(app_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
 
 # Building qxe first puts the Qt DLLs beside this test on Windows.
 qxe_test(gui_tests MainWindow.cpp GTest::gtest qxe_gui)
 add_dependencies(gui_tests qxe)
-add_test(NAME gui_tests COMMAND gui_tests)
-set_tests_properties(gui_tests PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-if(WIN32 AND TARGET Qt6::QOffscreenIntegrationPlugin)
-    # windeployqt copies only the normal platform plugin.
-    set_property(TEST gui_tests APPEND PROPERTY ENVIRONMENT
-        "QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>"
-        "QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts")
-endif()
+# These wait for timers, so let CTest run them side by side.
+set(shards 4)
+math(EXPR last_shard "${shards} - 1")
+foreach(shard RANGE ${last_shard})
+    add_test(NAME gui_tests_${shard} COMMAND gui_tests)
+    set_tests_properties(gui_tests_${shard} PROPERTIES TIMEOUT 30
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;GTEST_TOTAL_SHARDS=${shards};GTEST_SHARD_INDEX=${shard}")
+    if(WIN32 AND TARGET Qt6::QOffscreenIntegrationPlugin)
+        # windeployqt copies only the normal platform plugin.
+        set_property(TEST gui_tests_${shard} APPEND PROPERTY ENVIRONMENT
+            "QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>"
+            "QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts")
+    endif()
+endforeach()
 
 add_test(NAME cli_version COMMAND qxe-cli --version)
 set_tests_properties(cli_version PROPERTIES TIMEOUT 30

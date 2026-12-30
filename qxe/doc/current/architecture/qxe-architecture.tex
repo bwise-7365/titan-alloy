@@ -1,0 +1,688 @@
+% ---------------------------------------------
+% Copyright Ben Paul Wise. All rights reserved.
+% ---------------------------------------------
+% Architecture of QXE. Build with pdfLaTeX, run twice, from this directory.
+% The figures are made from figures/*.tex by figures/make-figures.sh.
+
+% The prolog is shared: CPVI must be checked out beside titan-alloy.
+\input{../../../../../CPVI/shared-tex/prolog-article}
+
+\usepackage{array}
+
+\def\myversion{v01a}
+
+\geometry{tmargin=2.2cm,bmargin=2.2cm,headheight=15pt}
+\graphicspath{{figures/}{images/}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\key}[1]{\textsf{#1}}
+\emergencystretch=2em
+% Let figures share pages with text.
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.7}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.8}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{4}
+
+\lfoot{\color{myDarkRed}\bf{DRAFT \myversion}}
+\cfoot{{\thepage} of {\pageref*{LastPage}}}
+\rfoot{\copyright \  Ben P. Wise}
+
+\begin{document}
+
+\title{\color{myBlue1}The Architecture of QXE}
+\author{Ben Paul Wise}
+\date{\textbf{\textcolor{myDarkRed}{DRAFT \myversion}} \today   }
+\maketitle
+
+\begin{abstract}
+\noindent
+QXE is an XML editor written in C++20 with Qt~6, together with a command-line program that uses the
+same lower layers. This document is written for a C++ developer who is about to read, debug or change
+the source. It shows the program in use, describes the layers and the main types in each, follows an
+edit from the keyboard to the list of problems, and names the functions at which debugging can
+usefully begin. It is not a reference for each class, because the headers serve that purpose.
+\end{abstract}
+
+% avoid titlepage, because it resets the page counter to 1 as it ends, giving duplicate page numbers
+\clearpage
+
+\setcounter{tocdepth}{2}
+\tableofcontents
+\listoffigures
+\listoftables
+\clearpage
+
+\raggedright
+
+% =====================================================================
+\section{Purpose and Scope}
+\label{sec:purpose}
+
+A person who edits XML needs more than a text editor. The document must be well-formed, it must often
+obey a grammar written by someone else, and the names of its elements are hard to remember. QXE checks
+the document while it is being edited, lists the names that the grammar allows, and evaluates XPath
+expressions and XSLT stylesheets. The program is inspired by XML Copy Editor, but QXE is new code and
+contains none of its source.
+
+QXE validates against DTDs, XML Schemas and RELAX NG schemas. It supports XPath~1.0 and XSLT~1.0. It
+does not yet check spelling or style.
+
+Four requirements explain most of the design:
+
+\begin{enumerate}
+\item \textbf{The window must respond while a document is checked.} Validation of a large document can
+  take seconds. It is therefore done on another thread.
+\item \textbf{No text may be lost.} A file is replaced only after its new contents have been written
+  completely, and QXE refuses to save a character that the declared encoding cannot represent.
+\item \textbf{A document must not cause access to other places without permission.} An XML document can
+  name other files and network addresses. QXE never uses the network, and it reads the local files that
+  a document names only if the user has asked for it.
+\item \textbf{The rules must be testable without a window.} The code that decides what is valid, what
+  can be inserted, and where, does not depend on Qt.
+\end{enumerate}
+
+Table~\ref{tab:vocabulary} defines the terms used in the rest of this document. The source uses the same
+words.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}lp{12.6cm}@{}}
+\toprule
+Term & Meaning \\
+\midrule
+Source & A document in memory: its bytes and the path of its file, if it has one. \\
+Grammar & A DTD, an XML Schema or a RELAX NG schema. \\
+Declared grammar & A grammar that the document itself names, as opposed to one that the user chose. \\
+Diagnostic & One message about a document, with a severity, a file and a position. \\
+Access & What a document may read while it is processed. \\
+Vocabulary & The elements, attributes and entities that a grammar defines. \\
+Context & The place of a position within the document, i.e., the elements that are open there. \\
+Guide & The vocabularies that apply to one document, ready for use by the editor. \\
+Edit & The replacement of one range of the text, and the selection that follows it. \\
+Page & One tab of the window, with its file, its editor and its checks. \\
+\bottomrule
+\end{tabular}
+\caption{Terms used in this document and in the source.}
+\label{tab:vocabulary}
+\end{table}
+
+% =====================================================================
+\section{Basic Usage}
+\label{sec:usage}
+
+The design is easier to follow with the program in view, so we begin with a short tour. The
+\code{README.md} file gives further details.
+
+\subsection{The window}
+
+Figure~\ref{fig:main-window} shows the main window. Each file has a tab. Below the text are three panels
+that share one place: the problems, XPath and XSLT. The panels on the right list what can be inserted at
+the cursor. The status bar shows the result of the last check, the encoding of the file and the position
+of the cursor.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.86\textwidth]{main-window}
+\caption[The main window]{The main window. The document is being validated against an XML Schema, which
+requires a number in line~14. The line is underlined and marked in the margin, and the problem is listed
+below the text.}
+\label{fig:main-window}
+\end{figure}
+
+QXE checks that the document is well-formed shortly after each change. The command \textsf{Validate
+Against} in the XML menu adds a grammar for the current tab, and \textsf{Validate as Declared in the
+Document} uses the grammar that the document names. A double click on a problem moves the cursor to it.
+\key{F5} checks again and reads the grammars afresh.
+
+\subsection{Inserting and completing names}
+
+The three panels on the right follow the cursor. They list the elements that are allowed inside the
+current element, those that are allowed beside it, and the entities. \key{Ctrl+I},
+\key{Ctrl+Shift+I} and \key{Ctrl+E} move the keyboard to them. A new element receives its required
+attributes, and it encloses the selected text, if there is any.
+
+The same knowledge is used while the user types, as in Figure~\ref{fig:completion-list}. Names of
+elements are offered after \code{<}, attributes and their values within a tag, and entities after
+\code{\&}. \key{Ctrl+Space} requests the list. The character \code{>} at the end of a start tag also
+adds the end tag if it is missing. If no grammar is in use, the names come from the document itself.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{completion}
+\caption[A list of completions]{The values that the schema allows for the attribute \code{binding}. The
+name of the attribute was completed first, and the list of values followed. The empty value is reported
+as a problem until one of them has been chosen.}
+\label{fig:completion-list}
+\end{figure}
+
+\subsection{Finding and replacing}
+
+\key{Ctrl+F} opens the bar in Figure~\ref{fig:find}, and \key{Ctrl+H} opens it with a second field for
+the new text. The search text is either plain or a regular expression in Perl syntax. All matches are
+highlighted. \key{F3} and \key{Shift+F3} go to the next match and the previous one. A single
+undo reverses \textsf{Replace All}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{find-replace}
+\caption[The find bar]{The find bar with a regular expression. The new text refers to parts of the match
+as \code{\$1} and \code{\$2}.}
+\label{fig:find}
+\end{figure}
+
+\subsection{XPath and XSLT}
+
+\key{F9} opens the XPath panel, which lists the nodes that an expression selects
+(Figure~\ref{fig:tools}(a)). A name without a prefix in XPath~1.0 never refers to a default namespace.
+QXE therefore assigns the prefix \code{d} to the default namespace of the document, so that
+\code{//d:title} finds its titles. \key{F8} transforms the document with a stylesheet and opens the
+result in a tab of its own (Figure~\ref{fig:tools}(b)). The stylesheet is read from disk, and changes
+that have not been saved have no effect.
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[b]{0.49\textwidth}
+\centering
+\includegraphics[width=\textwidth]{xpath}\\[2pt]
+(a) Evaluating XPath
+\end{minipage}\hfill
+\begin{minipage}[b]{0.49\textwidth}
+\centering
+\includegraphics[width=\textwidth]{xslt}\\[2pt]
+(b) The result of a transform
+\end{minipage}
+\caption[The XPath and XSLT panels]{The panels for XPath and XSLT. In (b), the new tab holds the result,
+and the panel shows a message that the stylesheet produced.}
+\label{fig:tools}
+\end{figure}
+
+\subsection{Settings}
+
+\key{Ctrl+,} opens the settings in Figure~\ref{fig:settings}(a). The theme applies to the whole window,
+as Figure~\ref{fig:settings}(b) shows. The other settings apply to the editor.
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[b]{0.32\textwidth}
+\centering
+\includegraphics[width=\textwidth]{settings}\\[2pt]
+(a) The settings
+\end{minipage}\hfill
+\begin{minipage}[b]{0.62\textwidth}
+\centering
+\includegraphics[width=\textwidth]{dark}\\[2pt]
+(b) The dark theme
+\end{minipage}
+\caption[The settings and the dark theme]{The settings and the dark theme.}
+\label{fig:settings}
+\end{figure}
+
+\subsection{The command line}
+
+The program \code{qxe-cli} performs the same operations without a window. It is useful in scripts, and it
+is often the shortest way to reproduce a fault.
+
+\begin{quote}
+\small
+\begin{verbatim}
+qxe-cli validate --schema library.xsd library.xml
+qxe-cli format --in-place library.xml
+qxe-cli xpath "//book[year < 1980]/title" library.xml
+qxe-cli xslt --param before=1980 titles.xsl library.xml
+\end{verbatim}
+\end{quote}
+
+% =====================================================================
+\section{Layers}
+\label{sec:layers}
+
+The fourth requirement in Section~\ref{sec:purpose} determines the structure of the source. The code is
+divided into six layers, and each layer may use only those below it. Figure~\ref{fig:layers} shows them.
+Each layer is a directory in \code{src}, a CMake target and a namespace.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\textwidth]{layers}
+\caption[The layers and their main types]{The layers, the libraries that each one uses, and the main types
+and functions in each. An arrow points from a layer to a layer that it uses. A layer may also use any
+layer further below: \code{gui}, for example, calls \code{xml} and \code{text} directly.}
+\label{fig:layers}
+\end{figure}
+
+\begin{description}
+\item[\code{base}] defines how the other layers report results and problems, and how they read and write
+  files.
+\item[\code{xml}] contains everything that requires knowledge of XML: validation, formatting, XPath, XSLT,
+  encodings, and the rules for inserting and completing.
+\item[\code{text}] searches and replaces text without regard to XML. Hunspell is linked in
+  preparation for a spelling checker, but it is not used yet.
+\item[\code{app}] combines the lower layers into operations that a user would recognize, such as ``check
+  this document against these grammars''.
+\item[\code{cli}] and \textbf{\code{gui}} are the two programs. Neither contains rules about XML.
+\end{description}
+
+Two mechanisms enforce this structure. Each layer names the libraries that it needs in its own
+\code{CMakeLists.txt}. In addition, the test \code{layering} reads every \code{\#include} line. It fails
+if a layer includes a header of a higher layer, if a layer other than \code{gui} includes a Qt header, or
+if a public header of any layer exposes a type from one of the other libraries. The last rule makes it
+possible to replace a library by changing one layer only.
+
+Within a layer, the headers in \code{include/qxe} are public. Headers beside the \code{.cpp} files, such
+as \code{LibXml.hpp}, belong to that layer alone.
+
+% =====================================================================
+\section{The Layers in Detail}
+\label{sec:detail}
+
+This section describes the main types of each layer, from the lowest to the highest. In the figures,
+a box with a blue heading is a class, a box with a gray heading is a plain structure, and a box without
+a heading lists functions. A diamond marks the type that contains the other. The figures show only the
+members needed for this explanation.
+
+\subsection{\code{base}: results, problems and files}
+
+An operation in QXE can fail in two ways, and there is a type for each. If the operation as a whole
+cannot be performed, e.g., because a file does not exist, it returns a \code{Result} that holds an
+\code{Error} in place of the value. If the operation succeeds in finding faults in a document, it returns
+\code{Diagnostics}, which is a list of \code{Diagnostic} structures. A document with fifty faults is thus
+an ordinary result. Figure~\ref{fig:base-types} shows these types.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.84\textwidth]{base-types}
+\caption[Types of the \code{base} layer]{The main types and functions of the \code{base} layer.}
+\label{fig:base-types}
+\end{figure}
+
+Exceptions are reserved for conditions that the caller cannot handle, such as a lack of memory. All text
+in the program is UTF-8. On Windows, paths must be converted with \code{pathFromUtf8} and
+\code{toUtf8}. A path that is constructed directly from a \code{std::string} would be interpreted in the
+code page of the system and would fail for some names.
+
+\subsection{\code{xml}: processing a document}
+
+The public functions of this layer have a common form. Each receives a \code{Source} and an
+\code{Access}, and returns diagnostics or a result. No parsed tree is kept between two calls. This
+costs some time, but it removes the question of whether a stored tree still agrees with the text.
+
+Each function creates two objects, shown in Figure~\ref{fig:xml-processing}. The \code{Collector}
+receives the messages of the libraries and converts them to diagnostics. The \code{Loader} decides about
+every file that a library asks for on behalf of the document. It applies the catalog first, refuses every
+address that is not a local file, and then reads the file. The setting \code{Access::external} determines
+whether the references of the document itself are followed. Grammars and stylesheets that the user has
+chosen may always load their own local parts.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.86\textwidth]{xml-processing}
+\caption[Processing a document]{Processing a document in the \code{xml} layer. The classes \code{Loader}
+and \code{Collector} are private to the layer. Every request for a file passes through the loader.}
+\label{fig:xml-processing}
+\end{figure}
+
+Table~\ref{tab:libraries} shows which library performs each operation. A question about the behavior of
+one operation leads first to the file in the last column.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+Operation & Library & File in \code{src/xml/src} \\
+\midrule
+Well-formedness, DTD, RELAX NG & libxml2 & \code{Validate.cpp} \\
+XML Schema & Xerces-C & \code{ValidateSchema.cpp} \\
+XPath & libxml2 & \code{XPath.cpp} \\
+XSLT & libxslt & \code{Transform.cpp} \\
+Formatting & none & \code{Format.cpp} \\
+Loading, messages & libxml2 & \code{LibXml.cpp} \\
+Encodings & none; system functions & \code{Encoding.cpp}, \code{Codepage.cpp} \\
+\bottomrule
+\end{tabular}
+\caption{The library behind each operation.}
+\label{tab:libraries}
+\end{table}
+
+Two details can surprise a developer who is new to this layer. First, libxslt keeps some of its state in
+global variables, so \code{transform} holds a lock, and only one transform runs at a time. Second,
+\code{format} does not write a parsed tree back to text, since that would change quotation marks,
+character references and empty tags. It changes only the white space between elements.
+
+\subsection{\code{xml}: help with editing}
+
+A text that is being typed is seldom well-formed, and a parser that rejects it cannot tell where the
+cursor is. The functions that help with editing therefore use a small tokenizer, \code{Splitter}, which
+divides any text into tags and content and chooses the most likely reading of incomplete markup.
+Figure~\ref{fig:xml-editing} shows the types.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.86\textwidth]{xml-editing}
+\caption[Help with editing]{Types and functions that help with editing. The upper row describes what the
+grammar allows. The middle row determines what applies at the cursor. The lower row computes the change.}
+\label{fig:xml-editing}
+\end{figure}
+
+A \code{Vocabulary} has the same form for every kind of grammar. The functions that suggest names do not
+need to know from which kind it was read. The function \code{contextAt} finds the elements that are open at a
+position, and the namespace prefixes that are in effect there.
+
+A vocabulary records which elements may appear within an element, but it does not record their order. The
+lists therefore contain everything that is allowed somewhere in the current element. The check that
+follows reports an element in the wrong place.
+
+The functions \code{insertChild}, \code{insertSibling} and \code{closeTag} return an \code{Edit} and do
+not change anything themselves. A test can thus compare the text before and after without a window.
+
+\subsection{\code{text}: finding and replacing}
+
+The class \code{Search} holds a compiled pattern, and Figure~\ref{fig:text-types} shows its use. Plain
+text is converted to a regular expression, so both kinds of search follow the same path. The method
+\code{replace} returns one \code{Replacement} for the whole text, and the editor can apply it as a single
+step for undo.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.84\textwidth]{text-types}
+\caption[Types of the \code{text} layer]{The types of the \code{text} layer.}
+\label{fig:text-types}
+\end{figure}
+
+Some regular expressions need a time that grows exponentially with the length of the text. The search
+runs on the thread of the window, so it must end soon. The function \code{Search::Code::scan} therefore
+limits the number of steps for each match and the total time, and it looks at the clock after every 1,024
+positions. A pattern that exceeds a limit is reported as too slow.
+
+\subsection{\code{app}: operations for both programs}
+
+This layer has two central functions, shown in Figure~\ref{fig:app-types}. The function \code{check}
+first tests that the document is well-formed, and then validates it against each grammar in turn. The
+function \code{guide} reads the same grammars to learn which names they define. Reading a large schema
+takes time, so \code{guide} receives the previous result and returns it unchanged if the grammars, their
+modification times and the beginning of the document are the same. If no grammar is in use, the names are
+collected from the text again at every check.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.84\textwidth]{app-types}
+\caption[Types of the \code{app} layer]{The main types and functions of the \code{app} layer.}
+\label{fig:app-types}
+\end{figure}
+
+The structure \code{TextFile} combines the text of a file with its encoding and the time at which it was
+last read or written. Section~\ref{sec:text} describes its use.
+
+\subsection{\code{cli}: the command-line program}
+
+Each command is one function in \code{Commands.cpp}, which declares its options and defines what happens
+when the command is given. Figure~\ref{fig:cli-flow} shows one run.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.74\textwidth]{cli-flow}
+\caption[One run of the command-line program]{One run of the command-line program. The exit code is 0 for
+success, 1 for a problem in the document, and 2 for an incorrect option or an unusable file.}
+\label{fig:cli-flow}
+\end{figure}
+
+Most of the remaining code concerns Windows. The function \code{arguments} reads the original command line
+in Unicode, because \code{argv} has already lost some characters when \code{main} begins. The class
+\code{ConsoleSetup} sets the console to UTF-8 and restores it at the end.
+
+\subsection{\code{gui}: the window}
+
+Figure~\ref{fig:gui-classes} shows the classes of the window. \code{MainWindow} contains the menus, the
+tabs and the panels. Each tab is a \code{DocumentPage}, which joins a file, an editor and the checks in the
+background. Menu commands act on the page that is in front when they are chosen.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.84\textwidth]{gui-classes}
+\caption[Classes of the window]{The main classes of the window. The tests replace \code{Dialogs} with a
+class that supplies prepared answers.}
+\label{fig:gui-classes}
+\end{figure}
+
+Two classes separate the window from matters that would otherwise make it hard to change or to test:
+
+\begin{description}
+\item[\code{EditorWidget}] is the only class that uses QScintilla. Its text is UTF-8, and its positions are
+  byte offsets, as in the lower layers.
+\item[\code{Dialogs}] asks every question that the window has for the user, e.g., which file to open or
+  whether to save changes. A test overrides its methods and therefore never waits for a person.
+\end{description}
+
+When the user selects another tab, \code{MainWindow::showPage} tells the find bar and the panels for XPath
+and XSLT which page is in front.
+
+% =====================================================================
+\section{From an Edit to the List of Problems}
+\label{sec:check}
+
+The most frequent operation of the program is the check that follows an edit. It involves most of the
+layers and both threads, so it is a suitable path to follow on a first visit to the source.
+Figure~\ref{fig:edit-to-problems} shows it.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\textwidth]{edit-to-problems}
+\caption[From an edit to the list of problems]{From an edit to the list of problems. Time runs downward.}
+\label{fig:edit-to-problems}
+\end{figure}
+
+A check does not begin at once, because the text would be checked after every key. A timer in
+\code{DocumentPage} starts again at each change and expires when 400 milliseconds have passed without
+another.
+
+The worker thread never touches the window. The template \code{inBackground} gives the worker its own copy
+of the text and the options, and \code{QFutureWatcher} delivers the result to the thread of the window.
+The program therefore needs almost no locks, and a page can be closed while its check is still running.
+
+Two different problems remain, as the user may change the text again before the result arrives. The first is
+to stop work that is no longer wanted. The page has a \code{std::stop\_source}, and \code{check} requests a
+stop before it starts another check. The worker looks at the matching token between two grammars. A
+library that is already validating cannot be interrupted, so an old check may continue for some time.
+
+The second problem is to recognize a result that is no longer wanted. When a new check starts, the watcher
+receives the new future and ignores the old one. If the text has changed but the new check has not
+started yet, the timer is active, and \code{showResult} discards the result. The line numbers in such a
+result could be wrong.
+
+The panels for XPath and XSLT use \code{inBackground} in the same way.
+
+% =====================================================================
+\section{Completing a Name}
+\label{sec:completion}
+
+Completion runs entirely on the thread of the window, because its answer is needed before the next key.
+Figure~\ref{fig:completion} shows the steps.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\textwidth]{completion-flow}
+\caption[From a typed character to the inserted text]{From a typed character to the inserted text. The
+guide was prepared by the last check in the background.}
+\label{fig:completion}
+\end{figure}
+
+The function \code{complete} determines from the text before the cursor whether the user is typing the
+name of an element, an attribute, a value or an entity. It returns the choices and the position at which the
+word begins. While the list is open, QScintilla narrows it as the user types.
+
+When the user chooses a word, \code{whenTaken} calls \code{complete} once more, because the word before the
+cursor may have grown in the meantime. It then applies the choice as one edit. If the choice leaves the
+cursor between two quotation marks, a list of values follows. This second list must wait until QScintilla
+has finished with the first. For this reason the call is placed in the event queue and not made
+directly.
+
+The guide is the result of the last completed check. After a new grammar has been chosen, its names
+become available when the next check has ended.
+
+% =====================================================================
+\section{Text, Encodings and Files}
+\label{sec:text}
+
+An XML file can be stored in one of many encodings, which it normally declares in its first line. In memory,
+QXE uses UTF-8 without exception. The function \code{openText} converts the bytes and remembers the encoding,
+and \code{saveText} converts them back.
+
+The declaration in the text describes the file on disk and not the text in memory. A \code{Source} that
+comes from the editor therefore has \code{utf8} set to true, which instructs the parsers to ignore the
+declaration. If this flag were forgotten, a document that declares ISO-8859-1 would be reported with
+damaged characters, although the file is correct.
+
+A save can fail because the user has typed a character that the declared encoding lacks. QXE then
+reports the character and leaves both the file and the text unchanged. In every case, \code{writeFile}
+writes to a temporary file first and replaces the old file at the end, so an interrupted save does not
+damage it. Before a save, \code{changedOnDisk} compares the time of the file with the recorded time, and the
+window asks before it overwrites a change made by another program.
+
+Positions have two forms. The functions that edit or search use byte offsets into the UTF-8 text.
+Diagnostics use lines and columns that begin at 1, with 0 for ``unknown''. Some columns are not available,
+because libxml2 reports a column only for errors of the parser itself.
+
+% =====================================================================
+\section{Debugging}
+\label{sec:debugging}
+
+\subsection{Building and running}
+
+In CLion, the directory \code{qxe} is opened as a CMake project. The bundled MinGW compiler and any Qt~6
+from version 6.8 are sufficient. The first configuration downloads and compiles the other libraries, so it
+takes several minutes. Two targets can be run: \code{qxe} is the editor and \code{qxe-cli} the
+command-line program. Files named as program arguments are opened in tabs. The other libraries are
+compiled from source in the same build, so in a Debug build the debugger can also step into them. Qt itself is the
+exception.
+
+\subsection{Where to begin}
+
+Table~\ref{tab:breakpoints} lists common symptoms and a function at which a first breakpoint is useful. A
+breakpoint in \code{app::check} is reached on a worker thread, and the call stack there does not show which
+edit caused it. The cause is found in \code{DocumentPage::check}.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}>{\raggedright}p{6.6cm}>{\raggedright\arraybackslash}p{8.6cm}@{}}
+\toprule
+Symptom & First breakpoint \\
+\midrule
+A problem is missing or incorrect & \code{app::check}, then the function for that kind of grammar in
+  \code{xml} \\
+A message names the wrong file or line & \code{xml::Collector::add} \\
+A DTD, schema part or entity is not found & \code{xml::Loader::load} \\
+The list of problems is out of date & \code{DocumentPage::showResult} \\
+The panels on the right are empty or wrong & \code{MainWindow::showSuggestions}, then
+  \code{xml::contextAt} \\
+No names come from the grammar & \code{app::guide} \\
+A completion is missing or wrong & \code{DocumentPage::whenTyped}, then \code{xml::complete} \\
+An end tag appears where it should not & \code{xml::closeTag} \\
+An element is inserted in the wrong place & \code{MainWindow::insert}, then \code{xml::insertChild} \\
+A search finds too much or too little & \code{text::Search::compile} \\
+Characters are damaged by opening or saving & \code{xml::decode}, \code{xml::encode} \\
+A transform fails without a clear message & \code{xml::transform} \\
+A setting is not kept & \code{Settings::preferences} \\
+\bottomrule
+\end{tabular}
+\caption{Symptoms and suggested breakpoints.}
+\label{tab:breakpoints}
+\end{table}
+
+Many faults can be reproduced without the window. If \code{qxe-cli validate} shows the same incorrect
+message, the cause is in \code{app} or a lower layer, and the debugger has only one thread to follow. If it does
+not, the cause is probably in \code{gui}, or in the difference between a file on disk and a text in memory
+that Section~\ref{sec:text} describes.
+
+\subsection{Tests}
+
+Table~\ref{tab:tests} lists the test programs. A test program can be started in the debugger, and the option
+\code{-{}-gtest\_filter} selects a single test. A fault in the lower layers is usually best repaired by
+first adding a test that shows it, since most of these tests consist of one line of XML and the expected
+answer.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}lp{10.8cm}@{}}
+\toprule
+Program or test & Subject \\
+\midrule
+\code{base\_tests} & Files, paths and the text form of diagnostics \\
+\code{validate\_tests} & All kinds of validation, catalogs, and refusal of the network \\
+\code{process\_tests} & Formatting, XPath and XSLT \\
+\code{insert\_tests} & Vocabularies, context, insertion and the guide \\
+\code{complete\_tests} & Completion and end tags \\
+\code{search\_tests} & Finding, replacing and slow patterns \\
+\code{app\_tests} & Text files, encodings and version information \\
+\code{gui\_tests} & The window, with prepared answers in place of dialogs \\
+\code{dependency\_tests} & Whether each library works in this build \\
+\code{cli\_version}, \code{cli\_commands} & The command-line program as a whole \\
+\code{layering} & The rules of Section~\ref{sec:layers} \\
+\bottomrule
+\end{tabular}
+\caption{The tests.}
+\label{tab:tests}
+\end{table}
+
+CTest runs \code{gui\_tests} with the environment variable \code{QT\_QPA\_PLATFORM} set to
+\code{offscreen}. The program then draws to memory and shows no window. On Windows, CTest also sets the path
+of the plug-in that this requires. Without these variables, the same program shows real windows, which can
+help to explain a failure. The tests keep their settings in a temporary directory and never read those of the user.
+
+% =====================================================================
+\section{Common Changes}
+\label{sec:changes}
+
+The following list names the places that a typical change affects.
+
+\begin{description}
+\item[A menu command.] The command is added in \code{MainWindow::createMenus}. A command that changes the text
+  calculates an \code{Edit} in \code{xml} or \code{text} and passes it to \code{EditorWidget::apply}, so that
+  one undo reverses it.
+\item[A setting.] The value is added to \code{Preferences}, read and written in \code{Settings.cpp}, and shown in
+  \code{SettingsDialog.cpp}. It takes effect in \code{setPreferences} of the page or the editor.
+\item[A kind of check.] The function is added to \code{xml} or \code{text}, and it returns \code{Diagnostics}.
+  A call in \code{app::check} then makes it available to both programs.
+\item[A kind of grammar.] In addition to the check, a function that returns a \code{Vocabulary} is needed. The
+  suggestions then work without further changes.
+\item[A library.] Its source archive and checksum are added to \code{cmake/Dependencies.cmake}. Its headers are
+  included only in the \code{.cpp} files or private headers of one layer. Its license is added to
+  \code{NOTICE}.
+\end{description}
+
+% =====================================================================
+\section{Limits}
+\label{sec:limits}
+
+Table~\ref{tab:limits} lists the fixed limits. They keep the window responsive and the lists readable.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}lp{10.6cm}@{}}
+\toprule
+Subject & Limit \\
+\midrule
+Document & 2 GB for each operation that uses libxml2 \\
+Problems & The first 1,000 are marked in the text; all are listed \\
+Matches of a search & 10,000 near the cursor are highlighted; all are counted \\
+Time of a search & 2 seconds, or 1,000,000 steps for one match \\
+XPath results & The first 1,000 are listed, with at most 300 bytes of text for each \\
+Recent files & 10 \\
+\bottomrule
+\end{tabular}
+\caption{Fixed limits.}
+\label{tab:limits}
+\end{table}
+
+Other limitations are of a different sort:
+
+\begin{itemize}
+\item QXE is intended for Windows and Linux, but it has been built and tested only on Windows.
+\item Qt~6.8 is the oldest version that the build accepts. Only version 6.12.1 has been tested.
+\item XSLT can write UTF-8, UTF-16, ASCII, ISO-8859 and windows-1252, but no other encodings.
+\item A result in HTML or plain text cannot record its encoding in an XML declaration. The editor saves such a
+  result as UTF-8 and shows a warning if the stylesheet requested another encoding. The command-line program
+  writes the requested encoding.
+\item A transform reads the stylesheet from disk, even if the same file has unsaved changes in another tab.
+  In that case, the window shows a message after the transform.
+\end{itemize}
+
+\end{document}

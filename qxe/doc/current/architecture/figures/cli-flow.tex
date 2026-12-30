@@ -1,0 +1,20 @@
+% One run of the command-line program.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}[s/.style={box, text width=36mm, minimum height=15mm}]
+\node[s] (args) at (0,0) {\op{arguments}\\ \remark{as UTF-8}};
+\node[s] (cmd) at (5.0,0) {\textbf{One command}\\ \op{addValidate, ...}};
+\node[s] (input) at (5.0,-2.9) {\op{openInput}\\ \remark{file or standard input}};
+\node[s] (lower) at (10.0,0) {\op{app::check}, \op{xml::format}, \op{...}};
+\node[s] (out) at (10.0,-2.9) {Text or JSON\\ \remark{standard output or file}};
+\node[green box, text width=36mm, minimum height=15mm] (exit) at (0,-2.9) {\op{ExitCode}\\ \op{Ok}, \op{Problems}, \op{Failure}};
+\draw[uses] (args) -- (cmd);
+\draw[uses] (cmd) -- (lower);
+\draw[uses] (cmd) -- (input);
+\draw[uses] (cmd.south east) -- (out.north west);
+\draw[uses] (cmd.south west) -- (exit.north east);
+\end{tikzpicture}
+\end{document}

@@ -1,0 +1,24 @@
+% From an edit to the list of problems. Time runs downward.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}[s/.style={box, text width=50mm}, w/.style={green box, text width=50mm}]
+\node[font=\bfseries\footnotesize, myDarkBlue1] at (0,1.1) {Thread of the window};
+\node[font=\bfseries\footnotesize, setGreen] at (8.0,1.1) {Worker thread};
+\node[s] (edit) at (0,0) {The text changes\\ \op{EditorWidget::textChanged}};
+\node[s] (wait) at (0,-1.9) {Wait until 400 ms pass without another change};
+\node[s] (check) at (0,-3.8) {\op{DocumentPage::check}\\ \remark{stops the earlier check; copies the text}};
+\node[w] (run) at (8.0,-3.8) {\op{app::check}\\ \remark{well-formed, then each grammar}};
+\node[w] (guide) at (8.0,-5.7) {\op{app::guide}\\ \remark{names to suggest}};
+\node[s] (show) at (0,-5.7) {\op{DocumentPage::showResult}};
+\node[s] (list) at (0,-7.6) {\op{MainWindow::showCheck}\\ \remark{list, underlines, suggestions}};
+\draw[uses] (edit) -- (wait);
+\draw[uses] (wait) -- (check);
+\draw[uses] (check) -- node[lab, above=1pt, fill=none]{\op{inBackground}} (run);
+\draw[uses] (run) -- (guide);
+\draw[uses] (guide) -- node[lab, above=1pt, fill=none]{\op{QFutureWatcher}} (show);
+\draw[uses] (show) -- (list);
+\end{tikzpicture}
+\end{document}

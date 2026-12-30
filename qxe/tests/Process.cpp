@@ -28,7 +28,7 @@ std::string all(const base::Diagnostics& diagnostics) {
 }
 
 TEST(Format, IndentsElementsAndIsStable) {
-    const std::string pretty = "<a>\n  <b x=\"1\"/>\n  <!--c-->\n  <d>\n    <e>text</e>\n  </d>\n</a>\n";
+    const std::string pretty = "<a>\n  <b x='1'/>\n  <!--c-->\n  <d>\n    <e>text</e>\n  </d>\n</a>\n";
     EXPECT_EQ(formatted("<a><b x='1'/><!--c--><d>\n\n<e>text</e></d></a>"), pretty);
     EXPECT_EQ(formatted(pretty), pretty);
 }
@@ -44,6 +44,11 @@ TEST(Format, LeavesContentAlone) {
              "<a>\xc3\xa9\xe4\xb8\xad</a>\n",
              "<?xml version='1.0'?>\n<?p i?>\n<!--c-->\n<a>\xc3\xa9</a>\n",
              "\xef\xbb\xbf<a/>\n",
+             "<a x='1' y = \"it's > &#10;\">\n  <b></b>\n  <c>&#160;&#x2014;&amp;</c>\n</a >\n",
+             "<!DOCTYPE a [\n<!-- don't -->\n<?p '?>\n<!ENTITY e '>]'>\n<!ELEMENT a ANY>\n]>\n<a/>\n",
+             "<a>\n  <b y=' xml:space=' xml:space='preserve'> <c/></b>\n</a>\n",
+             "<a>\n  <!-- <b> -->\n  <?p <c>?>\n</a>\n",
+             "<?xml version='1.0' encoding='windows-1251'?>\n<a>\xcf</a>\n",
              "\xef\xbb\xbf<?xml version=\"1.0\"?>\n<a/>\n",
              "<?xml-stylesheet href=\"a.xsl\"?>\n<a/>\n",
              "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\" "

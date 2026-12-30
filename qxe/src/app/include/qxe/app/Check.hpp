@@ -3,6 +3,7 @@
 #include <qxe/base/Diagnostic.hpp>
 #include <qxe/xml/Source.hpp>
 #include <optional>
+#include <stop_token>
 #include <vector>
 
 namespace qxe::app {
@@ -18,8 +19,9 @@ struct CheckOptions {
     xml::Access access;
 };
 
-// Checks that the document is well-formed, then against each grammar.
-base::Diagnostics check(const xml::Source& source, const CheckOptions& options);
+// Checks that the document is well-formed, then against each grammar. A stop
+// request takes effect between those steps and leaves the result incomplete.
+base::Diagnostics check(const xml::Source& source, const CheckOptions& options, const std::stop_token& stop = {});
 
 base::Result<xml::Source> open(const base::Path& path);
 } // namespace qxe::app

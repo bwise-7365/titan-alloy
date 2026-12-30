@@ -10,6 +10,8 @@ namespace qxe::xml {
 struct Transformed {
     // In the encoding that xsl:output asks for. Absent if the transform failed.
     std::optional<std::string> output;
+    // Its name, or empty if the stylesheet leaves it to the default, UTF-8.
+    std::string encoding;
     // Errors, or xsl:message text from a transform that worked.
     base::Diagnostics diagnostics;
 };

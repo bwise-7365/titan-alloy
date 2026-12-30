@@ -121,6 +121,8 @@ Transformed transform(const Source& source, const base::Path& stylesheet, const 
     Job current{documents, stylesheets, {}};
     const JobScope scope(current);
 
+    std::string encoding;
+
     auto finish = [&](std::optional<std::string> output) {
         std::istringstream lines(current.messages);
 
@@ -134,7 +136,7 @@ Transformed transform(const Source& source, const base::Path& stylesheet, const 
             collector.add(base::Severity::Error, "The transform failed", fileUri(stylesheet));
         }
 
-        return Transformed{std::move(output), std::move(collector.diagnostics)};
+        return Transformed{std::move(output), encoding, std::move(collector.diagnostics)};
     };
 
     const auto doc = parse(source, documents, parseOptions);
@@ -169,6 +171,7 @@ Transformed transform(const Source& source, const base::Path& stylesheet, const 
         return finish({});
     }
 
+    encoding = toStd(compiled->encoding);
     const auto security = restrictions();
     const TransformPtr context(xsltNewTransformContext(compiled.get(), doc.get()));
 

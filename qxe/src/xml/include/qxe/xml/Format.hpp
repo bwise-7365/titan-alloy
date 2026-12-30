@@ -4,8 +4,8 @@
 #include <string>
 
 namespace qxe::xml {
-// Re-indents the document. Only white space between elements changes: text,
-// mixed content and xml:space="preserve" are left alone. The encoding is kept,
-// and so are CRLF line ends, except in UTF-16.
+// Re-indents the document by changing white space between elements and nothing
+// else, down to quotes, character references, encoding and line ends. Elements
+// with text in them and those with xml:space="preserve" stay as they are.
 base::Result<std::string> format(const Source& source, const std::string& indent = "  ");
 } // namespace qxe::xml

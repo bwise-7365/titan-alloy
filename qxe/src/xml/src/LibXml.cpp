@@ -1,13 +1,19 @@
 #include "LibXml.hpp"
 #include "Uri.hpp"
 #include <qxe/xml/Catalog.hpp>
+#include <qxe/xml/Encoding.hpp>
+#include <libxml/relaxng.h>
 #include <limits>
 #include <mutex>
 
 namespace qxe::xml {
 void initialize() {
     static std::once_flag once;
-    std::call_once(once, xmlInitParser);
+    std::call_once(once, [] {
+        xmlInitParser();
+        // Otherwise done on first use, which two threads might reach at once.
+        xmlRelaxNGInitTypes();
+    });
 }
 
 std::string displayName(const Source& source) {
@@ -112,7 +118,7 @@ ParserPtr makeParser(Loader& loader) {
 }
 
 DocPtr parse(xmlParserCtxt* parser, const Loader& loader, const std::string& bytes, const std::string& uri,
-             int options) {
+             int options, bool utf8) {
     options |= XML_PARSE_NONET | XML_PARSE_NO_SYS_CATALOG | XML_PARSE_BIG_LINES;
     options |= loader.access().external ? XML_PARSE_DTDLOAD : XML_PARSE_NO_XXE;
 
@@ -121,18 +127,44 @@ DocPtr parse(xmlParserCtxt* parser, const Loader& loader, const std::string& byt
         return {};
     }
 
-    return DocPtr(xmlCtxtReadMemory(parser, bytes.data(), int(bytes.size()), uri.c_str(), nullptr, options));
+    const auto foreign = utf8 ? std::nullopt : decodeForeign(bytes);
+    const auto& text = foreign ? *foreign : bytes;
+    const auto* encoding = (utf8 || foreign) ? "UTF-8" : nullptr;
+    return DocPtr(xmlCtxtReadMemory(parser, text.data(), int(text.size()), uri.c_str(), encoding, options));
 }
 
 DocPtr parse(const Source& source, Loader& loader, int options) {
     const auto parser = makeParser(loader);
-    auto doc = parse(parser.get(), loader, source.bytes, baseUri(source), options);
+    auto doc = parse(parser.get(), loader, source.bytes, baseUri(source), options, source.utf8);
 
     if (!doc && !base::hasErrors(loader.collector().diagnostics)) {
         loader.collector().add(base::Severity::Error, "The document cannot be parsed");
     }
 
     return doc;
+}
+
+DtdPtr parseDtd(const base::Path& path, const Access& access, Collector& collector) {
+    const auto bytes = base::readFile(path);
+
+    if (!bytes) {
+        collector.add(base::Severity::Error, bytes.error());
+        return {};
+    }
+
+    Loader loader({true, access.catalog}, collector);
+    const auto parser = makeParser(loader);
+    xmlCtxtSetOptions(parser.get(), XML_PARSE_NONET | XML_PARSE_NO_SYS_CATALOG | XML_PARSE_DTDLOAD);
+    const auto uri = fileUri(path);
+    auto* input =
+        xmlNewInputFromMemory(uri.c_str(), bytes->data(), bytes->size(), static_cast<xmlParserInputFlags>(0));
+    DtdPtr dtd(xmlCtxtParseDtd(parser.get(), input, nullptr, toXml(uri)));
+
+    if (!dtd && !base::hasErrors(collector.diagnostics)) {
+        collector.add(base::Severity::Error, "The DTD cannot be parsed");
+    }
+
+    return dtd;
 }
 
 std::string firstError(const base::Diagnostics& diagnostics) {

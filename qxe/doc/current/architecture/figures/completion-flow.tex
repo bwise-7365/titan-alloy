@@ -1,0 +1,25 @@
+% From a typed character to the inserted text.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}[s/.style={box, text width=48mm}]
+\node[s] (typed) at (0,0) {The user types a character\\ \op{EditorWidget::typed}};
+\node[s] (when) at (0,-2.0) {\op{DocumentPage::whenTyped}};
+\node[s] (close) at (7.4,-2.0) {\op{xml::closeTag}\\ \remark{adds or passes the end tag}};
+\node[s] (complete) at (0,-4.0) {\op{xml::complete}\\ \remark{choices for this position}};
+\node[data, text width=48mm] (guide) at (7.4,-4.0) {\textbf{Guide}\nodepart{two}\remark{from the last check}};
+\node[s] (offer) at (0,-6.0) {\op{EditorWidget::offer}\\ \remark{shows the list}};
+\node[s] (taken) at (0,-8.0) {\op{DocumentPage::whenTaken}\\ \remark{asks} \op{complete} \remark{again}};
+\node[green box, text width=48mm] (apply) at (7.4,-8.0) {\op{EditorWidget::apply}\\ \remark{one step for undo}};
+\draw[uses] (typed) -- (when);
+\draw[uses] (when) -- node[lab, above=1pt, fill=none]{\op{>} or \op{/}} (close);
+\draw[uses] (when) -- node[lab, right=1pt, fill=none]{\op{<}, \op{\&}, a quotation mark, or a blank in a tag} (complete);
+\draw[uses] (complete) -- (guide);
+\draw[uses] (complete) -- (offer);
+\draw[uses] (offer) -- node[lab, right=1pt, fill=none]{the user chooses} (taken);
+\draw[uses] (taken) -- (apply);
+\draw[uses] (close.east) -- ++(0.6,0) |- (apply.east);
+\end{tikzpicture}
+\end{document}

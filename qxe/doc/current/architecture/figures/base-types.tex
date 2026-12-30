@@ -1,0 +1,19 @@
+% The types of the base layer.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}
+\node[cls] (result) at (0,0) {\textbf{Result}\op{<T>}\nodepart{two}\op{operator bool()}\\ \op{operator*()}\\ \op{error()}};
+\node[data] (error) at (5.8,0) {\textbf{Error}\nodepart{two}\op{message}};
+\node[box, text width=42mm] (files) at (0,-3.2) {\op{readFile(path)}\\ \remark{the whole file}};
+\node[box, text width=42mm] (write) at (5.8,-3.2) {\op{writeFile(path, bytes)}\\ \remark{replaces the file at the end}};
+\node[data] (diag) at (11.6,0) {\textbf{Diagnostic}\nodepart{two}\op{severity}\\ \op{message}, \op{file}\\ \op{position}};
+\node[data] (pos) at (11.6,-3.2) {\textbf{Position}\nodepart{two}\op{line}, \op{column}\\ \remark{from 1; 0 if unknown}};
+\draw[owns] (result) -- node[lab, above=1pt, fill=none]{a T or} (error);
+\draw[uses] (files) -- node[lab, right=1pt, fill=none]{returns} (result);
+\draw[uses] (write) -- node[lab, right=1pt, fill=none]{returns, if it fails} (error);
+\draw[owns] (diag) -- (pos);
+\end{tikzpicture}
+\end{document}

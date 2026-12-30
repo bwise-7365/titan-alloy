@@ -1,0 +1,23 @@
+% The types and functions of the app layer.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}
+\node[data] (options) at (0,0) {\textbf{CheckOptions}\nodepart{two}\op{grammars}\\ \op{declared}, \op{access}};
+\node[box, text width=42mm] (check) at (6.0,1.3) {\op{check(source, options, stop)}};
+\node[box, text width=42mm] (guide) at (6.0,-1.3) {\op{guide(source, options, previous, stop)}};
+\node[data] (diag) at (12.0,1.3) {\textbf{Diagnostics}\nodepart{two}\remark{the list of problems}};
+\node[data] (g) at (12.0,-1.3) {\textbf{Guide}\nodepart{two}\op{grammars}, \op{entities}\\ \op{key}: \remark{when to reuse it}};
+\node[box, text width=42mm] (open) at (0,-4.4) {\op{openText}\\ \op{openMislabelled}, \op{textOf}};
+\node[data] (file) at (6.0,-4.4) {\textbf{TextFile}\nodepart{two}\op{path}, \op{text}\\ \op{encoding}, \op{time}};
+\node[box, text width=42mm] (save) at (12.0,-4.4) {\op{saveText}\\ \op{changedOnDisk}};
+\draw[uses] (options.north east) -- (check.west);
+\draw[uses] (options.south east) -- (guide.west);
+\draw[uses] (check) -- (diag);
+\draw[uses] (guide) -- (g);
+\draw[uses] (open) -- node[lab, above=1pt, fill=none]{return} (file);
+\draw[uses] (save) -- node[lab, above=1pt, fill=none]{use} (file);
+\end{tikzpicture}
+\end{document}

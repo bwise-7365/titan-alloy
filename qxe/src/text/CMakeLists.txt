@@ -1,4 +1,4 @@
-add_library(qxe_text STATIC src/Backends.cpp)
+add_library(qxe_text STATIC src/Backends.cpp src/Search.cpp)
 target_include_directories(qxe_text PUBLIC include)
 target_link_libraries(qxe_text PUBLIC qxe_base PRIVATE pcre2-8 hunspell)
 target_compile_definitions(qxe_text PRIVATE PCRE2_CODE_UNIT_WIDTH=8)

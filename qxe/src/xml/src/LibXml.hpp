@@ -90,10 +90,14 @@ ParserPtr makeParser(Loader& loader);
 
 // Adds the loading and safety options that the loader's access calls for.
 DocPtr parse(xmlParserCtxt* parser, const Loader& loader, const std::string& bytes, const std::string& uri,
-             int options = 0);
+             int options = 0, bool utf8 = false);
 
 // Null if the document is not well-formed. The collector then says why.
 DocPtr parse(const Source& source, Loader& loader, int options = 0);
+
+// Null if it cannot be read. The user chose this DTD, so it may load its own
+// modules.
+DtdPtr parseDtd(const base::Path& path, const Access& access, Collector& collector);
 
 std::string firstError(const base::Diagnostics& diagnostics);
 } // namespace qxe::xml

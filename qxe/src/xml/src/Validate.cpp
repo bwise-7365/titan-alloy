@@ -36,27 +36,13 @@ base::Diagnostics validateDtd(const Source& source, const base::Path& dtd, const
         return std::move(collector.diagnostics);
     }
 
-    const auto bytes = base::readFile(dtd);
-
-    if (!bytes) {
-        collector.add(base::Severity::Error, bytes.error());
-        return std::move(collector.diagnostics);
-    }
-
-    // The user chose this DTD, so it may load its own modules.
-    Loader dtdLoader({true, access.catalog}, collector);
-    const auto parser = makeParser(dtdLoader);
-    xmlCtxtSetOptions(parser.get(), XML_PARSE_NONET | XML_PARSE_NO_SYS_CATALOG | XML_PARSE_DTDLOAD);
-    const auto uri = fileUri(dtd);
-    auto* input =
-        xmlNewInputFromMemory(uri.c_str(), bytes->data(), bytes->size(), static_cast<xmlParserInputFlags>(0));
-    const DtdPtr parsed(xmlCtxtParseDtd(parser.get(), input, nullptr, toXml(uri)));
+    const auto parsed = parseDtd(dtd, access, collector);
 
     if (!parsed) {
-        ensureError(collector, false, "The DTD cannot be parsed");
         return std::move(collector.diagnostics);
     }
 
+    const auto parser = makeParser(documentLoader);
     ensureError(collector, xmlCtxtValidateDtd(parser.get(), doc.get(), parsed.get()) == 1,
                 "The document does not match the DTD");
     return std::move(collector.diagnostics);

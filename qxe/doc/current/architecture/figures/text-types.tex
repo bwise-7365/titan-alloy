@@ -1,0 +1,18 @@
+% The types of the text layer.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}
+\node[data] (options) at (0,0) {\textbf{SearchOptions}\nodepart{two}\op{matchCase}\\ \op{wholeWords}, \op{regex}};
+\node[cls, text width=46mm] (search) at (6.2,0) {\textbf{Search}\nodepart{two}\op{compile(pattern, options)}\\ \op{all(text)}\\ \op{replace(text, with, only)}};
+\node[data] (match) at (12.4,1.3) {\textbf{Match}\nodepart{two}\op{from}, \op{to}: \remark{bytes}};
+\node[data] (repl) at (12.4,-1.4) {\textbf{Replacement}\nodepart{two}\op{replaced}, \op{text}\\ \op{count}};
+\node[muted, text width=46mm] (pcre) at (6.2,-3.2) {PCRE2\\ \remark{limits on steps and time}};
+\draw[uses] (options) -- (search);
+\draw[uses] (search.north east) -- node[lab, above=1pt, fill=none]{many} (match.west);
+\draw[uses] (search.south east) -- node[lab, below=1pt, fill=none]{one} (repl.west);
+\draw[uses] (search) -- (pcre);
+\end{tikzpicture}
+\end{document}

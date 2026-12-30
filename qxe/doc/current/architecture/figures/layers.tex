@@ -1,0 +1,28 @@
+% The layers and the main types in each. Arrows point to what a layer uses.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}[lay/.style={box, minimum height=21mm}]
+\node[lay, text width=46mm] (cli) at (-5.65,0) {\textbf{qxe::cli} \quad \remark{CLI11}\\[4pt]
+  \op{addValidate}, \op{addFormat}\\ \op{addXPath}, \op{addXslt}\\ \op{ConsoleSetup}};
+\node[lay, text width=104mm] (gui) at (2.75,0) {\textbf{qxe::gui} \quad \remark{Qt Widgets, QScintilla}\\[4pt]
+  \op{MainWindow} \quad \op{DocumentPage} \quad \op{EditorWidget}\\
+  \op{FindBar} \quad \op{InsertPanel} \quad \op{XPathPanel} \quad \op{XsltPanel} \quad \op{Settings}};
+\node[lay, text width=160mm, minimum height=15mm] (app) at (0,-2.9) {\textbf{qxe::app} \quad \remark{standard C++ only}\\[4pt]
+  \op{check} \quad \op{CheckOptions} \quad \op{guide} \quad \op{Guide} \quad \op{openText} \quad \op{saveText} \quad \op{TextFile}};
+\node[lay, text width=100mm] (xml) at (-2.95,-5.8) {\textbf{qxe::xml} \quad \remark{libxml2, libxslt, Xerces-C}\\[4pt]
+  \op{Source} \quad \op{Access} \quad \op{Catalog} \quad \op{Vocabulary} \quad \op{Context}\\
+  \op{checkWellFormed} \quad \op{format} \quad \op{evaluateXPath} \quad \op{transform}};
+\node[lay, text width=50mm] (text) at (5.45,-5.8) {\textbf{qxe::text} \quad \remark{PCRE2, Hunspell}\\[4pt]
+  \op{Search}\\ \op{Match}, \op{Replacement}};
+\node[lay, text width=160mm, minimum height=15mm] (base) at (0,-8.7) {\textbf{qxe::base} \quad \remark{standard C++ only}\\[4pt]
+  \op{Result} \quad \op{Error} \quad \op{Diagnostic} \quad \op{Position} \quad \op{Path} \quad \op{readFile} \quad \op{writeFile}};
+\foreach \n in {cli,gui} \draw[uses] (\n.south) -- (\n.south |- app.north);
+\foreach \n in {xml,text} {
+  \draw[uses] (\n.north |- app.south) -- (\n.north);
+  \draw[uses] (\n.south) -- (\n.south |- base.north);
+}
+\end{tikzpicture}
+\end{document}

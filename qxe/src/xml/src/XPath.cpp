@@ -1,7 +1,9 @@
 #include <qxe/xml/XPath.hpp>
 #include "LibXml.hpp"
+#include "Markup.hpp"
 #include <libxml/xpath.h>
 #include <libxml/xpathInternals.h>
+#include <algorithm>
 
 namespace qxe::xml {
 namespace {
@@ -34,8 +36,23 @@ Match describe(xmlNode* node) {
 }
 }
 
+Namespaces rootNamespaces(std::string_view text) {
+    Namespaces namespaces;
+    Splitter splitter(text);
+
+    for (Token token{}; splitter.next(token);) {
+        if ((token.kind == TokenKind::Start) || (token.kind == TokenKind::Empty)) {
+            declare(namespaces, token.text);
+            break;
+        }
+    }
+
+    return namespaces;
+}
+
 base::Result<XPathResult> evaluateXPath(const Source& source, const std::string& expression,
-                                        const Namespaces& namespaces, const Access& access) {
+                                        const Namespaces& namespaces, const Access& access,
+                                        const XPathLimits& limits) {
     Collector collector(source);
     Loader loader(access, collector);
     const auto doc = parse(source, loader, XML_PARSE_NOENT | XML_PARSE_NOCDATA);
@@ -85,12 +102,28 @@ base::Result<XPathResult> evaluateXPath(const Source& source, const std::string&
     if (object->type == XPATH_NODESET) {
         result.nodes = true;
 
-        for (int i = 0; object->nodesetval && (i < object->nodesetval->nodeNr); ++i) {
+        result.total = object->nodesetval ? std::size_t(object->nodesetval->nodeNr) : 0;
+
+        for (std::size_t i = 0; i < std::min(result.total, limits.matches); ++i) {
             result.matches.push_back(describe(object->nodesetval->nodeTab[i]));
         }
     }
     else {
         result.matches.push_back({toStd(XmlString(xmlXPathCastToString(object.get())).get()), {}, {}});
+        result.total = 1;
+    }
+
+    for (auto& [text, path, position] : result.matches) {
+        if (text.size() > limits.text) {
+            auto end = limits.text;
+
+            while ((end > 0) && ((text[end] & 0xC0) == 0x80)) {
+                --end;
+            }
+
+            text.resize(end);
+            text += "...";
+        }
     }
 
     return result;

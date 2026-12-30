@@ -11,6 +11,9 @@ class Catalog;
 struct Source {
     std::string bytes;
     base::Path path;
+    // The bytes are UTF-8, whatever the XML declaration says. So it is in an
+    // editor, where the declaration describes the file on disk.
+    bool utf8 = false;
 };
 
 // What a document may pull in while it is being read.

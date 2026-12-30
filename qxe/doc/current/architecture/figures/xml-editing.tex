@@ -1,0 +1,24 @@
+% Types that help with editing in the xml layer.
+\documentclass[border=1pt]{standalone}
+\usepackage{tikz}\usepackage{xcolor}
+\input{../../../../../../CPVI/shared-tex/houseframe}
+\input{../../../../../../CPVI/shared-tex/diagram-styles}
+\begin{document}
+\begin{tikzpicture}
+\node[box, text width=42mm] (readers) at (0,0) {\op{vocabularyOfDtd}\\ \op{vocabularyOfSchema}\\ \op{vocabularyOfRelaxNg}\\ \op{vocabularyOfText}};
+\node[data] (vocab) at (6.0,0) {\textbf{Vocabulary}\nodepart{two}\op{elements}, \op{roots}\\ \op{entities}};
+\node[data] (rule) at (12.0,0) {\textbf{ElementRule}\nodepart{two}\op{children}\\ \op{attributes}\\ \op{requiredAttributes}};
+\node[cls] (split) at (0,-3.4) {\textbf{Splitter}\nodepart{two}\op{next(token)}\\ \remark{tolerates broken markup}};
+\node[data] (context) at (6.0,-3.4) {\textbf{Context}\nodepart{two}\op{open}: \remark{elements around}\\ \op{insertable}, \op{needsRoot}};
+\node[box, text width=42mm] (suggest) at (12.0,-3.4) {\op{suggestChildren}\\ \op{suggestSiblings}\\ \op{complete}, \op{closeTag}};
+\node[box, text width=42mm] (insert) at (6.0,-6.6) {\op{insertChild}\\ \op{insertSibling}\\ \op{insertEntity}};
+\node[data] (edit) at (12.0,-6.6) {\textbf{Edit}\nodepart{two}\op{replaced}, \op{text}\\ \op{selection}};
+\draw[uses] (readers) -- node[lab, above=1pt, fill=none]{return} (vocab);
+\draw[owns] (vocab) -- (rule);
+\draw[uses] (split) -- node[lab, above=1pt, fill=none]{tokens} (context);
+\draw[uses] (context) -- (suggest);
+\draw[uses] (vocab.south east) -- (suggest.north west);
+\draw[uses] (context) -- (insert);
+\draw[uses] (insert) -- node[lab, above=1pt, fill=none]{return} (edit);
+\end{tikzpicture}
+\end{document}
